@@ -8,7 +8,7 @@ Funciona de forma directa abriendo los archivos localmente con `file://` (sin se
 
 ---
 
-## Catálogo de Láminas Activas (`Figs. 01–12`)
+## Catálogo de Láminas Activas (`Figs. 01–15`)
 
 ### Semestre 1–2 · Cómo funciona un proceso físico
 Pregunta guía: *¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?*
@@ -50,10 +50,19 @@ Pregunta guía: *¿Cómo gobernar la aleatoriedad en filas de espera, procesos i
 - **Fig. 12 — Muestreo de Aceptación y Curva OC** (`semestre-06/03-muestreo-curva-oc.html`)
   Estación de recepción con lote cerrado (revelado en Rayos X), cálculo binomial exacto de la Curva OC y equilibrio de riesgos $\alpha$ (`AQL 2%`) y $\beta$ (`LTPD 10%`).
 
+### Semestre 7 · Producción y Lean
+Pregunta guía: *¿Cómo hacer fluir una planta rápida, balanceada al ritmo del cliente y sin desperdicios OEE?*
+
+- **Fig. 13 — Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little** (`semestre-07/01-push-pull-toc.html`)
+  Línea física de 4 estaciones comparando empuje sin límite contra Kanban/DBR bajo la relación $WIP = TH \times CT$.
+- **Fig. 14 — Balanceo de Línea y Takt Time** (`semestre-07/02-balanceo-takt.html`)
+  Estaciones modulares frente al plano láser del Takt Time, gráfico Yamazumi apilado y asignación válida de precedencias.
+- **Fig. 15 — OEE (6 Grandes Pérdidas), SMED y Capacidad MRP** (`semestre-07/03-oee-smed-mrp.html`)
+  Prensa con carro SMED móvil, columnas volumétricas $D \times R \times Q$, cascada de 6 Grandes Pérdidas y meta de entrega MRP.
+
 ---
 
 ## Hoja de Ruta Curricular
-- **Semestre 7 · Producción y Lean:** Push vs. Pull (TOC / Ley de Little), Balanceo de Línea / Takt Time, OEE / SMED / MRP.
 - **Semestre 8 · Inventarios y Cadena:** EOQ / ROP / Stock de Seguridad, Efecto Látigo, Slotting ABC y Picking.
 - **Semestre 9–10 · Proyectos e Industria 4.0:** VPN / TIR / Punto de Equilibrio, Confiabilidad (`MTBF`/`MTTR`), Automatización (`PLC`/`SCADA`).
 
@@ -80,10 +89,14 @@ Pregunta guía: *¿Cómo gobernar la aleatoriedad en filas de espera, procesos i
 │   ├── 01-programacion-lineal.html
 │   ├── 02-transporte-asignacion.html
 │   └── 03-redes-cpm-pert.html
-└── semestre-06/
-    ├── 01-teoria-colas.html
-    ├── 02-spc-capacidad.html
-    └── 03-muestreo-curva-oc.html
+├── semestre-06/
+│   ├── 01-teoria-colas.html
+│   ├── 02-spc-capacidad.html
+│   └── 03-muestreo-curva-oc.html
+└── semestre-07/
+    ├── 01-push-pull-toc.html
+    ├── 02-balanceo-takt.html
+    └── 03-oee-smed-mrp.html
 ```
 
 ---
