@@ -1,0 +1,1604 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OEE (6 Grandes Pérdidas), SMED y Capacidad MRP — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .oee-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .oee-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .oee-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .oee-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .oee-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .oee-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .oee-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .oee-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .oee-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .oee-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .oee-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .oee-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .oee-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .oee-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Célula Industrial OEE · Prensa + Carro SMED + Columnas D×R×Q + MRP
+       Verdad física y despiece 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Piso / Plataforma de planta (OEE_BRD: x=4..124, y=6..72, z=0..4)
+          con zona verde SMED (y=38..51), zona amarilla setup lento (y=51..66)
+          y líneas guía técnicas.
+       2. Zona Izquierda-Atrás (x=12..52, y=14..38) — Prensa / Inyectora Industrial:
+          - Zócalo/bancada (z=4..16) con consola OEE en +y; en Rayos X revela
+            unidad hidráulica (depósito de aceite, bomba/motor y bloque de válvulas).
+          - Platina inferior (x=14..50, y=15..37, z=16..20) con guías T; en Rayos X
+            revela 4 amarres neumáticos rápidos alrededor del molde.
+          - 4 columnas guía cromadas disjuntas (x=14..18 y 46..50; y=15..19 y 33..37; z=20..48).
+          - Conjunto de molde central + platina móvil + vástago (x=21..43, y=20..32, z=20..48);
+            en Rayos X revela canales térmicos de cobre y pasadores de acople.
+          - Sensor óptico de calidad Q en pedestal dedicado (x=52.5..56.5, y=22..30, z=4..31).
+          - Cabezal hidráulico superior (x=12..52, y=14..38, z=48..61); en Rayos X
+            revela cilindro maestro y colector hidráulico.
+          - Domo superior del cilindro (x=25..39, y=20..32, z=61..68) + Encoder rotativo R
+            (x=41..50, y=21..30, z=61..67) con disco ranurado visible en Rayos X.
+       3. Zona Izquierda-Adelante (x=18..46, y=38.5..65.5) — Rieles y Carro SMED:
+          - Rieles guía en el piso (z=4..5.2).
+          - Carro de cambio rápido (x=19..45, y=cartY0..cartY0+12, z=5.2..22):
+            se acopla junto a la prensa en zona verde cuando setup_min <= 15 (externo),
+            o retrocede a zona amarilla cuando setup_min > 15 (interno lento).
+            En Rayos X revela resistencias de precalentamiento y acoples neumáticos.
+       4. Zona Derecha-Atrás (x=60..116, y=14..36) — Pedestal y 3 Columnas de Cristal (D, R, Q):
+          - Consola/pedestal común (z=4..13) con lectura OEE y 3 PCBs internos en Rayos X.
+          - Columna D (x=63..75), Columna R (x=82..94), Columna Q (x=101..113), z=13..56.5,
+            cada una con tubo translúcido, nivel volumétrico proporcional, marca 85% y
+            varilla flotadora interna visible en Rayos X.
+       5. Zona Derecha-Adelante (x=61..115, y=42..64) — Tarima Verde MRP vs. Caneca Scrap:
+          - Tarima verde MRP (x=61..91, y=42..64) con poste graduado en 780 pzas,
+            pila de cajas buenas proporcional a goodPzas y báscula/láser en Rayos X.
+          - Caneca roja abierta de scrap (x=96..115, y=44..62, z=4..28) con nivel interno
+            proporcional a scrapPzas.
+       ============================================================ */
+
+    const T_PLAN = 480;
+    const IDEAL_CYCLE = 0.50;
+    const THEOR_MAX = 960;
+    const MRP_TARGET = 780;
+
+    const OEE_W = 128;
+    const OEE_D = 78;
+    const OEE_H = 80;
+    const OEE_BRD = [4, 6, 124, 72, 4, 5];
+    const OEE_BTOP = boardTop(...OEE_BRD);
+    const OEE_BOUNDS = [12, 116, 14, 65, 4, 68];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_EMERALD = { l: '#4eb37c', m: '#328258', d: '#1d4f34' };
+    const M_BLUE = { l: '#5a94d6', m: '#3b74b8', d: '#21487a' };
+    const M_AMBER = { l: '#f0ac3a', m: '#cf891d', d: '#7c4e0d' };
+    const M_TOMATO = matOf('#d6453a');
+    const M_COPPER = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_GOOD = matOf('#43c25c');
+    const M_DEF = matOf('#e2483d');
+    const M_SLATE = matOf('#6c6558');
+
+    const clampOEE = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function computeOEE(st) {
+      const setupMin = clampOEE(st.setup_min != null ? Math.round(Number(st.setup_min) / 5) * 5 : 60, 5, 90);
+      const averiasMin = clampOEE(st.averias_min != null ? Math.round(Number(st.averias_min) / 5) * 5 : 30, 0, 90);
+      const speedPct = clampOEE(st.speed_pct != null ? Math.round(Number(st.speed_pct) / 2) * 2 : 86, 60, 100);
+      const scrapPct = clampOEE(st.scrap_pct != null ? Math.round(Number(st.scrap_pct)) : 6, 0, 15);
+
+      const T_op = Math.max(10, T_PLAN - setupMin - averiasMin);
+      const D = T_op / T_PLAN;
+      const R = speedPct / 100;
+      const Q = 1 - scrapPct / 100;
+      const OEE = D * R * Q;
+
+      const totPzas = Math.round((T_op / IDEAL_CYCLE) * R);
+      const goodPzas = Math.round(totPzas * Q);
+      const scrapPzas = totPzas - goodPzas;
+      const mrpGap = goodPzas - MRP_TARGET;
+      const worldClass = OEE >= 0.85 - 1e-6;
+
+      const T_net = T_op * R;
+      const T_val = T_net * Q;
+      const lossAvail = T_PLAN - T_op;
+      const lossSpeed = T_op - T_net;
+      const lossQual = T_net - T_val;
+
+      return {
+        setupMin,
+        averiasMin,
+        speedPct,
+        scrapPct,
+        T_op,
+        T_net,
+        T_val,
+        D,
+        R,
+        Q,
+        OEE,
+        totPzas,
+        goodPzas,
+        scrapPzas,
+        mrpGap,
+        worldClass,
+        lossAvail,
+        lossSpeed,
+        lossQual,
+      };
+    }
+
+    function cartYPos(setupMin) {
+      const t = clampOEE((setupMin - 5) / 85, 0, 1);
+      return 39.5 + t * 13.0; // rango [39.5 .. 52.5] -> cartY1 = [51.5 .. 64.5]
+    }
+
+    /* ---------- Animación breve (~650 ms, camOnly) ---------- */
+    let pulseAnimId = 0;
+    function triggerCyclePulse(st, kind, uiRef) {
+      if (!uiRef) return;
+      const id = ++pulseAnimId;
+      st.pulse = { t: 0, kind };
+      uiRef.animate(dt => {
+        if (id !== pulseAnimId || !st.pulse) return false;
+        st.pulse.t = Math.min(1, st.pulse.t + dt / 0.65);
+        if (st.pulse.t >= 1) {
+          st.pulse = null;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades Geométricas 3D ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(o, Dv(CAM_R[0], CAM_R[1], 0), Dv(-CAM_V[0] / vLen, -CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    /* ---------- Constructores de Módulos 3D ---------- */
+
+    // 1. Zócalo / Bancada de la Prensa (x=12..52, y=14..38, z=4..16)
+    function renderPressBase(st, palMat, oee, k) {
+      const x0 = 12, x1 = 52, y0 = 14, y1 = 38, z0 = 4, z1 = 16;
+      const isFault = oee.averiasMin >= 60;
+      const isPulseFault = st.pulse && st.pulse.kind === 'fault';
+      const smedOk = oee.setupMin <= 15;
+
+      const renderInternalHydraulic = () => {
+        let ins = '';
+        // Depósito de aceite hidráulico (izquierda)
+        ins += box(15, 19, 6.2, 28, 33, 13.5, M_BLUE, toneI, 0.85);
+        // Nivel interno de aceite y mirilla
+        ins += box(16, 20, 6.6, 27, 32, 11.8, M_BRASS, toneI, 0.55);
+        // Unidad motor-bomba (derecha) — roja si hay avería crítica
+        const pumpMat = (isFault || isPulseFault) ? M_TOMATO : M_EMERALD;
+        ins += cylX(30, 41, 26, 10.2, 3.2, pumpMat, toneI, 0.9, 16);
+        // Bloque distribuidor hidráulico y tubería ascendente hacia la columna trasera derecha
+        ins += box(42, 22, 6.5, 48.5, 30, 14.5, M_STEEL, toneI, 0.8);
+        ins += rod([28, 26, 11.5], [42, 26, 11.5], 0.95, M_COPPER, toneI, 0.7, 0.95, 10);
+        ins += rod([45.5, 22, 14.5], [48, 17, 16], 0.85, M_COPPER, toneI, 0.7, 0.85, 10);
+        return ins;
+      };
+
+      const renderShellAndPanels = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          // Consola digital frontal (+y = 38)
+          det += shape([[15, y1 + 0.15, 6.5], [35, y1 + 0.15, 6.5], [35, y1 + 0.15, 14.2], [15, y1 + 0.15, 14.2]], '#1d2a26', 1.0);
+          det += txY(25, y1 + 0.3, 11.4, `Top ${oee.T_op}m`, 2.2, '#8af0ae', 800);
+          det += txY(25, y1 + 0.3, 8.2, smedOk ? 'SMED OK' : `SET ${oee.setupMin}m`, 2.0, smedOk ? '#43c25c' : '#f4b829', 700);
+          // Rejilla frontal + testigo luminoso
+          det += shape([[38, y1 + 0.15, 6.8], [49, y1 + 0.15, 6.8], [49, y1 + 0.15, 13.8], [38, y1 + 0.15, 13.8]], DARK.m, 0.8);
+          const ledCol = isFault ? '#e2483d' : (oee.worldClass ? '#43c25c' : '#f4b829');
+          det += shape(on(PY(y1 + 0.25), ellUV(43.5, 10.3, 1.8, 1.8, 14)), ledCol, 0.85);
+        }
+        if (vis([0, -1, 0])) {
+          // Puerta trasera de mantenimiento (-y = 14)
+          det += shape([[17, y0 - 0.15, 6.2], [47, y0 - 0.15, 6.2], [47, y0 - 0.15, 14.5], [17, y0 - 0.15, 14.5]], M_STEEL.m, 0.85);
+          det += txNegY(32, y0 - 0.3, 9.5, 'HIDRÁULICA', 2.2, INK, 700);
+        }
+        if (vis([-1, 0, 0])) {
+          // Panel lateral izquierdo (-x = 12)
+          det += shape([[x0 - 0.15, 18, 6.5], [x0 - 0.15, 34, 6.5], [x0 - 0.15, 34, 14.0], [x0 - 0.15, 18, 14.0]], DARK.m, 0.8);
+        }
+        if (vis([1, 0, 0])) {
+          // Rejilla lateral derecha (+x = 52) del grupo hidráulico
+          det += shape([[x1 + 0.15, 18, 6.5], [x1 + 0.15, 34, 6.5], [x1 + 0.15, 34, 14.0], [x1 + 0.15, 18, 14.0]], M_STEEL.m, 0.8);
+          for (let rz = 8; rz <= 12; rz += 2) {
+            det += line([[x1 + 0.25, 20, rz], [x1 + 0.25, 32, rz]], 0.75);
+          }
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.1) + renderShellAndPanels(1) + hullInk(pts8, 2.0);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternalHydraulic()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}</g>`
+          + renderShellAndPanels(nearA)
+          + hullInk(pts8, 2.0);
+      }
+      return act('prensa', s);
+    }
+
+    // 2. Platina Inferior de Molde + Amarres SMED (x=14..50, y=15..37, z=16..20)
+    function renderLowerPlaten(oee, k) {
+      const x0 = 14, x1 = 50, y0 = 15, y1 = 37, z0 = 16, z1 = 20;
+      const smedOk = oee.setupMin <= 15;
+      const clampMat = smedOk ? M_GOOD : M_AMBER;
+
+      const renderInternalClamps = () => {
+        let ins = '';
+        // 4 amarres neumáticos rápidos alrededor de la huella del molde
+        const pts = [[20, 20], [44, 20], [20, 32], [44, 32]];
+        for (const [cx, cy] of pts) {
+          ins += cyl(cx, cy, 16.3, 19.8, 1.5, clampMat, toneI, 0.75, 12);
+          ins += rod([cx, cy, 18.0], [cx + (cx < 32 ? 2.5 : -2.5), cy, 18.0], 0.75, M_STEEL, toneI, 0.65, 0.75, 10);
+        }
+        // Línea neumática de desbloqueo rápido
+        ins += rod([20, 20, 17.4], [44, 20, 17.4], 0.55, M_BLUE, toneI, 0.6, 0.55, 8);
+        ins += rod([20, 32, 17.4], [44, 32, 17.4], 0.55, M_BLUE, toneI, 0.6, 0.55, 8);
+        return ins;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, M_STEEL, tone, 1.0);
+        // Ranuras frontales de transferencia hacia carro SMED (+y = 37)
+        if (vis([0, 1, 0])) {
+          s += shape([[22, y1 + 0.1, 17], [24, y1 + 0.1, 17], [24, y1 + 0.1, 19.6], [22, y1 + 0.1, 19.6]], DARK.m, 0.6);
+          s += shape([[40, y1 + 0.1, 17], [42, y1 + 0.1, 17], [42, y1 + 0.1, 19.6], [40, y1 + 0.1, 19.6]], DARK.m, 0.6);
+        }
+        s += hullInk(pts8, 1.6);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, M_STEEL, 0.4 * k)
+          + `<g opacity="${f(k)}">${renderInternalClamps()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, M_STEEL, tone, 0.9)}</g>`
+          + hullInk(pts8, 1.6);
+      }
+      return act('prensa', s);
+    }
+
+    // 3. Molde Central + Platina Móvil + Vástago (x=21..43, y=20..32, z=20..48)
+    function renderMoldAssembly(st, palMat, oee, k) {
+      const smedOk = oee.setupMin <= 15;
+      const isFault = oee.averiasMin >= 60;
+      let stroke = 0;
+      if (st.pulse && st.pulse.kind === 'press') {
+        stroke = Math.sin(st.pulse.t * Math.PI) * 2.4;
+      } else if (st.pulse && st.pulse.kind === 'smed') {
+        stroke = Math.sin(st.pulse.t * Math.PI) * 3.0;
+      } else if (!smedOk || isFault) {
+        stroke = 2.0; // molde entreabierto en cambio lento o paro
+      } else {
+        stroke = 0.2;
+      }
+
+      const zLowTop = 26.2;
+      const zUpBot = 26.8 + stroke;
+      const zUpTop = zUpBot + 5.8;
+      const zPlatTop = zUpTop + 3.8;
+
+      let s = '';
+      // Mitad inferior del molde (x=24..40, y=21..31, z=20..26.2)
+      if (k <= 0.02) {
+        s += box(24, 21, 20, 40, 31, zLowTop, DARK, tone, 0.95);
+        // Amarres externos visibles en las orejas
+        s += box(21.5, 23, 20, 24, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += box(40, 23, 20, 42.5, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(24, 21, 20, 40, 31, zLowTop, DARK, 0.42 * k);
+        s += `<g opacity="${f(k)}">`;
+        // Canales de refrigeración/calentamiento en cobre + cavidad interior
+        s += box(26, 22.5, 21.5, 38, 29.5, 25.4, M_COPPER, toneI, 0.7);
+        s += box(21.5, 23, 20, 24, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += box(40, 23, 20, 42.5, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(24, 21, 20, 40, 31, zLowTop, DARK, tone, 0.9)}</g>`;
+        s += hullInk(ptsOfBox(24, 21, 20, 40, 31, zLowTop), 1.4);
+      }
+
+      // Pieza moldeada en la zona de partición (visible si stroke > 0.6)
+      if (stroke > 0.6) {
+        s += box(28, 23.5, zLowTop, 36, 28.5, zLowTop + Math.min(1.8, stroke * 0.7), isFault ? M_TOMATO : M_GOOD, toneI, 0.7);
+      }
+
+      // Mitad superior del molde (x=24..40, y=21..31, z=zUpBot..zUpTop)
+      if (k <= 0.02) {
+        s += box(24, 21, zUpBot, 40, 31, zUpTop, palMat, tone, 0.95);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(24, 21, zUpBot, 40, 31, zUpTop, palMat, 0.42 * k);
+        s += `<g opacity="${f(k)}">${box(26.5, 22.8, zUpBot + 1, 37.5, 29.2, zUpTop - 1, M_BRASS, toneI, 0.7)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(24, 21, zUpBot, 40, 31, zUpTop, palMat, tone, 0.9)}</g>`;
+        s += hullInk(ptsOfBox(24, 21, zUpBot, 40, 31, zUpTop), 1.4);
+      }
+
+      // Platina móvil superior (x=21.5..42.5, y=20..32, z=zUpTop..zPlatTop)
+      s += box(21.5, 20, zUpTop, 42.5, 32, zPlatTop, M_STEEL, tone, 0.95);
+
+      // Vástago hidráulico cromado desde platina móvil hasta el cabezal (z=zPlatTop..48)
+      s += cyl(32, 26, zPlatTop, 48, 2.8, M_STEEL, toneI, 1.0, 18);
+
+      return act('prensa', s);
+    }
+
+    // 4. Cabezal Hidráulico Superior (x=12..52, y=14..38, z=48..61)
+    function renderPressCrown(st, palMat, oee, k) {
+      const x0 = 12, x1 = 52, y0 = 14, y1 = 38, z0 = 48, z1 = 61;
+
+      const renderInternalCylinder = () => {
+        let ins = '';
+        // Cilindro hidráulico maestro dentro del cabezal
+        ins += cyl(32, 26, 49, 60.2, 6.2, M_STEEL, toneI, 0.9, 20);
+        ins += cyl(32, 26, 51, 57, 4.4, M_BRASS, toneI, 0.75, 16);
+        // Conducto hidráulico desde la columna trasera derecha hasta el cilindro
+        ins += rod([48, 17, 48.5], [48, 26, 55], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        ins += rod([48, 26, 55], [38, 26, 55], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        // Cable de datos desde cabezal hacia encoder R arriba
+        ins += rod([45.5, 25.5, 56], [45.5, 25.5, 61], 0.7, M_BLUE, toneI, 0.6, 0.7, 10);
+        return ins;
+      };
+
+      const renderCrownFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[18, y1 + 0.15, 50.5], [46, y1 + 0.15, 50.5], [46, y1 + 0.15, 58.5], [18, y1 + 0.15, 58.5]], '#f7f3e8', 0.85);
+          det += txY(32, y1 + 0.3, 53.5, 'PRENSA SMED', 2.8, INK, 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[18, y0 - 0.15, 50.5], [46, y0 - 0.15, 50.5], [46, y0 - 0.15, 58.5], [18, y0 - 0.15, 58.5]], '#f7f3e8', 0.85);
+          det += txNegY(32, y0 - 0.3, 53.5, 'PRENSA SMED', 2.8, INK, 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.15, 19, 51], [x1 + 0.15, 33, 51], [x1 + 0.15, 33, 58], [x1 + 0.15, 19, 58]], M_STEEL.m, 0.8);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.15, 19, 51], [x0 - 0.15, 33, 51], [x0 - 0.15, 33, 58], [x0 - 0.15, 19, 58]], M_STEEL.m, 0.8);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.1) + renderCrownFaces(1) + hullInk(pts8, 2.0);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternalCylinder()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.0)}</g>`
+          + renderCrownFaces(nearA)
+          + hullInk(pts8, 2.0);
+      }
+      return act('prensa', s);
+    }
+
+    // 5. Encoder Rotativo R arriba del cabezal (x=41..50, y=21..30, z=61..67)
+    function renderEncoderR(oee, k) {
+      const x0 = 41, x1 = 50, y0 = 21, y1 = 30, z0 = 61, z1 = 67;
+      const rOk = oee.R >= 0.95;
+      const colMat = rOk ? M_GOOD : M_AMBER;
+
+      const renderInternalDisc = () => {
+        let ins = '';
+        ins += cyl(45.5, 25.5, 61.5, 65.8, 2.8, M_BRASS, toneI, 0.8, 16);
+        ins += box(42, 23, 62, 43.8, 28, 65.5, M_BLUE, toneI, 0.7);
+        return ins;
+      };
+
+      const renderFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[42.2, y1 + 0.12, 62.0], [48.8, y1 + 0.12, 62.0], [48.8, y1 + 0.12, 66.0], [42.2, y1 + 0.12, 66.0]], '#1d2a26', 0.8);
+          det += txY(45.5, y1 + 0.25, 63.3, `R${oee.speedPct}%`, 2.0, rOk ? '#8af0ae' : '#f4b829', 800);
+        }
+        if (vis([0, 0, 1])) {
+          det += shape(on(PZ(z1 + 0.1), ellUV(45.5, 25.5, 2.3, 2.3, 14)), colMat.l, 0.8);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.95) + renderFaces(1) + hullInk(pts8, 1.4);
+      }
+      const nearA = 1 - 0.76 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k)
+        + `<g opacity="${f(k)}">${renderInternalDisc()}</g>`
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.9)}</g>`
+        + renderFaces(nearA)
+        + hullInk(pts8, 1.4);
+    }
+
+    // 6. Sensor Óptico de Calidad Q (x=52.5..56.5, y=22..30, z=4..31)
+    function renderQualitySensor(oee, k) {
+      const qOk = oee.Q >= 0.98;
+      const lensMat = qOk ? M_GOOD : (oee.scrapPct >= 10 ? M_TOMATO : M_AMBER);
+      let s = '';
+      // Base y poste
+      s += box(53, 23.5, 4, 56, 28.5, 7, DARK, toneI, 0.8);
+      s += cyl(54.5, 26, 7, 23.5, 1.0, M_STEEL, toneI, 0.75, 12);
+      // Cabezal del sensor óptico
+      const hx0 = 52.5, hx1 = 56.5, hy0 = 22, hy1 = 30, hz0 = 23.5, hz1 = 30.5;
+      const pts8 = ptsOfBox(hx0, hy0, hz0, hx1, hy1, hz1);
+      if (k <= 0.02) {
+        s += box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, toneI, 0.9);
+        if (vis([0, 1, 0])) s += txY(54.5, hy1 + 0.2, 26.2, `Q${100 - oee.scrapPct}%`, 1.85, qOk ? '#8af0ae' : '#f4b829', 800);
+        if (vis([1, 0, 0])) s += shape(on(PX(hx1 + 0.15), ellUV(26, 27, 1.6, 1.6, 12)), lensMat.l, 0.75);
+        s += hullInk(pts8, 1.3);
+      } else {
+        const nearA = 1 - 0.75 * k;
+        s += boxFarFaces(hx0, hy0, hz0, hx1, hy1, hz1, DARK, 0.42 * k);
+        s += `<g opacity="${f(k)}">${cylX(52.8, 56.2, 26, 27, 1.7, lensMat, toneI, 0.75, 12)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, toneI, 0.85)}</g>`;
+        s += hullInk(pts8, 1.3);
+      }
+      return s;
+    }
+
+    // 7. Carro de Cambio Rápido SMED sobre rieles (x=19..45, y=cartY0..cartY0+12, z=5.2..22)
+    function renderSMEDCart(st, palMat, oee, k) {
+      let yOffset = 0;
+      if (st.pulse && st.pulse.kind === 'smed') {
+        yOffset = Math.sin(st.pulse.t * Math.PI) * -1.4;
+      }
+      const y0 = clampOEE(cartYPos(oee.setupMin) + yOffset, 39.2, 53.0);
+      const y1 = y0 + 12.0;
+      const x0 = 19, x1 = 45;
+      const smedOk = oee.setupMin <= 15;
+      const statusMat = smedOk ? M_GOOD : M_AMBER;
+
+      let s = '';
+      // 4 ruedas sobre los rieles (x=22, 42; z=5.2..8.2)
+      for (const rx of [22, 42]) {
+        for (const ry of [y0 + 2.2, y1 - 2.2]) {
+          s += cylX(rx - 1.2, rx + 1.2, ry, 6.7, 1.5, DARK, toneI, 0.75, 12);
+        }
+      }
+
+      // Chasis del carro (x=19..45, y=y0..y1, z=8.2..14.5)
+      const ptsBody = ptsOfBox(x0, y0, 8.2, x1, y1, 14.5);
+      const renderInternalHeater = () => {
+        let ins = '';
+        // Serpentines de precalentamiento + tanque neumático del carro SMED
+        ins += box(23, y0 + 2.5, 9.2, 37, y1 - 2.5, 13.4, M_COPPER, toneI, 0.75);
+        ins += cylX(38, 43.5, y0 + 6, 11.2, 1.6, smedOk ? M_GOOD : M_BRASS, toneI, 0.7, 12);
+        return ins;
+      };
+
+      const renderCartFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          // Banda de estado frontal (+y = y1)
+          det += shape([[x0 + 1.5, y1 + 0.15, 9.2], [x1 - 1.5, y1 + 0.15, 9.2], [x1 - 1.5, y1 + 0.15, 13.5], [x0 + 1.5, y1 + 0.15, 13.5]], statusMat.l, 0.85);
+          det += txY((x0 + x1) / 2, y1 + 0.3, 10.6, smedOk ? `SMED ${oee.setupMin}m` : `SETUP ${oee.setupMin}m`, 2.3, INK, 800);
+        }
+        if (vis([0, -1, 0])) {
+          // Acoples rápidos frontales hacia la prensa (-y = y0)
+          det += shape([[23, y0 - 0.15, 10], [27, y0 - 0.15, 10], [27, y0 - 0.15, 13], [23, y0 - 0.15, 13]], statusMat.l, 0.8);
+          det += shape([[37, y0 - 0.15, 10], [41, y0 - 0.15, 10], [41, y0 - 0.15, 13], [37, y0 - 0.15, 13]], statusMat.l, 0.8);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.15, y0 + 2, 9.5], [x1 + 0.15, y1 - 2, 9.5], [x1 + 0.15, y1 - 2, 13.2], [x1 + 0.15, y0 + 2, 13.2]], statusMat.l, 0.8);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        s += box(x0, y0, 8.2, x1, y1, 14.5, M_STEEL, tone, 1.0) + renderCartFaces(1) + hullInk(ptsBody, 1.6);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(x0, y0, 8.2, x1, y1, 14.5, M_STEEL, 0.42 * k)
+          + `<g opacity="${f(k)}">${renderInternalHeater()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, 8.2, x1, y1, 14.5, M_STEEL, tone, 0.9)}</g>`
+          + renderCartFaces(nearA)
+          + hullInk(ptsBody, 1.6);
+      }
+
+      // Molde de repuesto precalentado encima del carro (z = 14.5..21.2)
+      s += box(24, y0 + 1.5, 14.5, 40, y1 - 1.5, 21.0, palMat, tone, 0.95);
+      // Manija trasera de empuje en +y
+      s += rod([24, y1, 14.2], [24, y1 + 1.4, 17.5], 0.55, DARK, toneI, 0.6, 0.55, 10);
+      s += rod([40, y1, 14.2], [40, y1 + 1.4, 17.5], 0.55, DARK, toneI, 0.6, 0.55, 10);
+      s += rod([24, y1 + 1.4, 17.5], [40, y1 + 1.4, 17.5], 0.65, DARK, toneI, 0.65, 0.65, 10);
+
+      return act('smed', s);
+    }
+
+    // 8. Pedestal de las 3 Columnas D, R, Q (x=60..116, y=14..36, z=4..13)
+    function renderColumnsPedestal(oee, k) {
+      const x0 = 60, x1 = 116, y0 = 14, y1 = 36, z0 = 4, z1 = 13;
+
+      const renderInternalPCBs = () => {
+        let ins = '';
+        for (const px of [69, 88, 107]) {
+          ins += box(px - 4.5, 20, 6.2, px + 4.5, 30, 11.2, M_EMERALD, toneI, 0.75);
+        }
+        ins += rod([69, 25, 7.8], [107, 25, 7.8], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        return ins;
+      };
+
+      const renderFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[63, y1 + 0.15, 5.8], [113, y1 + 0.15, 5.8], [113, y1 + 0.15, 11.5], [63, y1 + 0.15, 11.5]], '#1d2a26', 0.95);
+          det += txY(69, y1 + 0.3, 7.7, `D ${(oee.D * 100).toFixed(0)}%`, 2.25, '#8abef7', 800);
+          det += txY(88, y1 + 0.3, 7.7, `R ${oee.speedPct}%`, 2.25, '#f4b829', 800);
+          det += txY(107, y1 + 0.3, 7.7, `Q ${100 - oee.scrapPct}%`, 2.25, '#8af0ae', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[66, y0 - 0.15, 6.2], [110, y0 - 0.15, 6.2], [110, y0 - 0.15, 11.2], [66, y0 - 0.15, 11.2]], '#1d2a26', 0.85);
+          det += txNegY(88, y0 - 0.3, 7.7, `OEE ${(oee.OEE * 100).toFixed(1)}%`, 2.35, oee.worldClass ? '#8af0ae' : '#f4b829', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.1) + renderFaces(1) + hullInk(pts8, 1.9);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternalPCBs()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}</g>`
+          + renderFaces(nearA)
+          + hullInk(pts8, 1.9);
+      }
+      return act('columnas', s);
+    }
+
+    // 9. Columna de Cristal Individual D, R o Q (z=13..56.5)
+    function renderGlassColumn(cx, label, ratio, colMat, k) {
+      const cy = 25;
+      const rGlass = 5.6;
+      const rFill = 4.0;
+      const zBot = 15.2;
+      const zTop = 53.6;
+      const fillH = Math.max(2.0, clampOEE(ratio, 0, 1) * (zTop - zBot - 1.2));
+      const zFillTop = zBot + fillH;
+      const z85 = zBot + 0.85 * (zTop - zBot - 1.2);
+
+      const Aglass = on(PZ(zBot), ellUV(cx, cy, rGlass, rGlass, 22));
+      const Bglass = on(PZ(zTop), ellUV(cx, cy, rGlass, rGlass, 22));
+
+      let inside = '';
+      // En Rayos X, varilla central + sensor flotador
+      if (k > 0.02) {
+        inside += `<g opacity="${f(k)}">`;
+        inside += cyl(cx, cy, 13.5, zTop - 0.5, 0.75, M_STEEL, toneI, 0.6, 10);
+        inside += cyl(cx, cy, zFillTop - 1.2, zFillTop + 0.8, 2.3, M_BRASS, toneI, 0.75, 14);
+        inside += `</g>`;
+      }
+      // Columna líquida interna proporcional a D, R o Q
+      inside += `<g opacity="${f(k > 0.02 ? 1 - 0.35 * k : 0.92)}">`;
+      inside += cyl(cx, cy, zBot, zFillTop, rFill, colMat, toneI, 0.95, 18);
+      inside += `</g>`;
+
+      // Anillo de referencia 85% (Clase Mundial) alrededor del cilindro
+      const ring85 = on(PZ(z85), ellUV(cx, cy, rGlass + 0.25, rGlass + 0.25, 20));
+
+      let s = '';
+      // Brida inferior
+      s += cyl(cx, cy, 13, zBot, 6.2, DARK, toneI, 0.95, 20);
+      // Pared trasera translúcida del vidrio
+      s += `<g opacity="${f(0.45 * (1 - 0.35 * k))}">`;
+      s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.22), true);
+      s += `</g>`;
+      // Contenido interior (columna volumétrica D/R/Q + varilla flotadora en Rayos X)
+      s += inside;
+      // Pared delantera translúcida del vidrio
+      s += `<g opacity="${f(0.24 * (1 - 0.45 * k))}">`;
+      s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.35), false);
+      s += `</g>`;
+      // Marca circular del umbral 85% Clase Mundial y silueta del tubo
+      s += `<g opacity="${f(0.75 * (1 - 0.35 * k))}">${ink(pd(ring85), 1.1)}</g>`;
+      s += hullInk([...Aglass, ...Bglass], 1.15);
+      // Tapa superior con corona grabada y porcentaje visible
+      s += cyl(cx, cy, zTop, 56.5, 6.2, DARK, toneI, 0.95, 20);
+      if (vis([0, 0, 1])) {
+        s += txTop(cx, cy, 56.7, label, 3.6, '#f4b829', 800);
+      }
+      const pctStr = `${Math.round(ratio * 100)}%`;
+      if (vis([0, 1, 0])) s += txY(cx, cy + 6.2, 54.4, `${label} ${pctStr}`, 2.1, '#fbfaf3', 800);
+      if (vis([0, -1, 0])) s += txNegY(cx, cy - 6.2, 54.4, `${label} ${pctStr}`, 2.1, '#fbfaf3', 800);
+      return act('columnas', s);
+    }
+
+    // 10. Tarima Verde MRP (x=61..91, y=42..64)
+    function renderMRPPalletAndStack(oee, k) {
+      const z0 = 4, zPalTop = 8.5;
+      const scaleH = 34.0;
+      const z780 = zPalTop + (MRP_TARGET / THEOR_MAX) * scaleH; // 36.125
+      const fillH = Math.max(1.5, clampOEE(oee.goodPzas / THEOR_MAX, 0, 1.05) * scaleH);
+      const zStackTop = zPalTop + fillH;
+      const okMrp = oee.goodPzas >= MRP_TARGET;
+
+      let s = '';
+      // Pallet de madera (x=61..91, y=42..64, z=4..8.5)
+      if (k <= 0.02) {
+        s += box(61, 42, z0, 91, 64, 5.6, WOOD, toneI, 0.75);
+        s += box(62, 43, 5.6, 90, 63, 7.2, DARK, toneI, 0.65);
+        s += box(61, 42, 7.2, 91, 64, zPalTop, WOOD, toneI, 0.85);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s += boxFarFaces(61, 42, z0, 91, 64, zPalTop, WOOD, 0.4 * k);
+        s += `<g opacity="${f(k)}">${box(66, 46, 5.0, 86, 60, 7.8, M_BLUE, toneI, 0.75)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(61, 42, z0, 91, 64, zPalTop, WOOD, toneI, 0.85)}</g>`;
+        s += hullInk(ptsOfBox(61, 42, z0, 91, 64, zPalTop), 1.5);
+      }
+      if (vis([0, 1, 0])) {
+        s += shape([[64, 64.15, 4.5], [88, 64.15, 4.5], [88, 64.15, 8.2], [64, 64.15, 8.2]], '#1d2a26', 0.7);
+        s += txY(76, 64.3, 5.5, `MRP ${oee.goodPzas}/780`, 2.2, okMrp ? '#8af0ae' : '#f4b829', 800);
+      }
+
+      // Poste graduado de meta 780 pzas (x=61.5..65.5, y=42.5..46.5, z=8.5..46)
+      s += cyl(63.5, 44.5, zPalTop, 46.5, 1.0, DARK, toneI, 0.8, 12);
+      // Banderola física en z780
+      s += box(62.2, 43.2, z780 - 0.9, 66.8, 45.8, z780 + 1.1, okMrp ? M_GOOD : M_TOMATO, toneI, 0.8);
+      if (vis([0, 1, 0])) {
+        s += txY(64.5, 46.0, z780 - 0.5, '780', 1.9, '#ffffff', 800);
+      }
+
+      // Pila de paquetes verdes de piezas buenas (x=67.5..89.5, y=45..61, z=8.5..zStackTop)
+      const stackMat = okMrp ? M_EMERALD : matOf('#62a87c');
+      const layers = Math.max(1, Math.min(5, Math.ceil(fillH / 6.5)));
+      const layerH = fillH / layers;
+      for (let li = 0; li < layers; li++) {
+        const lz0 = zPalTop + li * layerH;
+        const lz1 = lz0 + layerH;
+        s += box(67.5, 45, lz0, 89.5, 61, lz1, stackMat, toneI, 0.8);
+      }
+      // Línea punteada de meta 780 cuando hay déficit
+      if (!okMrp && z780 > zStackTop + 0.5) {
+        const ghostBox = [
+          [67.5, 45, z780], [89.5, 45, z780], [89.5, 61, z780], [67.5, 61, z780]
+        ];
+        s += `<path d="${pd(ghostBox)}" fill="none" stroke="#8c2a19" stroke-width="1.2" stroke-dasharray="3 2.5"/>`;
+        s += line([[67.5, 61, zStackTop], [67.5, 61, z780]], 1.0);
+        s += line([[89.5, 61, zStackTop], [89.5, 61, z780]], 1.0);
+      }
+      if (vis([0, 0, 1])) {
+        s += txTop(78.5, 53, zStackTop + 0.15, okMrp ? `+${oee.mrpGap}` : `${oee.mrpGap}`, 3.2, '#ffffff', 800);
+      }
+      return act('mrp', s);
+    }
+
+    // 11. Caneca Roja de Scrap (x=96..115, y=44..62, z=4..28)
+    function renderScrapBin(oee, k) {
+      const cx = 105.5, cy = 53;
+      const rBot = 7.4, rTop = 8.4;
+      const zBot = 4.2, zTop = 26.5, zRim = 28.0;
+      const A = on(PZ(zBot), ellUV(cx, cy, rBot, rBot, 18));
+      const B = on(PZ(zTop), ellUV(cx, cy, rTop, rTop, 18));
+
+      const scrapH = Math.max(1.2, (oee.scrapPct / 15) * 18.0);
+      const scrapContents = oee.scrapPct > 0
+        ? cyl(cx, cy, zBot + 0.6, zBot + 0.6 + scrapH, rBot - 1.2, M_DEF, toneI, 0.8, 16)
+        : '';
+
+      let s = '';
+      if (k <= 0.02) {
+        s += openShell(A, B, nr => toneI(nr, M_TOMATO), scrapContents);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s += `<g opacity="${f(0.45 * k)}">${loft(A, B, nr => mix(toneI(nr.map(v => -v), M_TOMATO), '#f2efe7', 0.5), true)}</g>`;
+        s += scrapContents;
+        s += `<g opacity="${f(0.28 * nearA)}">${loft(A, B, nr => toneI(nr, M_TOMATO))}</g>`;
+      }
+      // Aro superior oscuro
+      const R0 = on(PZ(zTop), ellUV(cx, cy, rTop + 0.4, rTop + 0.4, 18));
+      const R1 = on(PZ(zRim), ellUV(cx, cy, rTop + 0.4, rTop + 0.4, 18));
+      s += loft(R0, R1, nr => toneI(nr, DARK));
+      s += ink(pd(R1), 1.0);
+      s += hullInk([...A, ...R1], 1.6);
+      if (vis([0, 1, 0])) {
+        s += txY(cx, cy + rBot + 0.4, 13.5, `NG ${oee.scrapPzas}`, 2.35, '#ffffff', 800);
+      }
+      return act('mrp', s);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeOEEScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const oee = computeOEE(st);
+      const smedOk = oee.setupMin <= 15;
+      const cartY0 = cartYPos(oee.setupMin);
+      const cartY1 = cartY0 + 12.0;
+
+      let s = '';
+      // 1. Plataforma base
+      s += board(...OEE_BRD, BOARD);
+
+      // 2. Sombras proyectadas recortadas al tablero
+      const shadows = [
+        // Prensa industrial
+        ptsOfBox(12, 14, 4, 52, 38, 61).concat(ptsOfBox(25, 20, 61, 39, 32, 68), ptsOfBox(41, 21, 61, 50, 30, 67)),
+        // Carro SMED
+        ptsOfBox(19, cartY0, 5.2, 45, cartY1, 21.0),
+        // Sensor Q
+        ptsOfBox(52.5, 22, 4, 56.5, 30, 30.5),
+        // Pedestal + 3 Columnas D, R, Q
+        ptsOfBox(60, 14, 4, 116, 36, 13).concat(
+          ptsOfBox(63, 19, 13, 75, 31, 56.5),
+          ptsOfBox(82, 19, 13, 94, 31, 56.5),
+          ptsOfBox(101, 19, 13, 113, 31, 56.5)
+        ),
+        // Tarima verde MRP y poste 780
+        ptsOfBox(61, 42, 4, 91, 64, 8.5 + Math.max(2, (oee.goodPzas / THEOR_MAX) * 34)).concat(ptsOfBox(61.5, 42.5, 8.5, 65.5, 46.5, 46.5)),
+        // Caneca roja scrap
+        ptsOfBox(97, 45, 4, 114, 61, 28),
+      ];
+      s += clipTo(OEE_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Zonas pintadas y líneas guía en el piso (sobre la sombra, z=4.05)
+      // Zona verde SMED acoplado (y=38.5..51) y zona amarilla setup interno (y=51..65.5)
+      s += fill(pd(on(PZ(4.04), rectUV(17, 38.5, 47, 51))), smedOk ? '#d8ebdf' : '#e4eadc');
+      s += fill(pd(on(PZ(4.04), rectUV(17, 51, 47, 65.5))), smedOk ? '#eee9da' : '#f4e3b8');
+      s += line([[17, 38.5, 4.06], [47, 38.5, 4.06], [47, 65.5, 4.06], [17, 65.5, 4.06], [17, 38.5, 4.06]], 0.75);
+      s += line([[17, 51, 4.06], [47, 51, 4.06]], 0.75);
+      // Canalizaciones en piso hacia columnas y tarima MRP
+      s += line([[52, 26, 4.06], [60, 26, 4.06]], 1.0);
+      s += line([[78, 36, 4.06], [78, 42, 4.06]], 0.9);
+      s += line([[91, 53, 4.06], [96, 53, 4.06]], 0.9);
+
+      // 4. Rieles SMED (z=4..5.2) debajo del carro SMED
+      const parts = [];
+      parts.push({
+        box: [[21, 38.5, 4], [23.5, 65.5, 5.2]],
+        svg: box(21, 38.5, 4, 23.5, 65.5, 5.2, M_STEEL, toneI, 0.75)
+      });
+      parts.push({
+        box: [[40.5, 38.5, 4], [43, 65.5, 5.2]],
+        svg: box(40.5, 38.5, 4, 43, 65.5, 5.2, M_STEEL, toneI, 0.75)
+      });
+
+      // 5. Prensa Industrial (todos sus bloques estrictamente disjuntos)
+      parts.push({
+        box: [[12, 14, 4], [52, 38, 16]],
+        svg: renderPressBase(st, palMat, oee, k)
+      });
+      parts.push({
+        box: [[14, 15, 16], [50, 37, 20]],
+        svg: renderLowerPlaten(oee, k)
+      });
+
+      // 4 columnas guía cromadas (cajas disjuntas del molde central x=21..43, y=20..32)
+      const colCoords = [
+        [14, 15, 18, 19],
+        [46, 15, 50, 19],
+        [14, 33, 18, 37],
+        [46, 33, 50, 37],
+      ];
+      for (const [cx0, cy0, cx1, cy1] of colCoords) {
+        parts.push({
+          box: [[cx0, cy0, 20], [cx1, cy1, 48]],
+          svg: cyl((cx0 + cx1) / 2, (cy0 + cy1) / 2, 20, 48, 1.85, M_STEEL, toneI, 0.95, 16)
+        });
+      }
+
+      // Molde central + platina móvil + vástago
+      parts.push({
+        box: [[21, 20, 20], [43, 32, 48]],
+        svg: renderMoldAssembly(st, palMat, oee, k)
+      });
+
+      // Cabezal hidráulico superior
+      parts.push({
+        box: [[12, 14, 48], [52, 38, 61]],
+        svg: renderPressCrown(st, palMat, oee, k)
+      });
+
+      // Domo cilindro superior + Encoder R arriba del cabezal
+      parts.push({
+        box: [[25, 20, 61], [39, 32, 68]],
+        svg: cyl(32, 26, 61, 67.5, 5.2, DARK, toneI, 1.0, 20)
+      });
+      parts.push({
+        box: [[41, 21, 61], [50, 30, 67]],
+        svg: renderEncoderR(oee, k)
+      });
+
+      // Sensor óptico de calidad Q
+      parts.push({
+        box: [[52.5, 22, 4], [56.5, 30, 31]],
+        svg: renderQualitySensor(oee, k)
+      });
+
+      // 6. Carro de cambio rápido SMED
+      parts.push({
+        box: [[19, cartY0, 5.2], [45, cartY1 + 1.5, 21.5]],
+        svg: renderSMEDCart(st, palMat, oee, k)
+      });
+
+      // 7. Pedestal y 3 Columnas D, R, Q
+      parts.push({
+        box: [[60, 14, 4], [116, 36, 13]],
+        svg: renderColumnsPedestal(oee, k)
+      });
+      parts.push({
+        box: [[63, 19, 13], [75, 31, 56.5]],
+        svg: renderGlassColumn(69, 'D', oee.D, M_BLUE, k)
+      });
+      parts.push({
+        box: [[82, 19, 13], [94, 31, 56.5]],
+        svg: renderGlassColumn(88, 'R', oee.R, M_AMBER, k)
+      });
+      parts.push({
+        box: [[101, 19, 13], [113, 31, 56.5]],
+        svg: renderGlassColumn(107, 'Q', oee.Q, M_EMERALD, k)
+      });
+
+      // 8. Tarima Verde MRP (Meta 780) y Caneca Roja de Scrap
+      parts.push({
+        box: [[61, 42, 4], [91, 64, 46.5]],
+        svg: renderMRPPalletAndStack(oee, k)
+      });
+      parts.push({
+        box: [[96, 44, 4], [115, 62, 28.5]],
+        svg: renderScrapBin(oee, k)
+      });
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial ---------- */
+    const initState = {
+      pal: 'mustard',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      setup_min: 60,
+      averias_min: 30,
+      speed_pct: 86,
+      scrap_pct: 6,
+      pulse: null,
+      breakdownSimulated: false,
+    };
+
+    let ui = null;
+
+    /* ---------- Diagramas SVG Vivos (Cascada OEE + Producto D×R×Q & MRP) ---------- */
+    function buildLiveDiagrams(st) {
+      const oee = computeOEE(st);
+      const {
+        setupMin, averiasMin, speedPct, scrapPct,
+        T_op, T_net, T_val, D, R, Q, OEE,
+        totPzas, goodPzas, scrapPzas, mrpGap, worldClass,
+        lossAvail, lossSpeed, lossQual
+      } = oee;
+
+      // Panel Izquierdo (x: 12..392): Cascada de Tiempo OEE (480 min)
+      const lx0 = 22, barMaxW = 278;
+      const wPlan = barMaxW;
+      const wOp = (T_op / T_PLAN) * barMaxW;
+      const wSetup = (setupMin / T_PLAN) * barMaxW;
+      const wAver = (averiasMin / T_PLAN) * barMaxW;
+      const wNet = (T_net / T_PLAN) * barMaxW;
+      const wLossSpeed = (lossSpeed / T_PLAN) * barMaxW;
+      const wVal = (T_val / T_PLAN) * barMaxW;
+      const wLossQual = (lossQual / T_PLAN) * barMaxW;
+
+      // Panel Derecho (x: 408..728): Producto D × R × Q = OEE y Meta MRP
+      const rx0 = 456, rBarW = 208;
+      const x85 = rx0 + 0.85 * rBarW;
+      const factorRows = [
+        { k: 'D', val: D, txt: `${(D * 100).toFixed(1)}%`, col: '#3b74b8', y: 54 },
+        { k: 'R', val: R, txt: `${(R * 100).toFixed(0)}%`, col: '#d49c1f', y: 74 },
+        { k: 'Q', val: Q, txt: `${(Q * 100).toFixed(0)}%`, col: '#24573e', y: 94 },
+        { k: 'OEE', val: OEE, txt: `${(OEE * 100).toFixed(1)}%`, col: worldClass ? '#24573e' : (OEE < 0.70 ? '#8c2a19' : '#231e16'), y: 114 },
+      ];
+
+      // Comparativa MRP inferior (0..960 pzas)
+      const mx0 = 420, mrpBarW = 236;
+      const wGood = clampOEE(goodPzas / THEOR_MAX, 0, 1) * mrpBarW;
+      const wScrap = clampOEE(scrapPzas / THEOR_MAX, 0, 1 - goodPzas / THEOR_MAX) * mrpBarW;
+      const wTarget = (MRP_TARGET / THEOR_MAX) * mrpBarW;
+      const xTarget = mx0 + wTarget;
+      const okMrp = mrpGap >= 0;
+
+      const badgeText = worldClass
+        ? `Clase Mundial ✓ · OEE ${(OEE * 100).toFixed(1)}% · MRP ${okMrp ? '+' : ''}${mrpGap} pzas`
+        : okMrp
+          ? `MRP cumplido ✓ (+${mrpGap} pzas) · OEE ${(OEE * 100).toFixed(1)}%`
+          : `Déficit MRP (${mrpGap} pzas) · OEE ${(OEE * 100).toFixed(1)}%`;
+      const badgeCls = okMrp ? 'oee-extra-badge' : 'oee-extra-badge warn';
+
+      // Identificar mayor pérdida para píldora de resumen
+      const losses = [
+        { name: 'Disponibilidad (1+2: Averías + Setup)', min: lossAvail },
+        { name: 'Rendimiento (3+4: Microparadas + Velocidad)', min: lossSpeed },
+        { name: 'Calidad (5+6: Scrap + Arranque)', min: lossQual },
+      ].sort((a, b) => b.min - a.min);
+
+      return `
+        <div class="oee-extra-head">
+          <span class="oee-extra-title">Cascada 6 Grandes Pérdidas (480 min) &amp; Cumplimiento <span style="text-transform:none">MRP</span></span>
+          <span class="${badgeCls}">${badgeText}</span>
+        </div>
+
+        <svg class="oee-svg" viewBox="0 0 740 250" role="img" aria-label="Cascada de tiempo OEE con 6 grandes pérdidas y comparación del producto D por R por Q contra la meta MRP de 780 piezas">
+          <!-- Panel Izquierdo: Cascada de Tiempo OEE -->
+          <rect x="12" y="8" width="380" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="22" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.0" font-weight="800" fill="#231e16">CASCADA OEE · 6 GRANDES PÉRDIDAS (480 min)</text>
+          <text x="22" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="600" fill="#6c6558">Ciclo ideal 0.50 min/pza · Cap. teórica 960 pzas/turno</text>
+
+          <!-- Fila 1: Tiempo Planificado -->
+          <text x="${lx0}" y="55" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#231e16">1. Planificado (Turno base)</text>
+          <rect x="${lx0}" y="60" width="${wPlan}" height="15" rx="2" fill="#e6e1d4" stroke="#857d6e" stroke-width="0.9"/>
+          <text x="383" y="71" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#231e16">480m · 100%</text>
+
+          <!-- Fila 2: Tiempo Operativo (D) -->
+          <text x="${lx0}" y="95" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#231e16">2. Tiempo Operativo (D)</text>
+          <rect x="${lx0}" y="100" width="${wPlan}" height="15" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${lx0}" y="100" width="${Math.max(2, wOp).toFixed(1)}" height="15" rx="2" fill="#3b74b8"/>
+          ${wSetup > 0.5 ? `<rect x="${(lx0 + wOp).toFixed(1)}" y="100" width="${wSetup.toFixed(1)}" height="15" fill="#f0ac3a" fill-opacity="0.72" stroke="#b57611" stroke-width="0.6"/>` : ''}
+          ${wAver > 0.5 ? `<rect x="${(lx0 + wOp + wSetup).toFixed(1)}" y="100" width="${wAver.toFixed(1)}" height="15" fill="#d6453a" fill-opacity="0.72" stroke="#8c2a19" stroke-width="0.6"/>` : ''}
+          <text x="383" y="111" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#3b74b8">${T_op}m · ${(D * 100).toFixed(1)}%</text>
+
+          <!-- Fila 3: Tiempo Neto (D × R) -->
+          <text x="${lx0}" y="135" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#231e16">3. Tiempo Neto (D × R)</text>
+          <rect x="${lx0}" y="140" width="${wPlan}" height="15" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${lx0}" y="140" width="${Math.max(2, wNet).toFixed(1)}" height="15" rx="2" fill="#d49c1f"/>
+          ${wLossSpeed > 0.5 ? `<rect x="${(lx0 + wNet).toFixed(1)}" y="140" width="${wLossSpeed.toFixed(1)}" height="15" fill="#f4ca5c" fill-opacity="0.55" stroke="#b57611" stroke-width="0.6" stroke-dasharray="2 1.5"/>` : ''}
+          <text x="383" y="151" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#9a690d">${Math.round(T_net)}m · ${(D * R * 100).toFixed(1)}%</text>
+
+          <!-- Fila 4: Tiempo Valioso (OEE) -->
+          <text x="${lx0}" y="175" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#231e16">4. Tiempo Valioso (OEE)</text>
+          <rect x="${lx0}" y="180" width="${wPlan}" height="15" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${lx0}" y="180" width="${Math.max(2, wVal).toFixed(1)}" height="15" rx="2" fill="#24573e"/>
+          ${wLossQual > 0.5 ? `<rect x="${(lx0 + wVal).toFixed(1)}" y="180" width="${wLossQual.toFixed(1)}" height="15" fill="#e2483d" fill-opacity="0.62" stroke="#8c2a19" stroke-width="0.6"/>` : ''}
+          <text x="383" y="191" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#24573e">${Math.round(T_val)}m · ${(OEE * 100).toFixed(1)}%</text>
+
+          <!-- Leyenda inferior limpia de las 6 pérdidas -->
+          <line x1="22" y1="208" x2="382" y2="208" stroke="#d4cec0" stroke-width="0.9"/>
+          <rect x="22" y="216" width="8" height="8" rx="1" fill="#f0ac3a"/>
+          <text x="34" y="223.5" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">Setup ${setupMin}m</text>
+          <rect x="108" y="216" width="8" height="8" rx="1" fill="#d6453a"/>
+          <text x="120" y="223.5" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">Averías ${averiasMin}m</text>
+          <rect x="202" y="216" width="8" height="8" rx="1" fill="#f4ca5c" stroke="#b57611" stroke-width="0.6"/>
+          <text x="214" y="223.5" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">Vel. ${Math.round(lossSpeed)}m</text>
+          <rect x="290" y="216" width="8" height="8" rx="1" fill="#e2483d" fill-opacity="0.72"/>
+          <text x="302" y="223.5" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">Scrap ${Math.round(lossQual)}m</text>
+
+          <!-- Panel Derecho: Producto D×R×Q & Cumplimiento MRP -->
+          <rect x="408" y="8" width="320" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="418" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.0" font-weight="800" fill="#231e16">PRODUCTO D × R × Q &amp; META MRP</text>
+          <text x="418" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.7" font-weight="600" fill="#6c6558">${(D * 100).toFixed(1)}% × ${(R * 100).toFixed(0)}% × ${(Q * 100).toFixed(0)}% = ${(OEE * 100).toFixed(1)}%</text>
+
+          <!-- Marca Clase Mundial 85% -->
+          <text x="${x85.toFixed(1)}" y="46" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#24573e">85% CM</text>
+          <line x1="${x85.toFixed(1)}" y1="49" x2="${x85.toFixed(1)}" y2="128" stroke="#24573e" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+
+          ${factorRows.map(fr => `
+            <text x="418" y="${fr.y + 9}" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#231e16">${fr.k}</text>
+            <rect x="${rx0}" y="${fr.y}" width="${rBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+            <rect x="${rx0}" y="${fr.y}" width="${Math.max(2, fr.val * rBarW).toFixed(1)}" height="12" rx="2" fill="${fr.col}"/>
+            <text x="720" y="${fr.y + 9.5}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="${fr.col}">${fr.txt}</text>
+          `).join('')}
+
+          <line x1="418" y1="138" x2="718" y2="138" stroke="#d4cec0" stroke-width="1"/>
+
+          <!-- Mitad inferior: Comparativa Piezas Buenas vs Meta MRP 780 -->
+          <text x="418" y="152" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#231e16">CAPACIDAD MRP (BUENAS vs. META 780)</text>
+
+          <line x1="${xTarget.toFixed(1)}" y1="160" x2="${xTarget.toFixed(1)}" y2="215" stroke="#231e16" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+
+          <text x="420" y="169" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#231e16">Producidas (${totPzas} tot = ${goodPzas} ok + ${scrapPzas} ng)</text>
+          <rect x="${mx0}" y="173" width="${mrpBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${mx0}" y="173" width="${Math.max(2, wGood).toFixed(1)}" height="12" rx="2" fill="${okMrp ? '#24573e' : '#c85a17'}"/>
+          ${wScrap > 0.4 ? `<rect x="${(mx0 + wGood).toFixed(1)}" y="173" width="${wScrap.toFixed(1)}" height="12" fill="#d6453a" fill-opacity="0.78"/>` : ''}
+          <text x="720" y="182.5" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="${okMrp ? '#24573e' : '#8c2a19'}">${goodPzas} ok</text>
+
+          <text x="420" y="198" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#6c6558">Meta entrega MRP</text>
+          <rect x="${mx0}" y="202" width="${mrpBarW}" height="11" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${mx0}" y="202" width="${wTarget.toFixed(1)}" height="11" rx="2" fill="#6c6558" fill-opacity="0.55"/>
+          <text x="720" y="211" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#231e16">780 pzas</text>
+
+          <rect x="418" y="220" width="300" height="16" rx="3" fill="${okMrp ? '#e7efe9' : '#f6e7e2'}" stroke="${okMrp ? '#24573e' : '#8c2a19'}" stroke-width="0.8"/>
+          <text x="568" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="${okMrp ? '#24573e' : '#8c2a19'}">${okMrp ? `SUPERÁVIT MRP: +${mrpGap} piezas buenas ✓` : `DÉFICIT MRP: ${mrpGap} piezas (faltan ${Math.abs(mrpGap)})`}</text>
+        </svg>
+
+        <div class="oee-check-strip">
+          <div class="oee-check-pill ${worldClass ? 'ok' : ''}">
+            <strong>Mayor cuello en las 6 Pérdidas</strong>
+            ${losses[0].name}: −${losses[0].min.toFixed(0)} min (${((losses[0].min / T_PLAN) * 100).toFixed(1)}% del turno)
+          </div>
+          <div class="oee-check-pill ${okMrp ? 'ok' : 'warn'}">
+            <strong>Balance <span class="sym">MRP</span> del turno (Meta 780)</strong>
+            ${goodPzas} buenas + ${scrapPzas} scrap = ${totPzas} totales · ${okMrp ? `+${mrpGap} sobre meta` : `${mrpGap} bajo meta`}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's7_03_oee',
+      semester: 'Semestre 7 · Producción y Lean',
+      stepLabel: 'Pieza 3 de 3',
+      title: 'OEE (6 Grandes Pérdidas), SMED y Capacidad MRP',
+      subtitle: 'Descompón la eficiencia real en Disponibilidad × Rendimiento × Calidad, reduce cambios con SMED y valida el plan MRP.',
+      intuition: 'Un 85% en cada factor no da 85% global: 0.85 × 0.85 × 0.85 se hunde al 61%. Convertir tiempos de cambio internos en externos (SMED) recupera capacidad real sin invertir en otra máquina.',
+      prev: { label: 'Pieza 14 · Balanceo y Takt Time', href: '02-balanceo-takt.html' },
+      next: null,
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'setup_min',
+          label: 'Tiempo de cambio / setup interno',
+          min: 5, max: 90, step: 5, unit: 'min',
+          format: v => `${Math.round(v)} min`
+        },
+        {
+          key: 'averias_min',
+          label: 'Averías no planificadas',
+          min: 0, max: 90, step: 5, unit: 'min',
+          format: v => `${Math.round(v)} min`
+        },
+        {
+          key: 'speed_pct',
+          label: 'Rendimiento / velocidad de línea',
+          min: 60, max: 100, step: 2, unit: '%',
+          format: v => `${Math.round(v)}%`
+        },
+        {
+          key: 'scrap_pct',
+          label: 'Defectuosos y retrabajo (scrap)',
+          min: 0, max: 15, step: 1, unit: '%',
+          format: v => `${Math.round(v)}%`
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_smed',
+          title: 'Convertir setup interno en externo (SMED)',
+          summary: 'Separa preparación externa (máquina corriendo) y acopla amarres rápidos.',
+          body: `
+            <p>En la metodología <strong>SMED</strong> (<em>Single-Minute Exchange of Die</em>), un cambio de referencia lento ocurre cuando todo se hace con la prensa detenida (<strong>setup interno</strong>).</p>
+            <p>Al precalentar el molde y alinear herramientas sobre el <strong>carro SMED</strong> mientras la máquina produce (<strong>setup externo</strong>), más amarres neumáticos sin pernos, el cambio baja de <code>60 min</code> a menos de <code>15 min</code> y el carro se acopla en zona verde.</p>
+          `,
+          buttonLabel: 'Cargar turno base (setup 60m, averías 30m)',
+          apply: (st, uiRef) => {
+            st.setup_min = 60;
+            st.averias_min = 30;
+            st.speed_pct = 86;
+            st.scrap_pct = 6;
+            st.pulse = null;
+            if (uiRef) uiRef.flash('Turno base cargado (setup 60 min · D = 81.3%)');
+          },
+          challengeTitle: 'Reto 1 · Cambios de un dígito (SMED)',
+          challengeText: 'Reduce el tiempo de cambio a <code>setup_min ≤ 15 min</code> manteniendo <code>averias_min ≤ 30 min</code> para elevar la Disponibilidad a <strong><code>D ≥ 90.0%</code></strong>.',
+          check: st => {
+            const o = computeOEE(st);
+            return o.setupMin <= 15 && o.averiasMin <= 30 && o.D >= 0.90 - 1e-6;
+          },
+          feedback: st => {
+            const o = computeOEE(st);
+            return `Setup = ${o.setupMin} min (req. ≤ 15) · Averías = ${o.averiasMin} min (req. ≤ 30) · D = ${(o.D * 100).toFixed(1)}% (meta ≥ 90.0%)`;
+          }
+        },
+        {
+          id: 'l2_mrp',
+          title: 'Cumplir el plan MRP (≥ 780 pzas buenas)',
+          summary: 'La capacidad real de entrega cae por debajo de las 960 pzas teóricas de catálogo.',
+          body: `
+            <p>Un turno de <code>480 min</code> a ciclo ideal de <code>0.50 min/pza</code> promete <code>960 pzas</code> teóricas. Sin embargo, el <strong>plan MRP</strong> exige <code>780 piezas buenas</code>, y en el caso base apenas salen <code>631</code> (déficit de <code>−149</code>).</p>
+            <p>Incluso aplicando solo SMED (<code>setup = 10 min</code>) las buenas suben a <code>712</code>: aún faltan <code>68</code> piezas. Debes combinar paradas bajas, velocidad y calidad.</p>
+          `,
+          buttonLabel: 'Cargar solo SMED (712 pzas — aún falta MRP)',
+          apply: (st, uiRef) => {
+            st.setup_min = 10;
+            st.averias_min = 30;
+            st.speed_pct = 86;
+            st.scrap_pct = 6;
+            if (uiRef) {
+              triggerCyclePulse(st, 'smed', uiRef);
+              uiRef.flash('Solo SMED: 712 pzas buenas (aún faltan 68 para MRP 780)');
+            }
+          },
+          challengeTitle: 'Reto 2 · Cierra la brecha MRP',
+          challengeText: 'Mejora paradas, rendimiento y calidad sin comprar otra prensa hasta entregar al menos <strong><code>780 piezas buenas</code></strong> en la tarima verde MRP.',
+          check: st => computeOEE(st).goodPzas >= MRP_TARGET,
+          feedback: st => {
+            const o = computeOEE(st);
+            return `Piezas buenas = ${o.goodPzas} / 780 (balance ${o.mrpGap >= 0 ? '+' : ''}${o.mrpGap}) · OEE = ${(o.OEE * 100).toFixed(1)}%`;
+          }
+        },
+        {
+          id: 'l3_averia',
+          title: 'Recuperación tras avería crítica',
+          summary: 'Inspecciona los subsistemas internos con Rayos X y controla el tiempo de paro.',
+          body: `
+            <p>Una falla en la bomba hidráulica o en los amarres dispara las averías no planificadas (Pérdida 1), desplomando tanto la Disponibilidad como la entrega al cliente.</p>
+            <p>Activa <strong>Rayos X</strong> para inspeccionar la unidad hidráulica, los amarres SMED, el encoder <code>R</code> y el sensor óptico <code>Q</code>; luego reduce las averías y recupera la línea.</p>
+          `,
+          buttonLabel: 'Cargar escena con avería crítica (75 min)',
+          apply: (st, uiRef) => {
+            st.setup_min = 30;
+            st.averias_min = 75;
+            st.speed_pct = 82;
+            st.scrap_pct = 7;
+            st.breakdownSimulated = true;
+            if (uiRef) {
+              triggerCyclePulse(st, 'fault', uiRef);
+              uiRef.flash('Avería crítica: bomba hidráulica con 75 min de paro');
+            }
+          },
+          challengeTitle: 'Reto 3 · Diagnóstico y recuperación',
+          challengeText: 'Activa <strong>Rayos X</strong> para inspeccionar el interior, reduce las averías a <strong><code>averias_min ≤ 20 min</code></strong> y recupera un <strong><code>OEE ≥ 75.0%</code></strong>.',
+          check: st => {
+            const o = computeOEE(st);
+            return (st.xr || 0) >= 0.6 && o.averiasMin <= 20 && o.OEE >= 0.75 - 1e-6;
+          },
+          feedback: st => {
+            const o = computeOEE(st);
+            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Inactivo (actívalo)'} · Averías = ${o.averiasMin} min (req. ≤ 20) · OEE = ${(o.OEE * 100).toFixed(1)}% (meta ≥ 75.0%)`;
+          }
+        },
+        {
+          id: 'l4_world_class',
+          title: 'Reto Clase Mundial (OEE ≥ 85.0%)',
+          summary: 'Alcanza excelencia simultánea en Disponibilidad, Rendimiento, Calidad y MRP.',
+          body: `
+            <p>El estándar industrial <strong>Clase Mundial</strong> exige un <code>OEE ≥ 85.0%</code>. Como <code>0.90 × 0.95 × 0.98 = 83.8%</code>, ¡ni siquiera cumplir el mínimo en los tres factores basta!</p>
+            <p>Debes mantener SMED ágil, mantenimiento preventivo (TPM), ritmo cercano al ideal y cero defectos para superar simultáneamente todas las metas.</p>
+          `,
+          buttonLabel: 'Cargar línea casi lista (70.9% OEE)',
+          apply: (st, uiRef) => {
+            st.setup_min = 25;
+            st.averias_min = 30;
+            st.speed_pct = 86;
+            st.scrap_pct = 5;
+            if (uiRef) uiRef.flash('Ajusta los 4 parámetros hasta superar 85.0% OEE');
+          },
+          challengeTitle: 'Reto 4 · Excelencia operacional simultánea',
+          challengeText: 'Logra al mismo tiempo <strong><code>D ≥ 90%</code></strong>, <strong><code>R ≥ 95%</code></strong>, <strong><code>Q ≥ 98%</code></strong>, <strong><code>OEE ≥ 85.0%</code></strong> y superávit MRP (<strong><code>≥ 780 pzas</code></strong>).',
+          check: st => {
+            const o = computeOEE(st);
+            return o.D >= 0.90 - 1e-6 && o.R >= 0.95 - 1e-6 && o.Q >= 0.98 - 1e-6 && o.OEE >= 0.85 - 1e-6 && o.goodPzas >= MRP_TARGET;
+          },
+          feedback: st => {
+            const o = computeOEE(st);
+            return `D=${(o.D * 100).toFixed(1)}% (≥90%) · R=${(o.R * 100).toFixed(0)}% (≥95%) · Q=${(o.Q * 100).toFixed(0)}% (≥98%) · OEE=${(o.OEE * 100).toFixed(1)}% (≥85%) · MRP=${o.goodPzas}/780`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const o = computeOEE(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Modelo Multiplicativo OEE y Capacidad MRP</div>
+            <div>Turno planificado <code>T_plan = 480 min</code> · Ciclo ideal <code>c₀ = 0.50 min/pza</code> (<code>960 pzas</code> máx.) · Meta MRP <code>780 pzas</code>.</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Tiempo Operativo y Disponibilidad (D):</strong><br>
+              <code>T_op = máx(10, 480 − ${o.setupMin} − ${o.averiasMin}) = ${o.T_op} min</code><br>
+              <code>D = ${o.T_op} / 480</code> = <strong>${(o.D * 100).toFixed(1)}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Rendimiento (R) y Calidad (Q):</strong><br>
+              <code>R = ${o.speedPct}%</code> (microparadas / velocidad) · <code>Q = 1 − ${o.scrapPct}% = ${(o.Q * 100).toFixed(0)}%</code>
+            </div>
+            <div class="formula-var">
+              <strong>3. Eficiencia Global de Equipos (OEE):</strong><br>
+              <code>OEE = D × R × Q</code> = ${o.D.toFixed(3)} × ${o.R.toFixed(2)} × ${o.Q.toFixed(2)} = <strong>${(o.OEE * 100).toFixed(1)}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Producción Real y Balance MRP:</strong><br>
+              <code>Tot = round((${o.T_op} / 0.50) × ${o.R.toFixed(2)}) = ${o.totPzas}</code> · <code>Buenas = round(${o.totPzas} × ${o.Q.toFixed(2)}) = ${o.goodPzas}</code><br>
+              <code>Brecha MRP = ${o.goodPzas} − 780</code> = <strong>${o.mrpGap >= 0 ? '+' : ''}${o.mrpGap} pzas</strong> (Scrap = ${o.scrapPzas})
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Tiempo Operativo</div>
+              <div class="v">${o.T_op} min</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k"><span class="sym">OEE</span> Global</div>
+              <div class="v">${(o.OEE * 100).toFixed(1)}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Buenas (<span class="sym">MRP</span>)</div>
+              <div class="v">${o.goodPzas} pzas</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Scrap (NG)</div>
+              <div class="v">${o.scrapPzas} pzas</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const o = computeOEE(st);
+        const lossTag = o.lossAvail >= o.lossSpeed && o.lossAvail >= o.lossQual
+          ? `Disponibilidad (−${o.lossAvail.toFixed(0)} min entre ${o.setupMin}m de setup y ${o.averiasMin}m de averías)`
+          : o.lossSpeed >= o.lossQual
+            ? `Rendimiento (−${Math.round(o.lossSpeed)} min equivalentes a ${o.speedPct}% de velocidad)`
+            : `Calidad (−${Math.round(o.lossQual)} min perdidos en ${o.scrapPzas} piezas de scrap)`;
+
+        if (o.worldClass && o.mrpGap >= 0) {
+          return `<strong>Clase Mundial alcanzada (OEE ${(o.OEE * 100).toFixed(1)}% ≥ 85%):</strong> con SMED acoplado en ${o.setupMin} min, el producto <code>${(o.D * 100).toFixed(1)}% × ${(o.R * 100).toFixed(0)}% × ${(o.Q * 100).toFixed(0)}%</code> entrega <strong>${o.goodPzas} piezas buenas</strong> (+${o.mrpGap} sobre la meta MRP de 780).`;
+        }
+        if (o.mrpGap < 0) {
+          return `<strong>Déficit frente al MRP (${o.goodPzas} vs. 780 pzas → ${o.mrpGap} pzas):</strong> la mayor fuga de capacidad viene de <strong>${lossTag}</strong>. El carro SMED está ${o.setupMin <= 15 ? 'acoplado en zona verde' : `alejado en setup interno (${o.setupMin} min)`}.`;
+        }
+        return `<strong>Meta MRP cubierta (${o.goodPzas} pzas, +${o.mrpGap}):</strong> aunque cumples el envío, tu OEE es <strong>${(o.OEE * 100).toFixed(1)}%</strong>. El mayor margen de mejora sigue en <strong>${lossTag}</strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_producto',
+          q: 'Una línea opera un turno con Disponibilidad D = 85%, Rendimiento R = 85% y Calidad Q = 85%. ¿Cuál es su OEE real aproximado?',
+          options: [
+            '85.0%, porque el promedio de tres factores iguales es 85%.',
+            '61.4%, porque las pérdidas son multiplicativas: 0.85 × 0.85 × 0.85 = 0.614.',
+            '55.0%, porque se suman las tres pérdidas (15% + 15% + 15%) y se restan al 85%.'
+          ],
+          answer: 1,
+          explain: 'El OEE multiplica D × R × Q. Cada pérdida encoge la base restante: 0.85³ = 0.614 (61.4%), hundiendo casi un 39% la capacidad del equipo.'
+        },
+        {
+          id: 'q2_smed',
+          q: 'En la metodología SMED, ¿cuál es el paso más importante para reducir rápidamente el tiempo de cambio de molde?',
+          options: [
+            'Convertir operaciones de setup interno (con máquina detenida) en setup externo (preparadas mientras la máquina sigue produciendo).',
+            'Aumentar la velocidad de la prensa por encima del 100% para compensar el tiempo perdido.',
+            'Eliminar la inspección de calidad al arranque para no registrar scrap.'
+          ],
+          answer: 0,
+          explain: 'Separar actividades internas de externas (como precalentar el molde y alistar utillaje en el carro SMED antes de parar) recorta el paro productivo sin perder calidad.'
+        },
+        {
+          id: 'q3_perdidas',
+          q: '¿Cómo se asignan las 6 Grandes Pérdidas a los tres factores del OEE?',
+          options: [
+            'Averías y Setup afectan Calidad; Velocidad y Microparadas afectan Disponibilidad.',
+            '1–2 (Averías y Setup) reducen Disponibilidad D; 3–4 (Microparadas y Velocidad lenta) reducen Rendimiento R; 5–6 (Defectos y Arranque) reducen Calidad Q.',
+            'Las 6 pérdidas se restan únicamente del Tiempo Planificado para calcular D.'
+          ],
+          answer: 1,
+          explain: 'Las paradas no planificadas (1) y cambios (2) consumen tiempo disponible (D); microparadas (3) y baja velocidad (4) reducen el ritmo frente al ideal (R); scrap de proceso (5) y rechazo de arranque (6) merman las piezas buenas (Q).'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Prensa / Inyectora y molde',
+          role: 'Equipo cuello de botella con ciclo ideal de 0.50 min/pza (960 pzas máx.) y platina con amarres SMED.',
+          focus: (st, uiRef) => {
+            const o = computeOEE(st);
+            uiRef.camTo(48, 35);
+            uiRef.flash(`Prensa: T_op=${o.T_op} min · ciclo ideal 0.50 min/pza`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Carro SMED sobre rieles',
+          role: 'Se acopla en zona verde cuando setup ≤ 15 min (externo) o espera en zona amarilla cuando supera 15 min (interno).',
+          focus: (st, uiRef) => {
+            const o = computeOEE(st);
+            uiRef.camTo(62, 34);
+            uiRef.flash(`Carro SMED: setup ${o.setupMin} min (${o.setupMin <= 15 ? 'externo acoplado' : 'interno lento'})`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Columnas de cristal D, R y Q',
+          role: 'Muestran el nivel porcentual de Disponibilidad, Rendimiento y Calidad frente a la línea 85% Clase Mundial.',
+          focus: (st, uiRef) => {
+            const o = computeOEE(st);
+            uiRef.camTo(28, 32);
+            uiRef.flash(`D=${(o.D * 100).toFixed(1)}% · R=${(o.R * 100).toFixed(0)}% · Q=${(o.Q * 100).toFixed(0)}% → OEE ${(o.OEE * 100).toFixed(1)}%`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Tarima MRP (780) y caneca scrap',
+          role: 'Compara el volumen real de piezas buenas contra el poste de meta 780 y separa defectos en la caneca roja.',
+          focus: (st, uiRef) => {
+            const o = computeOEE(st);
+            uiRef.camTo(18, 36);
+            uiRef.flash(`MRP: ${o.goodPzas}/780 pzas buenas (${o.mrpGap >= 0 ? '+' : ''}${o.mrpGap}) · Scrap ${o.scrapPzas}`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Sistemas internos (Rayos X)',
+          role: 'Revela la unidad hidráulica, amarres neumáticos rápidos, precalentador SMED, encoder R y sensor óptico Q.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(45, 36);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X: hidráulica, amarres rápidos SMED, encoder R y sensor Q');
+          }
+        }
+      ]
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeOEEScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: OEE_BOUNDS,
+      inside: st => {
+        const o = computeOEE(st);
+        const cartMidY = cartYPos(o.setupMin) + 6;
+        return [
+          { at: [26, 26, 20], text: 'AMARRES SMED', on: o.setupMin <= 15 },
+          { at: [24, 26, 10], text: 'UNIDAD HIDRÁULICA', on: o.averiasMin <= 30 },
+          { at: [28, cartMidY, 12], text: 'PRECALENT. SMED', on: o.setupMin <= 15 },
+          { at: [45.5, 25.5, 64], text: 'ENCODER R', on: o.R >= 0.95 },
+          { at: [54.5, 26, 27], text: 'SENSOR CALIDAD Q', on: o.Q >= 0.98 },
+          { at: [69, 25, 38], text: 'CILINDRO D', on: o.D >= 0.90 },
+          { at: [88, 52, 35], text: 'META MRP 780', on: o.goodPzas >= MRP_TARGET },
+        ];
+      },
+      surface: st => {
+        const o = computeOEE(st);
+        const cartMidY = cartYPos(o.setupMin) + 6;
+        return [
+          { at: [30, 26, 40], text: 'PRENSA / MOLDE', on: !!st.pulse },
+          { at: [28, cartMidY, 16], text: 'CARRO SMED', on: o.setupMin <= 15 },
+          { at: [45.5, 25.5, 64], text: 'ENCODER R', on: o.R >= 0.95 },
+          { at: [69, 25, 40], text: 'CILINDRO D', on: o.D >= 0.90 },
+          { at: [88, 52, 34], text: 'META MRP 780', on: o.goodPzas >= MRP_TARGET },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '15',
+      turn: 'full',
+      title: 'Prensa Industrial OEE, Carro SMED y Capacidad MRP',
+      credit: false,
+      palette: 'mustard',
+      size: [OEE_W, OEE_D, OEE_H],
+      center: [64, 39],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const o = computeOEE(st);
+        return `D=${(o.D * 100).toFixed(1)}% · R=${(o.R * 100).toFixed(0)}% · Q=${(o.Q * 100).toFixed(0)}% · OEE=${(o.OEE * 100).toFixed(1)}% · Buenas=${o.goodPzas}/780`;
+      },
+
+      stats: st => {
+        const o = computeOEE(st);
+        return [
+          { label: "<span style='text-transform:none'>OEE</span> GLOBAL", value: `${(o.OEE * 100).toFixed(1)}%` },
+          { label: "PIEZAS BUENAS (<span style='text-transform:none'>MRP</span>)", value: `${o.goodPzas} / 780`, small: true },
+          { label: 'SETUP INTERNO', value: `${o.setupMin} min`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Aplicar SMED (setup 60 → 10 min)',
+          onClick: (st, uiRef) => {
+            st.setup_min = 10;
+            const o = computeOEE(st);
+            triggerCyclePulse(st, 'smed', uiRef);
+            uiRef.flash(`SMED aplicado (10 min): D=${(o.D * 100).toFixed(1)}% · OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas} buenas`);
+          }
+        },
+        {
+          label: 'Clase Mundial (OEE ≥ 85%)',
+          onClick: (st, uiRef) => {
+            st.setup_min = 10;
+            st.averias_min = 20;
+            st.speed_pct = 96;
+            st.scrap_pct = 2;
+            const o = computeOEE(st);
+            triggerCyclePulse(st, 'press', uiRef);
+            uiRef.flash(`Clase Mundial: OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas} buenas (+${o.mrpGap} MRP)`);
+          }
+        },
+        {
+          label: 'Simular avería crítica (+60 min)',
+          onClick: (st, uiRef) => {
+            st.averias_min = Math.min(90, Math.round(Number(st.averias_min) || 0) + 60);
+            st.breakdownSimulated = true;
+            const o = computeOEE(st);
+            triggerCyclePulse(st, 'fault', uiRef);
+            uiRef.flash(`Avería crítica (${o.averiasMin} min): D=${(o.D * 100).toFixed(1)}% · OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas} buenas`);
+          }
+        },
+        {
+          label: 'Reiniciar turno base',
+          onClick: (st, uiRef) => {
+            st.setup_min = 60;
+            st.averias_min = 30;
+            st.speed_pct = 86;
+            st.scrap_pct = 6;
+            st.pulse = null;
+            const o = computeOEE(st);
+            uiRef.flash(`Turno base: OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas}/780 pzas`);
+          }
+        }
+      ],
+
+      acts: {
+        prensa: (st, _el, uiRef) => {
+          const o = computeOEE(st);
+          triggerCyclePulse(st, 'press', uiRef);
+          uiRef.flash(`Prensa (${o.T_op} min op.): D=${(o.D * 100).toFixed(1)}% · R=${(o.R * 100).toFixed(0)}% · Q=${(o.Q * 100).toFixed(0)}%`);
+        },
+        smed: (st, _el, uiRef) => {
+          st.setup_min = Number(st.setup_min) > 15 ? 10 : 60;
+          const o = computeOEE(st);
+          triggerCyclePulse(st, 'smed', uiRef);
+          uiRef.flash(`Carro SMED → setup ${o.setupMin} min (${o.setupMin <= 15 ? 'acoplado en verde' : 'alejado en amarillo'})`);
+        },
+        columnas: (st, _el, uiRef) => {
+          const o = computeOEE(st);
+          uiRef.flash(`D ${(o.D * 100).toFixed(1)}% × R ${(o.R * 100).toFixed(0)}% × Q ${(o.Q * 100).toFixed(0)}% = OEE ${(o.OEE * 100).toFixed(1)}%`);
+        },
+        mrp: (st, _el, uiRef) => {
+          const o = computeOEE(st);
+          uiRef.flash(`Tarima MRP: ${o.goodPzas} buenas vs 780 (${o.mrpGap >= 0 ? '+' : ''}${o.mrpGap}) · Scrap ${o.scrapPzas}`);
+        }
+      },
+
+      params: (st, q) => {
+        if (q.has('setup') && isFinite(+q.get('setup'))) st.setup_min = clampOEE(Math.round(+q.get('setup') / 5) * 5, 5, 90);
+        if (q.has('averias') && isFinite(+q.get('averias'))) st.averias_min = clampOEE(Math.round(+q.get('averias') / 5) * 5, 0, 90);
+        if (q.has('speed') && isFinite(+q.get('speed'))) st.speed_pct = clampOEE(Math.round(+q.get('speed') / 2) * 2, 60, 100);
+        if (q.has('scrap') && isFinite(+q.get('scrap'))) st.scrap_pct = clampOEE(Math.round(+q.get('scrap')), 0, 15);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const o = computeOEE(st);
+      return `Rayos X activo: unidad hidráulica (${o.averiasMin} min averías), amarres rápidos y precalentamiento SMED (${o.setupMin} min), encoder R (${o.speedPct}%) y sensor óptico Q (${100 - o.scrapPct}%).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
