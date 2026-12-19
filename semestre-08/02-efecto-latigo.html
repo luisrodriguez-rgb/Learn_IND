@@ -1,0 +1,1510 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Efecto Látigo y Cadena de Suministro — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .bw-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .bw-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .bw-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .bw-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .bw-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .bw-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .bw-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .bw-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .bw-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .bw-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .bw-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .bw-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .bw-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .bw-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Cadena de Suministro de 4 Eslabones · Efecto Látigo (Bullwhip)
+       Verdad física y despiece 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Plataforma Base Logística (BW_BRD: x=4..148, y=6..58, z=0..4)
+          con corredor de flujo de pedidos E1→E4 y zona de entrega al cliente.
+       2. Terminal de Demanda Cliente / Caja POS (x=6..12.5, y=30..44, z=4..15):
+          genera la demanda semanal D[t] con escalón en semana 5 (+shock_pct%).
+          En Rayos X revela el generador de pulsos de demanda y escáner POS.
+       3. 4 Naves / Eslabones en serie (E1 Minorista x=13..35, E2 Mayorista x=47..69,
+          E3 Distribuidor x=81..103, E4 Fábrica x=115..137; y=26..48, z=4..20):
+          - Pantalla frontal (+y=48) y trasera (-y=26) con razón de varianza y Q_e.
+          - En Rayos X revela 3 subsistemas internos reales:
+            (a) Buffer de retraso LT (lt_sem=1..4 celdas en serie).
+            (b) Bloques de consolidación de lotes (batch_u=1..4 tarimas agrupadas).
+            (c) Válvula / relé de pronóstico en cascada conectado al brazo POS.
+       4. 4 Torres Volumétricas Acristaladas (z=20..70, centradas sobre cada nave):
+          su altura y color reflejan Var(Q_e)/Var(D) y la ola de pedido Q_e[t_play].
+          En Rayos X exponen el pistón de presión de varianza y vástago graduado.
+       5. 3 Puentes de Transporte y Camiones (x=35.2..46.8, 69.2..80.8, 103.2..114.8):
+          conectan E4→E3→E2→E1 con camiones cargando batch_u capas de tarimas.
+          En Rayos X exponen los rodillos y ducto de tránsito de lead time LT.
+       6. Pórtico y Bus Aéreo de Datos POS (y=13..26, z=4..56):
+          - 4 columnas traseras y brazos horizontales hacia las naves.
+          - 3 tramos aéreos entre E1..E4: apagados y seccionados cuando pos_shared=false,
+            o energizados en verde continuo conectando demanda real D con los 4 eslabones
+            cuando pos_shared=true.
+       ============================================================ */
+
+    const BW_W = 152;
+    const BW_D = 64;
+    const BW_H = 78;
+    const BW_BRD = [4, 6, 148, 58, 0, 4];
+    const BW_BTOP = boardTop(...BW_BRD);
+    const BW_BOUNDS = [6, 137, 13, 48, 4, 70];
+
+    const STATION_XS = [
+      [13, 35, 24, 'E1', 'MIN', 'Minorista'],
+      [47, 69, 58, 'E2', 'MAY', 'Mayorista'],
+      [81, 103, 92, 'E3', 'DIS', 'Distribuidor'],
+      [115, 137, 126, 'E4', 'FÁB', 'Fábrica']
+    ];
+    const BRIDGE_XS = [
+      [35.2, 46.8, 1],
+      [69.2, 80.8, 2],
+      [103.2, 114.8, 3]
+    ];
+    const SPAN_XS = [
+      [26.5, 55.5, 1],
+      [60.5, 89.5, 2],
+      [94.5, 123.5, 3]
+    ];
+
+    const MAT_STEEL   = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const MAT_BRASS   = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const MAT_MINT    = { l: '#93d3b0', m: '#63b488', d: '#255c40' };
+    const MAT_EMERALD = { l: '#43c25c', m: '#2c9343', d: '#195728' };
+    const MAT_BLUE    = { l: '#5a94d6', m: '#3b74b8', d: '#21487a' };
+    const MAT_AMBER   = { l: '#f0ac3a', m: '#cf891d', d: '#7c4e0d' };
+    const MAT_CORAL   = { l: '#ef7b54', m: '#cf5532', d: '#7a2915' };
+    const MAT_BRICK   = { l: '#cf5038', m: '#a83422', d: '#5c1a11' };
+    const MAT_COPPER  = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+
+    const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function variance(arr) {
+      const n = arr.length;
+      if (!n) return 0;
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += arr[i];
+      const mean = sum / n;
+      let acc = 0;
+      for (let i = 0; i < n; i++) {
+        const diff = arr[i] - mean;
+        acc += diff * diff;
+      }
+      return acc / n;
+    }
+
+    function computeBullwhip(st) {
+      const shockPct = clampNum(
+        st.shock_pct != null ? Math.round(Number(st.shock_pct) / 5) * 5 : 10,
+        5, 30
+      );
+      const ltSem = clampNum(
+        st.lt_sem != null ? Math.round(Number(st.lt_sem)) : 2,
+        1, 4
+      );
+      const batchU = clampNum(
+        st.batch_u != null ? Math.round(Number(st.batch_u)) : 2,
+        1, 4
+      );
+      const posShared = !!st.pos_shared;
+
+      const horizon = 24;
+      const demArr = [];
+      for (let t = 0; t < horizon; t++) {
+        const base = 100 + (t >= 4 ? shockPct : 0);
+        const wave = 4.5 * Math.sin(0.9 * t) + (t >= 4 ? 3.0 * Math.sin(0.7 * (t - 4)) : 0);
+        demArr.push(base + wave);
+      }
+
+      const series = [demArr];
+      const alpha = posShared ? 0.25 : 0.45;
+      const gain = (posShared ? 0.10 : 0.31) * ltSem;
+      const pulseFrac = posShared ? 0.115 : 0.075;
+
+      for (let e = 1; e <= 4; e++) {
+        let fc = 100;
+        let fcPrev = 100;
+        let accHold = 0;
+        const ordArr = [];
+        const prevQ = series[e - 1];
+        for (let t = 0; t < horizon; t++) {
+          const obs = posShared ? demArr[t] : prevQ[t];
+          fc = alpha * obs + (1 - alpha) * fc;
+          const orderAdj = gain * (fc - fcPrev);
+          fcPrev = fc;
+          const raw = obs + orderAdj;
+          let qt;
+          if (batchU > 1) {
+            if ((t % batchU) === (batchU - 1)) {
+              qt = raw + accHold;
+              accHold = 0;
+            } else {
+              const hold = pulseFrac * (batchU - 1) * 0.22 * raw;
+              qt = raw - hold;
+              accHold += hold;
+            }
+          } else {
+            qt = raw;
+          }
+          ordArr.push(Math.max(25, qt));
+        }
+        series.push(ordArr);
+      }
+
+      const varD = Math.max(1e-6, variance(demArr));
+      const variances = series.map(s => variance(s));
+      const ratios = variances.map(v => v / varD);
+      const bwr = ratios[4];
+      const maxD = Math.max(...demArr);
+      const maxQ4 = Math.max(...series[4]);
+      const overshootPct = ((maxQ4 - maxD) / maxD) * 100;
+
+      // Cota teórica de Chen–Drezner–Ryan–Simchi-Levi (p = 6 ventanas)
+      const pWin = 6;
+      const chenSingle = 1 + (2 * ltSem) / pWin + (2 * ltSem * ltSem) / (pWin * pWin);
+      const chenChain = posShared ? chenSingle : Math.pow(chenSingle, 4);
+
+      return {
+        horizon,
+        shockPct,
+        ltSem,
+        batchU,
+        posShared,
+        demArr,
+        series,
+        varD,
+        variances,
+        ratios,
+        bwr,
+        maxD,
+        maxQ4,
+        overshootPct,
+        pWin,
+        chenSingle,
+        chenChain,
+      };
+    }
+
+    function ratioMat(ratio, posShared) {
+      if (ratio <= 1.28 || (posShared && ratio <= 1.6)) return MAT_MINT;
+      if (ratio <= 2.9) return MAT_AMBER;
+      if (ratio <= 6.5) return MAT_CORAL;
+      return MAT_BRICK;
+    }
+
+    function ratioHex(ratio, posShared) {
+      if (ratio <= 1.28 || (posShared && ratio <= 1.6)) return '#24573e';
+      if (ratio <= 2.9) return '#b57611';
+      if (ratio <= 6.5) return '#cf5532';
+      return '#a83422';
+    }
+
+    function towerHeightFor(ratio, qVal, isPlaying) {
+      const baseH = 9.0 + 16.5 * Math.log10(Math.max(1, ratio));
+      const waveOffset = isPlaying ? clampNum((qVal - 105) / 28, -2.5, 6.5) : 0;
+      return clampNum(baseH + waveOffset, 8.0, 46.0);
+    }
+
+    function activeWeekIdx(st, bw) {
+      if (st.playWeek != null) {
+        return clampNum(Math.round(st.playWeek), 0, bw.horizon - 1);
+      }
+      // En vista estática muestra la semana pico de fábrica para reflejar el tsunami
+      let idx = 0;
+      let best = -1;
+      for (let t = 0; t < bw.horizon; t++) {
+        if (bw.series[4][t] > best) {
+          best = bw.series[4][t];
+          idx = t;
+        }
+      }
+      return idx;
+    }
+
+    /* ---------- Animación finita (2.8 s) de ola de 24 semanas ---------- */
+    let waveAnimToken = 0;
+    function startWaveSimulation(st, uiRef) {
+      if (!uiRef) return;
+      const token = ++waveAnimToken;
+      st.waveAnim = { elapsed: 0, duration: 2.8 };
+      st.playWeek = 0;
+      uiRef.animate(dt => {
+        if (token !== waveAnimToken || !st.waveAnim) return false;
+        st.waveAnim.elapsed += dt;
+        const frac = clampNum(st.waveAnim.elapsed / st.waveAnim.duration, 0, 1);
+        st.playWeek = Math.min(23, Math.floor(frac * 24));
+        if (frac >= 1) {
+          st.waveAnim = null;
+          st.playWeek = null;
+          return false;
+        }
+        return true;
+      }, { camOnly: false });
+    }
+
+    /* ---------- Utilidades Geométricas 3D ---------- */
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) {
+        for (const py of [y0, y1]) {
+          for (const pz of [z0, z1]) out.push([px, py, pz]);
+        }
+      }
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(o, Dv(CAM_R[0], CAM_R[1], 0), Dv(-CAM_V[0] / vLen, -CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    /* ---------- Constructores de Módulos 3D ---------- */
+
+    // 1. Kiosco de Demanda Cliente / Punto de Venta (x=6..12.5, y=30..44, z=4..15)
+    function renderCustomerPOS(bw, wkIdx, k) {
+      const x0 = 6, x1 = 12.5, y0 = 30, y1 = 44, z0 = 4, z1 = 14.2;
+      const curD = Math.round(bw.demArr[wkIdx]);
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderInternal = () => {
+        let ins = '';
+        ins += box(7.4, 33, 5.5, 11.2, 41, 10.2, MAT_BLUE, toneI, 0.75);
+        ins += cyl(9.3, 37, 10.2, 13.4, 1.4, MAT_EMERALD, toneI, 0.75, 12);
+        return ins;
+      };
+
+      const renderFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[6.8, y1 + 0.14, 6.2], [11.7, y1 + 0.14, 6.2], [11.7, y1 + 0.14, 12.6], [6.8, y1 + 0.14, 12.6]], '#1d2a26', 0.8);
+          det += txY(9.25, y1 + 0.28, 9.6, `+${bw.shockPct}%`, 2.0, '#f4b829', 800);
+          det += txY(9.25, y1 + 0.28, 7.2, `D${curD}`, 1.75, '#8af0ae', 700);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[6.8, y0 - 0.14, 6.2], [11.7, y0 - 0.14, 6.2], [11.7, y0 - 0.14, 12.6], [6.8, y0 - 0.14, 12.6]], '#1d2a26', 0.8);
+          det += txNegY(9.25, y0 - 0.28, 8.8, 'CLIENTE', 1.85, '#8af0ae', 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, 33, 6.2], [x0 - 0.14, 41, 6.2], [x0 - 0.14, 41, 12.5], [x0 - 0.14, 33, 12.5]], '#1d2a26', 0.8);
+          det += txNegX(x0 - 0.28, 37, 8.6, `POS +${bw.shockPct}%`, 1.85, '#8af0ae', 800);
+        }
+        if (vis([0, 0, 1])) {
+          det += txTop(9.25, 37, z1 + 0.15, 'D', 2.8, INK, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      let s = '';
+      if (k <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, DARK, toneI, 1.0) + renderFaces(1) + hullInk(pts8, 1.6);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k)
+          + `<g opacity="${f(k)}">${renderInternal()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.9)}</g>`
+          + renderFaces(nearA)
+          + hullInk(pts8, 1.6);
+      }
+      return act('minorista', s);
+    }
+
+    // 2. Nave / Eslabón Industrial (x0..x1, y=26..48, z=4..20)
+    function renderStationBase(idx, x0, x1, cx, code, shortName, bw, wkIdx, palMat, k) {
+      const y0 = 26, y1 = 48, z0 = 4, z1 = 20;
+      const ratio = bw.ratios[idx];
+      const qCur = bw.series[idx][wkIdx];
+      const shellMat = idx === 1 ? MAT_STEEL : (idx === 4 ? palMat : CERAMIC);
+      const valMat = ratioMat(ratio, bw.posShared);
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderInternal = () => {
+        let ins = '';
+        // (a) Buffer de retraso LT (lt_sem = 1..4 celdas en y=28..34.5)
+        const cells = bw.ltSem;
+        const cellSpan = 16 / 4;
+        for (let ci = 0; ci < cells; ci++) {
+          const bx0 = x0 + 2.8 + ci * cellSpan;
+          const bx1 = bx0 + cellSpan - 0.9;
+          const cMat = bw.ltSem >= 3 ? MAT_AMBER : MAT_BLUE;
+          ins += box(bx0, 28.5, 6.2, bx1, 34.2, 11.4, cMat, toneI, 0.7);
+        }
+        ins += rod([x0 + 2.2, 31.3, 5.5], [x1 - 2.2, 31.3, 5.5], 0.65, MAT_STEEL, toneI, 0.6, 0.65, 10);
+
+        // (b) Bloques de consolidación de lotes (batch_u = 1..4 tarimas en y=36.5..44)
+        const batchMat = bw.batchU === 1 ? MAT_MINT : (bw.batchU >= 3 ? MAT_BRICK : MAT_BRASS);
+        const lotW = 3.2;
+        const startLotX = cx - (bw.batchU * lotW + (bw.batchU - 1) * 0.7) / 2;
+        for (let bi = 0; bi < bw.batchU; bi++) {
+          const lx0 = startLotX + bi * (lotW + 0.7);
+          ins += box(lx0, 37.2, 6.2, lx0 + lotW, 43.2, 12.6, batchMat, toneI, 0.7);
+        }
+
+        // (c) Válvula / controlador de pronóstico en cascada conectado al brazo POS trasero
+        const valveMat = bw.posShared ? MAT_EMERALD : (ratio > 4 ? MAT_BRICK : MAT_AMBER);
+        ins += cyl(cx, 29.0, 13.8, 18.6, 2.3, valveMat, toneI, 0.75, 14);
+        ins += rod([cx, 26.2, 16.8], [cx, 29.0, 16.8], 0.75, bw.posShared ? MAT_EMERALD : MAT_COPPER, toneI, 0.65, 0.75, 10);
+        return ins;
+      };
+
+      const renderFaces = (alpha) => {
+        let det = '';
+        const ratioTxt = ratio >= 100 ? `${Math.round(ratio)}x` : `${ratio.toFixed(1)}x`;
+        const scrCol = bw.posShared || ratio <= 1.6 ? '#8af0ae' : (ratio > 6.5 ? '#ff8b78' : '#f4b829');
+        if (vis([0, 1, 0])) {
+          // Consola digital frontal (+y = 48)
+          det += shape([[x0 + 2.2, y1 + 0.14, 6.2], [x1 - 2.2, y1 + 0.14, 6.2], [x1 - 2.2, y1 + 0.14, 15.8], [x0 + 2.2, y1 + 0.14, 15.8]], '#1d2a26', 0.9);
+          det += txY(cx, y1 + 0.28, 11.8, `${code} ${shortName}`, 2.35, '#fbfaf3', 800);
+          det += txY(cx, y1 + 0.28, 8.2, `${ratioTxt} · Q${Math.round(qCur)}`, 2.05, scrCol, 800);
+          // Franja superior de color según nivel de amplificación
+          det += shape([[x0 + 1.5, y1 + 0.14, 16.8], [x1 - 1.5, y1 + 0.14, 16.8], [x1 - 1.5, y1 + 0.14, 18.8], [x0 + 1.5, y1 + 0.14, 18.8]], valMat.l, 0.8);
+        }
+        if (vis([0, -1, 0])) {
+          // Puerta trasera de mantenimiento (-y = 26)
+          det += shape([[x0 + 2.5, y0 - 0.14, 6.2], [x1 - 2.5, y0 - 0.14, 6.2], [x1 - 2.5, y0 - 0.14, 14.5], [x0 + 2.5, y0 - 0.14, 14.5]], '#1d2a26', 0.85);
+          det += txNegY(cx, y0 - 0.28, 10.6, `${code} ${shortName}`, 2.2, '#fbfaf3', 800);
+          det += txNegY(cx, y0 - 0.28, 7.6, `${ratioTxt}`, 2.0, scrCol, 800);
+        }
+        if (vis([1, 0, 0])) {
+          // Compuerta de embarque derecha (+x)
+          det += shape([[x1 + 0.14, 33, 5.4], [x1 + 0.14, 43, 5.4], [x1 + 0.14, 43, 13.8], [x1 + 0.14, 33, 13.8]], DARK.m, 0.8);
+        }
+        if (vis([-1, 0, 0])) {
+          // Compuerta de recepción izquierda (-x)
+          det += shape([[x0 - 0.14, 33, 5.4], [x0 - 0.14, 43, 5.4], [x0 - 0.14, 43, 13.8], [x0 - 0.14, 33, 13.8]], DARK.m, 0.8);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const actName = idx === 1 ? 'minorista' : (idx === 4 ? 'fabrica' : 'intermedios');
+      let s = '';
+      if (k <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, shellMat, tone, 1.05) + renderFaces(1) + hullInk(pts8, 1.8);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, shellMat, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternal()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, shellMat, tone, 0.95)}</g>`
+          + renderFaces(nearA)
+          + hullInk(pts8, 1.8);
+      }
+      return act(actName, s);
+    }
+
+    // 3. Torre Volumétrica Acristalada por Eslabón (cx-5.2..cx+5.2, y=31.8..42.2, z=20..zTop)
+    function renderVolumetricTower(idx, cx, code, bw, wkIdx, k) {
+      const cy = 37;
+      const ratio = bw.ratios[idx];
+      const qCur = bw.series[idx][wkIdx];
+      const isPlaying = wkIdx >= 0 && window.__st && window.__st.playWeek != null;
+      const hTower = towerHeightFor(ratio, qCur, isPlaying);
+
+      const zBaseTop = 22.0;
+      const zGlassTop = zBaseTop + hTower;
+      const zCapTop = zGlassTop + 2.4;
+      const zFillTop = zBaseTop + Math.max(4.5, hTower - 1.2);
+      const rGlass = 4.9;
+      const rFill = 3.5;
+
+      const colMat = ratioMat(ratio, bw.posShared);
+      const Aglass = on(PZ(zBaseTop), ellUV(cx, cy, rGlass, rGlass, 22));
+      const Bglass = on(PZ(zGlassTop), ellUV(cx, cy, rGlass, rGlass, 22));
+      const refZ = zBaseTop + 8.5;
+      const refRing = on(PZ(refZ), ellUV(cx, cy, rGlass + 0.25, rGlass + 0.25, 20));
+
+      let inside = '';
+      if (k > 0.02) {
+        inside += `<g opacity="${f(k)}">`;
+        inside += cyl(cx, cy, 20.5, zGlassTop - 0.5, 0.72, MAT_STEEL, toneI, 0.65, 10);
+        inside += cyl(cx, cy, zFillTop - 1.5, zFillTop + 0.6, 2.2, MAT_BRASS, toneI, 0.75, 14);
+        inside += `</g>`;
+      }
+      inside += `<g opacity="${f(k > 0.02 ? 1 - 0.40 * k : 0.94)}">`;
+      inside += cyl(cx, cy, zBaseTop, zFillTop, rFill, colMat, toneI, 0.9, 18);
+      inside += `</g>`;
+
+      let s = '';
+      // Brida inferior sobre el techo de la nave
+      s += cyl(cx, cy, 20.0, zBaseTop, 5.4, DARK, toneI, 0.95, 20);
+      // Vidrio trasero translúcido
+      s += `<g opacity="${f(0.45 * (1 - 0.35 * k))}">`;
+      s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.24), true);
+      s += `</g>`;
+      // Núcleo volumétrico + pistón interno Rayos X
+      s += inside;
+      // Vidrio delantero translúcido
+      s += `<g opacity="${f(0.24 * (1 - 0.45 * k))}">`;
+      s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.36), false);
+      s += `</g>`;
+      // Anillo de referencia 1.0x y silueta
+      s += `<g opacity="${f(0.75 * (1 - 0.35 * k))}">${ink(pd(refRing), 1.0)}</g>`;
+      s += hullInk([...Aglass, ...Bglass], 1.15);
+
+      // Corona superior con lectura numérica directa
+      s += cyl(cx, cy, zGlassTop, zCapTop, 5.3, DARK, toneI, 0.95, 20);
+      const ratioTxt = ratio >= 100 ? `${Math.round(ratio)}x` : `${ratio.toFixed(1)}x`;
+      const badgeCol = (bw.posShared || ratio <= 1.6) ? '#8af0ae' : (ratio > 6.5 ? '#ff8b78' : '#f4b829');
+      if (vis([0, 0, 1])) {
+        s += txTop(cx, cy, zCapTop + 0.15, ratioTxt, 3.0, badgeCol, 800);
+      }
+      if (vis([0, 1, 0])) {
+        s += txY(cx, cy + 5.3, zGlassTop + 0.6, code, 2.0, '#fbfaf3', 800);
+      }
+      if (vis([0, -1, 0])) {
+        s += txNegY(cx, cy - 5.3, zGlassTop + 0.6, code, 2.0, '#fbfaf3', 800);
+      }
+      const actName = idx === 1 ? 'minorista' : (idx === 4 ? 'fabrica' : 'intermedios');
+      return act(actName, s);
+    }
+
+    // 4. Puente de Transporte + Camión de Lotes entre Eslabones
+    function renderBridgeAndTruck(bx0, bx1, linkIdx, bw, wkIdx, palMat, k) {
+      const y0 = 32, y1 = 44;
+      const zDeck0 = 9.0, zDeck1 = 10.6;
+      const cxMid = (bx0 + bx1) / 2;
+      const qVal = bw.series[linkIdx + 1][wkIdx];
+      const isPlaying = wkIdx >= 0 && window.__st && window.__st.playWeek != null;
+      const shiftX = isPlaying ? Math.sin(wkIdx * 1.15 + linkIdx) * 1.0 : 0;
+
+      let s = '';
+      // Pilares del puente
+      s += box(bx0 + 0.4, 33, 4, bx0 + 2.2, 43, zDeck0, DARK, toneI, 0.85);
+      s += box(bx1 - 2.2, 33, 4, bx1 - 0.4, 43, zDeck0, DARK, toneI, 0.85);
+
+      // Tablero del puente (en Rayos X deja ver la tubería de lead time LT debajo)
+      if (k <= 0.02) {
+        s += box(bx0, y0, zDeck0, bx1, y1, zDeck1, MAT_STEEL, toneI, 0.9);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s += `<g opacity="${f(k)}">`;
+        s += rod([bx0 + 0.6, 38, 7.2], [bx1 - 0.6, 38, 7.2], 0.95, bw.ltSem >= 3 ? MAT_AMBER : MAT_BLUE, toneI, 0.7, 0.95, 10);
+        for (let r = 0; r < bw.ltSem; r++) {
+          const rx = bx0 + 2.6 + r * ((bx1 - bx0 - 5.2) / Math.max(1, bw.ltSem));
+          s += cyl(rx, 38, 5.5, 8.6, 0.85, MAT_COPPER, toneI, 0.6, 10);
+        }
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(bx0, y0, zDeck0, bx1, y1, zDeck1, MAT_STEEL, toneI, 0.85)}</g>`;
+      }
+
+      // Barandales del puente
+      s += box(bx0 + 0.2, y0 + 0.2, zDeck1, bx1 - 0.2, y0 + 0.9, zDeck1 + 1.0, DARK, toneI, 0.65);
+      s += box(bx0 + 0.2, y1 - 0.9, zDeck1, bx1 - 0.2, y1 - 0.2, zDeck1 + 1.0, DARK, toneI, 0.65);
+
+      // Camión repartidor sobre el puente (apunta hacia -x, entregando hacia Minorista/Cliente)
+      const tx0 = clampNum(cxMid - 3.9 + shiftX, bx0 + 0.6, bx1 - 8.4);
+      const cabX0 = tx0, cabX1 = tx0 + 2.6;
+      const bedX0 = cabX1 + 0.2, bedX1 = tx0 + 7.8;
+
+      // Ruedas
+      for (const wx of [tx0 + 1.2, bedX1 - 1.1]) {
+        s += cylX(wx - 0.65, wx + 0.65, 35.2, zDeck1 + 0.65, 0.65, DARK, toneI, 0.6, 10);
+        s += cylX(wx - 0.65, wx + 0.65, 40.8, zDeck1 + 0.65, 0.65, DARK, toneI, 0.6, 10);
+      }
+      // Chasis y cabina
+      s += box(tx0, 35.2, zDeck1 + 0.7, bedX1, 40.8, zDeck1 + 1.5, DARK, toneI, 0.7);
+      s += box(cabX0, 35.4, zDeck1 + 1.5, cabX1, 40.6, zDeck1 + 4.4, palMat, toneI, 0.85);
+      if (vis([-1, 0, 0])) {
+        s += shape([[cabX0 - 0.1, 36.0, zDeck1 + 2.6], [cabX0 - 0.1, 40.0, zDeck1 + 2.6], [cabX0 - 0.1, 40.0, zDeck1 + 3.9], [cabX0 - 0.1, 36.0, zDeck1 + 3.9]], CLEAR.m, 0.6);
+      }
+      // Carga de tarimas proporcional a consolidación de lote batch_u y volumen Q
+      const layers = clampNum(bw.batchU, 1, 4);
+      const crateMat = bw.batchU === 1 ? MAT_MINT : (bw.batchU >= 3 ? MAT_BRICK : WOOD);
+      const layerH = 0.68 + Math.min(0.25, (qVal - 80) / 500);
+      for (let li = 0; li < layers; li++) {
+        const cz0 = zDeck1 + 1.5 + li * layerH;
+        s += box(bedX0, 35.5, cz0, bedX1 - 0.2, 40.5, cz0 + layerH - 0.08, crateMat, toneI, 0.65);
+      }
+      return act('intermedios', s);
+    }
+
+    // 5. Pórtico Vertical Trasero del Bus POS (cx-2..cx+2, y=13..18.5, z=4..56)
+    function renderPosPylon(idx, cx, bw, k) {
+      const x0 = cx - 2.0, x1 = cx + 2.0, y0 = 13.0, y1 = 18.5;
+      const connected = idx === 1 || bw.posShared;
+      const ledMat = connected ? MAT_EMERALD : MAT_BRICK;
+
+      let s = '';
+      // Base y mástil
+      s += box(x0 - 0.5, y0 - 0.4, 4, x1 + 0.5, y1 + 0.4, 6.5, DARK, toneI, 0.85);
+      if (k <= 0.02) {
+        s += box(x0 + 0.4, y0 + 0.6, 6.5, x1 - 0.4, y1 - 0.6, 51, MAT_STEEL, tone, 0.9);
+      } else {
+        const nearA = 1 - 0.75 * k;
+        s += boxFarFaces(x0 + 0.4, y0 + 0.6, 6.5, x1 - 0.4, y1 - 0.6, 51, MAT_STEEL, 0.4 * k);
+        s += `<g opacity="${f(k)}">${cyl(cx, 15.75, 6.8, 51, 0.85, connected ? MAT_EMERALD : MAT_COPPER, toneI, 0.65, 10)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0 + 0.4, y0 + 0.6, 6.5, x1 - 0.4, y1 - 0.6, 51, MAT_STEEL, tone, 0.85)}</g>`;
+        s += hullInk(ptsOfBox(x0 + 0.4, y0 + 0.6, 6.5, x1 - 0.4, y1 - 0.6, 51), 1.3);
+      }
+      // Caja de nodo superior + LED de enlace POS
+      s += box(x0, y0, 51, x1, y1, 56, DARK, toneI, 0.95);
+      if (vis([0, 0, 1])) {
+        s += shape(on(PZ(56.1), ellUV(cx, 15.75, 1.3, 1.3, 12)), ledMat.l, 0.8);
+      }
+      if (vis([0, 1, 0])) {
+        s += shape(on(PY(y1 + 0.12), ellUV(cx, 53.5, 1.1, 1.1, 12)), ledMat.l, 0.75);
+      }
+      if (vis([0, -1, 0])) {
+        s += shape(on(PY(y0 - 0.12), ellUV(cx, 53.5, 1.1, 1.1, 12)), ledMat.l, 0.75);
+      }
+      return act('buspos', s);
+    }
+
+    // 6. Brazo Horizontal de Bajada POS hacia la Nave (y=18.5..26, z=15..18.5)
+    function renderPosTapArm(idx, cx, bw, k) {
+      const x0 = cx - 1.5, x1 = cx + 1.5, y0 = 18.5, y1 = 26.0, z0 = 15.2, z1 = 18.2;
+      const connected = idx === 1 || bw.posShared;
+      const sigMat = connected ? MAT_EMERALD : DARK;
+
+      let s = '';
+      if (k <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.85);
+        s += box(cx - 0.7, y0 + 0.2, z1, cx + 0.7, y1 - 0.2, z1 + 0.7, sigMat, toneI, 0.65);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s += `<g opacity="${f(k)}">${rod([cx, y0, 16.7], [cx, y1, 16.7], 0.75, connected ? MAT_EMERALD : MAT_COPPER, toneI, 0.65, 0.75, 10)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.8)}</g>`;
+      }
+      return act('buspos', s);
+    }
+
+    // 7. Tramo Aéreo del Bus POS entre Torres de Pórtico (y=13.5..18, z=51..56)
+    function renderPosBusSpan(sx0, sx1, spanIdx, bw, wkIdx, k) {
+      const y0 = 13.8, y1 = 17.7, z0 = 51.4, z1 = 55.6;
+      const smid = (sx0 + sx1) / 2;
+      const isPlaying = wkIdx >= 0 && window.__st && window.__st.playWeek != null;
+
+      let s = '';
+      if (bw.posShared) {
+        // Bus POS continuo energizado en verde
+        if (k <= 0.02) {
+          s += box(sx0, y0, z0, sx1, y1, z1, MAT_EMERALD, toneI, 0.95);
+        } else {
+          const nearA = 1 - 0.76 * k;
+          s += boxFarFaces(sx0, y0, z0, sx1, y1, z1, MAT_EMERALD, 0.4 * k);
+          s += `<g opacity="${f(k)}">${cylX(sx0 + 0.4, sx1 - 0.4, 15.75, 53.5, 1.05, MAT_MINT, toneI, 0.7, 12)}</g>`;
+          s += `<g opacity="${f(nearA)}">${box(sx0, y0, z0, sx1, y1, z1, MAT_EMERALD, toneI, 0.9)}</g>`;
+          s += hullInk(ptsOfBox(sx0, y0, z0, sx1, y1, z1), 1.4);
+        }
+        // Paquete luminoso viajando por el bus durante la simulación de ola
+        if (isPlaying) {
+          const frac = ((wkIdx + spanIdx * 2) % 8) / 7;
+          const px = sx0 + 2.5 + frac * (sx1 - sx0 - 5.0);
+          s += cyl(px, 15.75, z1, z1 + 1.3, 1.3, MAT_BRASS, toneI, 0.7, 12);
+        }
+        if (spanIdx === 2) {
+          if (vis([0, 1, 0])) {
+            s += shape([[smid - 11, y1 + 0.14, z0 + 0.5], [smid + 11, y1 + 0.14, z0 + 0.5], [smid + 11, y1 + 0.14, z1 - 0.5], [smid - 11, y1 + 0.14, z1 - 0.5]], '#1d2a26', 0.7);
+            s += txY(smid, y1 + 0.28, z0 + 1.3, 'POS COMPARTIDO', 2.0, '#8af0ae', 800);
+          }
+          if (vis([0, -1, 0])) {
+            s += shape([[smid - 11, y0 - 0.14, z0 + 0.5], [smid + 11, y0 - 0.14, z0 + 0.5], [smid + 11, y0 - 0.14, z1 - 0.5], [smid - 11, y0 - 0.14, z1 - 0.5]], '#1d2a26', 0.7);
+            s += txNegY(smid, y0 - 0.28, z0 + 1.3, 'POS COMPARTIDO', 2.0, '#8af0ae', 800);
+          }
+        }
+      } else {
+        // Bus apagado y físicamente cortado con aislador rojo en el centro
+        const gapHalf = 2.2;
+        s += box(sx0, y0 + 0.3, z0 + 0.4, smid - gapHalf, y1 - 0.3, z1 - 0.4, DARK, toneI, 0.85);
+        s += box(smid + gapHalf, y0 + 0.3, z0 + 0.4, sx1, y1 - 0.3, z1 - 0.4, DARK, toneI, 0.85);
+        // Tapas rojas del corte de visibilidad
+        s += box(smid - gapHalf, y0 + 0.2, z0 + 0.2, smid - gapHalf + 1.1, y1 - 0.2, z1 - 0.2, MAT_BRICK, toneI, 0.75);
+        s += box(smid + gapHalf - 1.1, y0 + 0.2, z0 + 0.2, smid + gapHalf, y1 - 0.2, z1 - 0.2, MAT_BRICK, toneI, 0.75);
+        if (k > 0.02) {
+          s += `<g opacity="${f(k)}">${rod([sx0 + 0.5, 15.75, 53.5], [smid - gapHalf, 15.75, 53.5], 0.55, MAT_COPPER, toneI, 0.5, 0.55, 8)}</g>`;
+          s += `<g opacity="${f(k)}">${rod([smid + gapHalf, 15.75, 53.5], [sx1 - 0.5, 15.75, 53.5], 0.55, MAT_COPPER, toneI, 0.5, 0.55, 8)}</g>`;
+        }
+        if (spanIdx === 2) {
+          if (vis([0, 1, 0])) {
+            s += txY(smid, y1 + 0.35, z1 + 1.2, 'POS OFF', 2.0, '#a83422', 800);
+          }
+          if (vis([0, -1, 0])) {
+            s += txNegY(smid, y0 - 0.35, z1 + 1.2, 'POS OFF', 2.0, '#a83422', 800);
+          }
+        }
+      }
+      return act('buspos', s);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeBullwhipScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const bw = computeBullwhip(st);
+      const wkIdx = activeWeekIdx(st, bw);
+      const isPlaying = st.playWeek != null;
+
+      let s = '';
+      // 1. Plataforma logística base
+      s += board(...BW_BRD, BOARD);
+
+      // 2. Sombras proyectadas recortadas al tablero
+      const shadowGroups = [
+        ptsOfBox(6, 30, 4, 12.5, 44, 14.2),
+      ];
+      for (let i = 0; i < STATION_XS.length; i++) {
+        const [x0, x1, cx] = STATION_XS[i];
+        const eIdx = i + 1;
+        const hTower = towerHeightFor(bw.ratios[eIdx], bw.series[eIdx][wkIdx], isPlaying);
+        const zCap = 24.4 + hTower;
+        const stPts = ptsOfBox(x0, 26, 4, x1, 48, 20).concat(ptsOfBox(cx - 5.2, 31.8, 20, cx + 5.2, 42.2, zCap));
+        if (eIdx === 4) stPts.push(...ptsOfBox(132, 27, 20, 136.5, 33, 26));
+        shadowGroups.push(stPts);
+        // Pórtico trasero + brazo
+        shadowGroups.push(ptsOfBox(cx - 2.2, 13, 4, cx + 2.2, 18.5, 56).concat(ptsOfBox(cx - 1.5, 18.5, 15.2, cx + 1.5, 26, 18.2)));
+      }
+      for (const [bx0, bx1] of BRIDGE_XS) {
+        shadowGroups.push(ptsOfBox(bx0, 32, 4, bx1, 44, 15));
+      }
+      for (const [sx0, sx1] of SPAN_XS) {
+        if (bw.posShared) {
+          shadowGroups.push(ptsOfBox(sx0, 13.8, 51.4, sx1, 17.7, 55.6).concat(ptsOfBox(sx0 - 1, 13.8, 4, sx0 + 1, 17.7, 52), ptsOfBox(sx1 - 1, 13.8, 4, sx1 + 1, 17.7, 52)));
+        } else {
+          const smid = (sx0 + sx1) / 2;
+          shadowGroups.push(ptsOfBox(sx0, 14, 51.8, smid - 2.2, 17.5, 55.2).concat(ptsOfBox(sx0 - 1, 14, 4, sx0 + 1, 17.5, 52)));
+          shadowGroups.push(ptsOfBox(smid + 2.2, 14, 51.8, sx1, 17.5, 55.2).concat(ptsOfBox(sx1 - 1, 14, 4, sx1 + 1, 17.5, 52)));
+        }
+      }
+      s += clipTo(BW_BTOP, shadowGroups.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Señalización de piso sobre la plataforma (z = 4.04)
+      s += fill(pd(on(PZ(4.04), rectUV(8, 25, 139, 49))), '#e9e4d7');
+      s += fill(pd(on(PZ(4.05), rectUV(14, 12, 136, 20))), bw.posShared ? '#dbece2' : '#ebe6da');
+      s += line([[8, 25, 4.06], [139, 25, 4.06], [139, 49, 4.06], [8, 49, 4.06], [8, 25, 4.06]], 0.75);
+      // Línea guía de pedido aguas arriba y suministro aguas abajo
+      s += line([[12.5, 38, 4.06], [115, 38, 4.06]], 0.9);
+
+      // 4. Piezas 3D estrictamente disjuntas ordenadas por byDepth
+      const parts = [];
+
+      // Cliente / Punto de Venta E0
+      parts.push({
+        box: [[6, 30, 4], [12.5, 44, 14.5]],
+        svg: renderCustomerPOS(bw, wkIdx, k)
+      });
+
+      // 4 Naves + 4 Torres + Techo Fábrica + 4 Pórticos y Brazos POS
+      for (let i = 0; i < STATION_XS.length; i++) {
+        const [x0, x1, cx, code, shortName] = STATION_XS[i];
+        const eIdx = i + 1;
+        const hTower = towerHeightFor(bw.ratios[eIdx], bw.series[eIdx][wkIdx], isPlaying);
+        const zCap = 24.4 + hTower;
+
+        parts.push({
+          box: [[x0, 26, 4], [x1, 48, 20]],
+          svg: renderStationBase(eIdx, x0, x1, cx, code, shortName, bw, wkIdx, palMat, k)
+        });
+
+        parts.push({
+          box: [[cx - 5.5, 31.5, 20], [cx + 5.5, 42.5, zCap]],
+          svg: renderVolumetricTower(eIdx, cx, code, bw, wkIdx, k)
+        });
+
+        if (eIdx === 4) {
+          // Detalle arquitectónico de chimenea/claraboya en el techo de la Fábrica E4 (disjunto de la torre)
+          parts.push({
+            box: [[132, 27, 20], [136.5, 33, 27]],
+            svg: act('fabrica', cyl(134.25, 30, 20, 26.8, 1.8, DARK, toneI, 0.9, 14))
+          });
+        }
+
+        parts.push({
+          box: [[cx - 2.5, 12.6, 4], [cx + 2.5, 18.6, 56.2]],
+          svg: renderPosPylon(eIdx, cx, bw, k)
+        });
+
+        parts.push({
+          box: [[cx - 1.5, 18.6, 15.2], [cx + 1.5, 26, 19.0]],
+          svg: renderPosTapArm(eIdx, cx, bw, k)
+        });
+      }
+
+      // 3 Puentes de transporte y camiones
+      for (const [bx0, bx1, linkIdx] of BRIDGE_XS) {
+        parts.push({
+          box: [[bx0, 32, 4], [bx1, 44, 16.2]],
+          svg: renderBridgeAndTruck(bx0, bx1, linkIdx, bw, wkIdx, palMat, k)
+        });
+      }
+
+      // 3 Tramos del bus aéreo POS
+      for (const [sx0, sx1, spanIdx] of SPAN_XS) {
+        parts.push({
+          box: [[sx0, 13.5, 51], [sx1, 18, 57]],
+          svg: renderPosBusSpan(sx0, sx1, spanIdx, bw, wkIdx, k)
+        });
+      }
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial ---------- */
+    const initState = {
+      pal: 'tomato',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      shock_pct: 10,
+      lt_sem: 2,
+      batch_u: 2,
+      pos_shared: false,
+      playWeek: null,
+      waveAnim: null,
+    };
+
+    let ui = null;
+
+    /* ---------- Diagramas SVG Vivos (Series Temporales 24 sem + Amplificación por Eslabón) ---------- */
+    function buildLiveDiagrams(st) {
+      const bw = computeBullwhip(st);
+      const {
+        horizon, shockPct, ltSem, batchU, posShared,
+        demArr, series, ratios, bwr, maxD, maxQ4, overshootPct, chenSingle, chenChain
+      } = bw;
+
+      // Panel Izquierdo (x: 10..388, y: 8..240): Series Temporales Semanas 1..24
+      const px0 = 44, px1 = 374, py0 = 54, py1 = 196;
+      const allVals = [...demArr, ...series[1], ...series[3], ...series[4]];
+      const rawMax = Math.max(140, ...allVals) * 1.07;
+      const rawMin = Math.min(75, ...allVals);
+      const yMax = Math.ceil(rawMax / 25) * 25;
+      const yMin = Math.max(0, Math.floor(rawMin / 25) * 25);
+      const ySpan = Math.max(40, yMax - yMin);
+
+      const xOfWeek = t => px0 + (t / (horizon - 1)) * (px1 - px0);
+      const yOfVal = v => py1 - ((v - yMin) / ySpan) * (py1 - py0);
+
+      const polyPath = arr => arr
+        .map((v, t) => `${t === 0 ? 'M' : 'L'}${xOfWeek(t).toFixed(1)} ${yOfVal(v).toFixed(1)}`)
+        .join(' ');
+
+      const yTicks = [];
+      const tickStep = ySpan > 160 ? 50 : 25;
+      for (let v = yMin; v <= yMax; v += tickStep) {
+        yTicks.push(v);
+      }
+
+      const xWeeks = [0, 4, 8, 12, 16, 20, 23];
+      const shockX = xOfWeek(4);
+      const playWk = st.playWeek != null ? clampNum(Math.round(st.playWeek), 0, horizon - 1) : null;
+      const playX = playWk != null ? xOfWeek(playWk) : null;
+
+      // Panel Derecho (x: 400..730, y: 8..240): Amplificación por Eslabón (escala logarítmica)
+      const bars = [
+        { lbl: 'Cliente', r: ratios[0], col: '#231e16' },
+        { lbl: 'Min.',    r: ratios[1], col: ratioHex(ratios[1], posShared) },
+        { lbl: 'May.',    r: ratios[2], col: ratioHex(ratios[2], posShared) },
+        { lbl: 'Dist.',   r: ratios[3], col: ratioHex(ratios[3], posShared) },
+        { lbl: 'Fáb.',    r: ratios[4], col: ratioHex(ratios[4], posShared) },
+      ];
+      const bxBase = 432, bwPlot = 286, byBase = 166, bMaxH = 108;
+      const logSpan = 2.6; // cubre hasta 400x limpiamente
+      const barH = r => 16 + ((bMaxH - 16) / logSpan) * Math.min(logSpan, Math.log10(Math.max(1, r)));
+      const yGrid1 = byBase - barH(1);
+      const yGrid10 = byBase - barH(10);
+      const yGrid100 = byBase - barH(100);
+
+      const badgeText = bwr <= 1.25
+        ? `Cadena estabilizada ✓ · Látigo ${bwr.toFixed(2)}× · Sobrepico ${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%`
+        : posShared
+          ? `POS compartido · Látigo ${bwr.toFixed(2)}× · Pico Fábrica ${maxQ4.toFixed(0)} u/sem`
+          : `Efecto látigo activo · ${bwr.toFixed(1)}× en Fábrica · Sobrepico ${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%`;
+      const badgeCls = bwr <= 2.5 ? 'bw-extra-badge' : 'bw-extra-badge warn';
+
+      const activeCauses = [];
+      if (!posShared) activeCauses.push('Doble pronóstico en cascada (sin POS)');
+      if (ltSem > 1) activeCauses.push(`Lead time L = ${ltSem} sem`);
+      if (batchU > 1) activeCauses.push(`Consolidación lote = ${batchU} sem`);
+      if (!activeCauses.length) activeCauses.push('Ninguna distorsión estructural (POS + LT=1 + lote=1)');
+
+      return `
+        <div class="bw-extra-head">
+          <span class="bw-extra-title">Ondas de Pedido (24 Semanas) &amp; Amplificación <span style="text-transform:none">Var(Qᵢ)/Var(D)</span></span>
+          <span class="${badgeCls}">${badgeText}</span>
+        </div>
+
+        <svg class="bw-svg" viewBox="0 0 740 248" role="img" aria-label="Series temporales de pedidos semanales de cliente y eslabones de la cadena de suministro junto con la amplificación de varianza por eslabón">
+          <!-- Panel Izquierdo: Series Temporales -->
+          <rect x="10" y="8" width="378" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PEDIDOS SEMANALES (SEMANAS 1–24)</text>
+          <text x="20" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Escalón +${shockPct}% en Sem 5 · LT=${ltSem} sem · Lote=${batchU} sem</text>
+
+          ${yTicks.map(v => {
+            const yy = yOfVal(v);
+            return `
+              <line x1="${px0}" y1="${yy.toFixed(1)}" x2="${px1}" y2="${yy.toFixed(1)}" stroke="#e4dfd2" stroke-width="0.8"/>
+              <text x="${px0 - 5}" y="${(yy + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.8" fill="#6c6558">${v}</text>
+            `;
+          }).join('')}
+
+          <line x1="${shockX.toFixed(1)}" y1="${py0}" x2="${shockX.toFixed(1)}" y2="${py1}" stroke="#857d6e" stroke-width="1" stroke-dasharray="3 2.5"/>
+          <text x="${(shockX + 4).toFixed(1)}" y="${py0 - 4}" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="#6c6558">Shock S5 (+${shockPct}%)</text>
+
+          <line x1="${px0}" y1="${py0}" x2="${px0}" y2="${py1}" stroke="#857d6e" stroke-width="0.9"/>
+          <line x1="${px0}" y1="${py1}" x2="${px1}" y2="${py1}" stroke="#857d6e" stroke-width="0.9"/>
+
+          ${xWeeks.map(t => {
+            const xx = xOfWeek(t);
+            return `<text x="${xx.toFixed(1)}" y="${py1 + 11}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" fill="#6c6558">S${t + 1}</text>`;
+          }).join('')}
+
+          <!-- Curvas -->
+          <path d="${polyPath(series[1])}" fill="none" stroke="#3b74b8" stroke-width="1.4" stroke-dasharray="4 2.5"/>
+          <path d="${polyPath(series[3])}" fill="none" stroke="#d49c1f" stroke-width="1.6"/>
+          <path d="${polyPath(series[4])}" fill="none" stroke="#cf5038" stroke-width="2.1"/>
+          <path d="${polyPath(demArr)}" fill="none" stroke="#231e16" stroke-width="2.1"/>
+
+          ${playX != null ? `
+            <line x1="${playX.toFixed(1)}" y1="${py0}" x2="${playX.toFixed(1)}" y2="${py1}" stroke="#24573e" stroke-width="1.3"/>
+            <rect x="336" y="14" width="42" height="14" rx="2" fill="#24573e"/>
+            <text x="357" y="23.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#fbfaf3">SEM ${playWk + 1}</text>
+            <circle cx="${playX.toFixed(1)}" cy="${yOfVal(demArr[playWk]).toFixed(1)}" r="3" fill="#231e16"/>
+            <circle cx="${playX.toFixed(1)}" cy="${yOfVal(series[4][playWk]).toFixed(1)}" r="3.2" fill="#cf5038" stroke="#fbf9f3" stroke-width="0.8"/>
+          ` : ''}
+
+          <!-- Leyenda inferior limpia -->
+          <line x1="20" y1="216" x2="378" y2="216" stroke="#e4dfd2" stroke-width="0.9"/>
+          <line x1="22" y1="228" x2="36" y2="228" stroke="#231e16" stroke-width="2.3"/>
+          <text x="40" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#231e16">D Cliente</text>
+          <line x1="112" y1="228" x2="126" y2="228" stroke="#3b74b8" stroke-width="1.8" stroke-dasharray="3 2"/>
+          <text x="130" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#3b74b8">Q1 Min.</text>
+          <line x1="198" y1="228" x2="212" y2="228" stroke="#d49c1f" stroke-width="2.0"/>
+          <text x="216" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#9a690d">Q3 Dist.</text>
+          <line x1="288" y1="228" x2="302" y2="228" stroke="#cf5038" stroke-width="2.3"/>
+          <text x="306" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#a83422">Q4 Fáb.</text>
+
+          <!-- Panel Derecho: Amplificación por Eslabón -->
+          <rect x="400" y="8" width="330" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="412" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">AMPLIFICACIÓN POR ESLABÓN (BWR)</text>
+          <text x="412" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Escala log · Var(Qᵢ)/Var(D) · Ideal = 1.0×</text>
+
+          <!-- Rejilla logarítmica 1x, 10x, 100x -->
+          <line x1="${bxBase}" y1="${yGrid1.toFixed(1)}" x2="${bxBase + bwPlot}" y2="${yGrid1.toFixed(1)}" stroke="#24573e" stroke-width="0.9" stroke-dasharray="3 2.5"/>
+          <text x="${bxBase - 4}" y="${(yGrid1 + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="#24573e">1×</text>
+          <line x1="${bxBase}" y1="${yGrid10.toFixed(1)}" x2="${bxBase + bwPlot}" y2="${yGrid10.toFixed(1)}" stroke="#e4dfd2" stroke-width="0.9" stroke-dasharray="3 2.5"/>
+          <text x="${bxBase - 4}" y="${(yGrid10 + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">10×</text>
+          <line x1="${bxBase}" y1="${yGrid100.toFixed(1)}" x2="${bxBase + bwPlot}" y2="${yGrid100.toFixed(1)}" stroke="#e4dfd2" stroke-width="0.9" stroke-dasharray="3 2.5"/>
+          <text x="${bxBase - 4}" y="${(yGrid100 + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">100×</text>
+
+          <line x1="${bxBase}" y1="${byBase}" x2="${bxBase + bwPlot}" y2="${byBase}" stroke="#857d6e" stroke-width="0.9"/>
+
+          ${bars.map((b, bi) => {
+            const slotW = bwPlot / 5;
+            const barW = 34;
+            const bx = bxBase + bi * slotW + (slotW - barW) / 2;
+            const bh = barH(b.r);
+            const by = byBase - bh;
+            const rLbl = b.r >= 100 ? `${Math.round(b.r)}×` : (b.r >= 10 ? `${b.r.toFixed(1)}×` : `${b.r.toFixed(2)}×`);
+            return `
+              <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="2" fill="${b.col}" fill-opacity="0.88" stroke="#231e16" stroke-width="0.7"/>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="${b.col}">${rLbl}</text>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="${byBase + 12}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#231e16">${b.lbl}</text>
+            `;
+          }).join('')}
+
+          <!-- Píldoras inferiores de estado estructural -->
+          <line x1="412" y1="186" x2="718" y2="186" stroke="#e4dfd2" stroke-width="0.9"/>
+          <rect x="412" y="194" width="148" height="36" rx="3" fill="${posShared ? '#e7efe9' : '#f6e7e2'}" stroke="${posShared ? '#24573e' : '#8c2a19'}" stroke-width="0.8"/>
+          <text x="420" y="207" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="${posShared ? '#24573e' : '#8c2a19'}">SEÑAL DE DEMANDA</text>
+          <text x="420" y="221" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">${posShared ? 'POS compartido ON' : 'Sin POS (cascada)'}</text>
+
+          <rect x="568" y="194" width="150" height="36" rx="3" fill="${ltSem === 1 && batchU === 1 ? '#e7efe9' : '#ebe6da'}" stroke="${ltSem === 1 && batchU === 1 ? '#24573e' : '#857d6e'}" stroke-width="0.8"/>
+          <text x="576" y="207" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="${ltSem === 1 && batchU === 1 ? '#24573e' : '#6c6558'}">TIEMPO Y LOTES</text>
+          <text x="576" y="221" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">LT = ${ltSem} sem · Lote = ${batchU} sem</text>
+        </svg>
+
+        <div class="bw-check-strip">
+          <div class="bw-check-pill ${bwr <= 1.25 ? 'ok' : 'warn'}">
+            <strong>Causas activas del látigo (Lee–Padmanabhan–Whang)</strong>
+            ${activeCauses.join(' · ')}
+          </div>
+          <div class="bw-check-pill ${overshootPct <= 10 ? 'ok' : ''}">
+            <strong>Sobrepico en Fábrica vs. Demanda Real</strong>
+            Pico Cliente = ${maxD.toFixed(1)} u/sem vs. Pico Fábrica = ${maxQ4.toFixed(1)} u/sem (${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%) · Cota Chen = ${chenChain.toFixed(1)}×
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's8_02_latigo',
+      semester: 'Semestre 8 · Inventarios y Cadena',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Efecto Látigo y Cadena de Suministro',
+      subtitle: 'Observa cómo una pequeña variación en la demanda final se amplifica aguas arriba por doble pronóstico, lead time y consolidación de lotes.',
+      intuition: 'Cuando cada eslabón solo mira los pedidos de su cliente inmediato y no la venta real en caja (POS), el retraso de información convierte un escalón del +10% en un tsunami de órdenes en fábrica.',
+      prev: { label: 'Pieza 16 · EOQ, ROP y Stock', href: '01-eoq-rop-stock.html' },
+      next: { label: 'Pieza 18 · Almacén ABC y Picking', href: '03-almacen-abc-picking.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'shock_pct',
+          label: 'Escalón demanda cliente (Sem 5)',
+          min: 5, max: 30, step: 5, unit: '%',
+          format: v => `+${Math.round(v)}%`
+        },
+        {
+          key: 'lt_sem',
+          label: 'Lead time por eslabón (L)',
+          min: 1, max: 4, step: 1, unit: 'sem',
+          format: v => `${Math.round(v)} sem`
+        },
+        {
+          key: 'batch_u',
+          label: 'Consolidación / período de lote',
+          min: 1, max: 4, step: 1, unit: 'sem',
+          format: v => `${Math.round(v)} sem`
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_tsunami',
+          title: 'El escalón que se vuelve tsunami',
+          summary: 'Un cambio moderado en el cliente dispara oscilaciones crecientes hacia la fábrica.',
+          body: `
+            <p>En una cadena tradicional sin visibilidad compartida, <strong>Minorista (E1)</strong> ajusta su pronóstico y pide más de lo que vendió para cubrir su inventario durante el <code>Lead Time (L)</code>. El <strong>Mayorista (E2)</strong> interpreta ese pedido inflado como nueva demanda y vuelve a pronosticar encima.</p>
+            <p>En el escenario base (<code>+10%</code>, <code>LT=2</code>, <code>lote=2</code>), el látigo en fábrica ya alcanza <code>10.1×</code>. Aumentar el retraso o el loteo multiplica la escalera de torres rojas.</p>
+          `,
+          buttonLabel: 'Cargar cadena base (BWR ≈ 10.1×)',
+          apply: (st, uiRef) => {
+            st.shock_pct = 10;
+            st.lt_sem = 2;
+            st.batch_u = 2;
+            st.pos_shared = false;
+            st.waveAnim = null;
+            st.playWeek = null;
+            if (uiRef) uiRef.flash('Cadena base cargada: BWR = 10.1× sin POS');
+          },
+          challengeTitle: 'Reto 1 · Dispara la amplificación aguas arriba',
+          challengeText: 'Sin activar el <strong>POS compartido</strong>, sube el <code>Lead Time (L)</code> o la <code>consolidación de lote</code> hasta que el látigo en fábrica supere <strong><code>BWR ≥ 18.0×</code></strong>.',
+          check: st => {
+            const bw = computeBullwhip(st);
+            return bw.bwr >= 18 && !bw.posShared;
+          },
+          feedback: st => {
+            const bw = computeBullwhip(st);
+            return `POS: ${bw.posShared ? 'ON (desactívalo)' : 'OFF ✓'} · LT=${bw.ltSem} sem · Lote=${bw.batchU} sem · BWR = ${bw.bwr.toFixed(1)}× (meta ≥ 18.0×)`;
+          }
+        },
+        {
+          id: 'l2_pos',
+          title: 'Romper la miopía: visibilidad POS compartida',
+          summary: 'Conectar la señal de caja real a los 4 eslabones corta el doble pronóstico.',
+          body: `
+            <p>Al activar el <strong>Bus Aéreo POS</strong>, Mayorista, Distribuidor y Fábrica dejan de reaccionar a los pedidos distorsionados de su eslabón anterior y observan directamente la demanda real <code>D[t]</code> en tiempo real.</p>
+            <p>Con el bus verde encendido, las cuatro torres caen drásticamente de <code>10.1×</code> a apenas <code>1.42×</code> con el mismo shock de demanda.</p>
+          `,
+          buttonLabel: 'Cargar escenario tradicional con shock +10%',
+          apply: (st, uiRef) => {
+            st.shock_pct = 10;
+            st.lt_sem = 2;
+            st.batch_u = 2;
+            st.pos_shared = false;
+            st.waveAnim = null;
+            st.playWeek = null;
+            if (uiRef) uiRef.flash('Escenario tradicional (+10%): pulsa Activar POS compartido');
+          },
+          challengeTitle: 'Reto 2 · Visibilidad POS en vivo',
+          challengeText: 'Manteniendo un escalón de demanda de al menos <strong><code>+10%</code></strong>, activa el <strong>POS compartido</strong> para cortar la cascada y bajar el látigo a <strong><code>BWR ≤ 2.5×</code></strong>.',
+          check: st => {
+            const bw = computeBullwhip(st);
+            return bw.shockPct >= 10 && bw.posShared && bw.bwr <= 2.5;
+          },
+          feedback: st => {
+            const bw = computeBullwhip(st);
+            return `Shock = +${bw.shockPct}% (req. ≥ 10%) · POS: ${bw.posShared ? 'COMPARTIDO ✓' : 'LOCAL (actívalo)'} · BWR = ${bw.bwr.toFixed(2)}× (meta ≤ 2.5×)`;
+          }
+        },
+        {
+          id: 'l3_lean',
+          title: 'Comprimir Lead Time (LT) y lotes',
+          summary: 'El POS no basta si sigues acumulando pedidos en lotes grandes con entregas lentas.',
+          body: `
+            <p>Incluso con el <strong>Bus POS</strong> encendido, si cada eslabón retiene pedidos durante varias semanas para llenar camiones completos (<code>lote = 3</code>) y tarda <code>LT = 3 sem</code> en reponer, la amplificación sigue en <code>3.9×</code>.</p>
+            <p>La cadena <strong>Lean / Pull</strong> combina visibilidad POS con reposición continua (<code>lote = 1 sem</code>) y entregas ágiles (<code>LT = 1 sem</code>).</p>
+          `,
+          buttonLabel: 'Cargar POS con LT=3 y lote=3 (BWR = 3.89×)',
+          apply: (st, uiRef) => {
+            st.shock_pct = 10;
+            st.lt_sem = 3;
+            st.batch_u = 3;
+            st.pos_shared = true;
+            st.waveAnim = null;
+            st.playWeek = null;
+            if (uiRef) uiRef.flash('POS activo pero LT=3 y lote=3 mantienen BWR = 3.89×');
+          },
+          challengeTitle: 'Reto 3 · Diseña una Cadena Lean',
+          challengeText: 'Con <strong><code>POS compartido</code></strong> activo, lleva <strong><code>LT = 1 sem</code></strong> y <strong><code>lote = 1 sem</code></strong> hasta alcanzar el mínimo estructural (<strong><code>BWR ≤ 1.15×</code></strong>).',
+          check: st => {
+            const bw = computeBullwhip(st);
+            return bw.posShared && bw.ltSem === 1 && bw.batchU === 1 && bw.bwr <= 1.15;
+          },
+          feedback: st => {
+            const bw = computeBullwhip(st);
+            return `POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} (req. 1) · Lote=${bw.batchU} (req. 1) · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 1.15×)`;
+          }
+        },
+        {
+          id: 'l4_stress',
+          title: 'Prueba de estrés: gran shock (+25%) bajo control',
+          summary: 'Un pico abrupto de mercado no tiene por qué quebrar la fábrica si el diseño es ágil.',
+          body: `
+            <p>Un salto repentino del <code>+25%</code> en el mercado (por ejemplo, una campaña estacional) dispara el pico en fábrica a <code>157 u/sem</code> en modo tradicional.</p>
+            <p>Demuestra cómo la combinación de información directa (<strong>POS</strong>), entregas rápidas y flujo en lotes pequeños absorbe el escalón sin sobrepico dañino.</p>
+          `,
+          buttonLabel: 'Cargar prueba de estrés (+25% tradicional)',
+          apply: (st, uiRef) => {
+            st.shock_pct = 25;
+            st.lt_sem = 2;
+            st.batch_u = 2;
+            st.pos_shared = false;
+            st.waveAnim = null;
+            st.playWeek = null;
+            if (uiRef) uiRef.flash('Shock +25% tradicional: controla la cadena sin bajar el shock');
+          },
+          challengeTitle: 'Reto 4 · Estabilidad ante shock ≥ +25%',
+          challengeText: 'Manteniendo un escalón fuerte de <strong><code>shock_pct ≥ +25%</code></strong>, logra estabilizar la fábrica en <strong><code>BWR ≤ 1.25×</code></strong>.',
+          check: st => {
+            const bw = computeBullwhip(st);
+            return bw.shockPct >= 25 && bw.bwr <= 1.25;
+          },
+          feedback: st => {
+            const bw = computeBullwhip(st);
+            return `Shock = +${bw.shockPct}% (req. ≥ 25%) · POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} · Lote=${bw.batchU} · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 1.25×)`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const bw = computeBullwhip(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Cota Chen–Drezner–Ryan–Simchi-Levi (2000)</div>
+            <div>Por eslabón con promedio móvil / suavizamiento equivalente <code>p = ${bw.pWin}</code> y Lead Time <code>L = ${bw.ltSem} sem</code>:</div>
+            <div style="margin-top:4px;"><code>Var(Q) / Var(D) ≥ 1 + 2L/p + 2L²/p²</code> = <strong>${bw.chenSingle.toFixed(2)}×</strong> por etapa</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Cascada multiplicativa vs. POS compartido:</strong><br>
+              ${bw.posShared
+                ? `Con <strong>POS compartido</strong>, los 4 eslabones observan <code>D[t]</code> directo (sin cascada): cota ≈ <strong>${bw.chenSingle.toFixed(2)}×</strong>.`
+                : `Sin POS, el error se multiplica en 4 etapas: <code>(${bw.chenSingle.toFixed(2)})⁴ = ${bw.chenChain.toFixed(1)}×</code> de cota teórica.`
+              }
+            </div>
+            <div class="formula-var">
+              <strong>2. Dinámica de esta simulación (T = 24 sem):</strong><br>
+              <code>α = ${bw.posShared ? '0.25' : '0.45'}</code> · <code>ganancia = ${(bw.posShared ? 0.10 : 0.31).toFixed(2)} × ${bw.ltSem} = ${((bw.posShared ? 0.10 : 0.31) * bw.ltSem).toFixed(2)}</code><br>
+              <code>Var(D) = ${bw.varD.toFixed(1)}</code> · <code>Var(Q₄) = ${bw.variances[4].toFixed(1)}</code> · <code>BWR = ${bw.bwr.toFixed(2)}×</code>
+            </div>
+            <div class="formula-var">
+              <strong>3. Las 4 causas de Lee–Padmanabhan–Whang (1997):</strong><br>
+              (1) Actualización de pronósticos en cascada · (2) Consolidación de lotes (<code>batch=${bw.batchU}</code>) · (3) Fluctuación de precios · (4) Racionamiento / juego de escasez.
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Minorista (<span class="sym">E1</span>)</div>
+              <div class="v">${bw.ratios[1].toFixed(2)}×</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Mayorista (<span class="sym">E2</span>)</div>
+              <div class="v">${bw.ratios[2].toFixed(2)}×</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Distribuidor (<span class="sym">E3</span>)</div>
+              <div class="v">${bw.ratios[3].toFixed(2)}×</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Fábrica (<span class="sym">E4</span>)</div>
+              <div class="v">${bw.ratios[4].toFixed(2)}×</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const bw = computeBullwhip(st);
+        if (bw.bwr <= 1.25 && bw.posShared) {
+          return `<strong>Cadena Lean sincronizada (BWR = ${bw.bwr.toFixed(2)}×):</strong> el bus POS comparte la demanda real <code>D[t]</code> en línea con todos los eslabones, <code>LT = ${bw.ltSem} sem</code> y <code>lote = ${bw.batchU} sem</code>; el pico en fábrica (${bw.maxQ4.toFixed(0)} u/sem) iguala prácticamente al mercado (${bw.maxD.toFixed(0)} u/sem).`;
+        }
+        if (bw.posShared) {
+          return `<strong>Bus POS activo (BWR = ${bw.bwr.toFixed(2)}×):</strong> se eliminó el doble pronóstico en cascada entre eslabones, pero <code>LT = ${bw.ltSem} sem</code> y <code>lote = ${bw.batchU} sem</code> siguen creando pulsos. Comprime ambos a <code>1</code> para lograr fluidez Lean.`;
+        }
+        return `<strong>Sin visibilidad POS (BWR = ${bw.bwr.toFixed(1)}×):</strong> un escalón de <code>+${bw.shockPct}%</code> en cliente (${bw.maxD.toFixed(0)} u/sem) escala paso a paso (${bw.ratios[1].toFixed(1)}× → ${bw.ratios[2].toFixed(1)}× → ${bw.ratios[3].toFixed(1)}× → <strong>${bw.ratios[4].toFixed(1)}×</strong>) hasta exigir <strong>${bw.maxQ4.toFixed(0)} u/sem</strong> en fábrica (+${bw.overshootPct.toFixed(1)}% de sobrepico).`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_causas',
+          q: 'Según Lee, Padmanabhan y Whang (1997), ¿por qué un pequeño escalón estable en la demanda del cliente provoca enormes oscilaciones en los pedidos hacia la fábrica?',
+          options: [
+            'Porque cada eslabón solo observa los pedidos de su cliente inmediato y vuelve a pronosticar, sumando retrasos (LT) y consolidación de lotes.',
+            'Porque los clientes finales compran directamente en la fábrica sin pasar por minoristas.',
+            'Porque reducir el lead time aumenta cuadráticamente la varianza de los pedidos.'
+          ],
+          answer: 0,
+          explain: 'Cuando falta visibilidad de la demanda real, la actualización secuencial de pronósticos, el loteo periódico, los descuentos y el racionamiento amplifican cada perturbación aguas arriba.'
+        },
+        {
+          id: 'q2_pos',
+          q: '¿Qué efecto inmediato produce compartir los datos de Punto de Venta (POS) desde el Minorista hasta la Fábrica?',
+          options: [
+            'Elimina por completo el tiempo de transporte físico entre bodegas.',
+            'Corta la amplificación multiplicativa de doble pronóstico entre eslabones, dejando a toda la cadena reaccionar a la demanda real D[t].',
+            'Duplica el tamaño óptimo de lote para aprovechar el bus de datos.'
+          ],
+          answer: 1,
+          explain: 'El POS compartido sincroniza la información de demanda en toda la cadena, evitando que E2, E3 y E4 pronostiquen sobre pronósticos ajenos; aunque los lotes y el lead time aún pueden generar pulsos.'
+        },
+        {
+          id: 'q3_chen',
+          q: 'En la cota de Chen–Drezner–Ryan–Simchi-Levi, Var(Q)/Var(D) ≥ 1 + 2L/p + 2L²/p², ¿qué ocurre al duplicar el Lead Time (L)?',
+          options: [
+            'La varianza disminuye porque la cadena tiene más semanas para promediar.',
+            'El término cuadrático L² dispara la cota mínima de amplificación mucho más rápido que un aumento lineal.',
+            'Solo afecta al Minorista y nunca alcanza a la Fábrica.'
+          ],
+          answer: 1,
+          explain: 'Al aparecer L² en la cota, reducir el Lead Time tiene un impacto no lineal enorme: acortar L comprime drásticamente la necesidad de inflar pedidos de seguridad.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'E1 Minorista y Punto de Venta (POS)',
+          role: 'Recibe la demanda real D[t] del cliente en caja (+shock_pct%) y genera la primera señal de reposición.',
+          focus: (st, uiRef) => {
+            const bw = computeBullwhip(st);
+            uiRef.camTo(62, 34);
+            uiRef.flash(`E1 Minorista: BWR = ${bw.ratios[1].toFixed(2)}× · Shock cliente +${bw.shockPct}%`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'E2 Mayorista y E3 Distribuidor',
+          role: 'Eslabones intermedios que multiplican las olas por doble pronóstico cuando el bus POS está cortado.',
+          focus: (st, uiRef) => {
+            const bw = computeBullwhip(st);
+            uiRef.camTo(45, 35);
+            uiRef.flash(`Intermedios: E2=${bw.ratios[2].toFixed(1)}× → E3=${bw.ratios[3].toFixed(1)}×`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'E4 Fábrica y torres volumétricas',
+          role: 'Su torre acristalada escala proporcionalmente a Var(Q₄)/Var(D), volviéndose roja ante sobrepicos extremos.',
+          focus: (st, uiRef) => {
+            const bw = computeBullwhip(st);
+            uiRef.camTo(28, 34);
+            uiRef.flash(`E4 Fábrica: BWR = ${bw.bwr.toFixed(1)}× · Pico ${bw.maxQ4.toFixed(0)} u/sem`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Bus aéreo de datos POS',
+          role: 'Canal superior verde que lleva la lectura directa D[t] desde el Minorista a los 4 eslabones sin retardo cascada.',
+          focus: (st, uiRef) => {
+            const bw = computeBullwhip(st);
+            uiRef.camTo(195, 36);
+            uiRef.flash(`Bus POS: ${bw.posShared ? 'ACTIVO (visibilidad total)' : 'CORTADO (información local)'}`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Internos: buffers LT y lotes (Rayos X)',
+          role: 'Expone celdas de retraso LT, tarimas acumuladas por loteo, pistones de varianza y válvulas de pronóstico.',
+          focus: (st, uiRef) => {
+            const bw = computeBullwhip(st);
+            uiRef.camTo(45, 36);
+            uiRef.setXR(true);
+            uiRef.flash(`Rayos X: buffers LT=${bw.ltSem} sem · lotes=${bw.batchU} sem · válvulas POS`);
+          }
+        }
+      ]
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeBullwhipScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: BW_BOUNDS,
+      inside: st => {
+        const bw = computeBullwhip(st);
+        const wk = activeWeekIdx(st, bw);
+        const isPlay = st.playWeek != null;
+        const h4 = towerHeightFor(bw.ratios[4], bw.series[4][wk], isPlay);
+        return [
+          { at: [24, 31, 9], text: `BUFFER LT (${bw.ltSem} SEM)`, on: bw.ltSem === 1 },
+          { at: [41, 38, 12], text: `LOTES (${bw.batchU} SEM)`, on: bw.batchU === 1 },
+          { at: [42, 16, 54], text: bw.posShared ? 'BUS POS COMPARTIDO' : 'BUS POS CORTADO', on: bw.posShared },
+          { at: [92, 29, 16], text: 'VÁLVULA PRONÓSTICO', on: bw.posShared },
+          { at: [126, 37, Math.min(34, 22 + h4 * 0.45)], text: `OLA FÁBRICA ${bw.bwr.toFixed(1)}×`, on: bw.bwr <= 1.25 },
+        ];
+      },
+      surface: st => {
+        const bw = computeBullwhip(st);
+        const wk = activeWeekIdx(st, bw);
+        const isPlay = st.playWeek != null;
+        const z1 = 24.4 + towerHeightFor(bw.ratios[1], bw.series[1][wk], isPlay);
+        const z2 = 24.4 + towerHeightFor(bw.ratios[2], bw.series[2][wk], isPlay);
+        const z3 = 24.4 + towerHeightFor(bw.ratios[3], bw.series[3][wk], isPlay);
+        const z4 = 24.4 + towerHeightFor(bw.ratios[4], bw.series[4][wk], isPlay);
+        return [
+          { at: [24, 37, z1], text: 'E1 MINORISTA', on: isPlay && wk < 8 },
+          { at: [42, 16, 54], text: bw.posShared ? 'BUS POS ON' : 'BUS POS OFF', on: bw.posShared },
+          { at: [58, 37, z2], text: 'E2 MAYORISTA', on: bw.ratios[2] > 2.5 },
+          { at: [92, 37, z3], text: 'E3 DISTRIBUIDOR', on: bw.ratios[3] > 4.5 },
+          { at: [126, 37, Math.min(38, z4)], text: 'E4 FÁBRICA', on: bw.bwr >= 5.0 || bw.bwr <= 1.25 },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '17',
+      turn: 'full',
+      title: 'Cadena de 4 Eslabones, Bus POS y Torres de Variabilidad',
+      credit: false,
+      palette: 'tomato',
+      size: [BW_W, BW_D, BW_H],
+      center: [76, 32],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const bw = computeBullwhip(st);
+        return `Shock=+${bw.shockPct}% · LT=${bw.ltSem}s · Lote=${bw.batchU}s · POS=${bw.posShared ? 'ON' : 'OFF'} · BWR=${bw.bwr.toFixed(2)}× · Pico Fábrica=${bw.maxQ4.toFixed(0)} u/sem`;
+      },
+
+      stats: st => {
+        const bw = computeBullwhip(st);
+        const bwrStr = bw.bwr >= 100 ? bw.bwr.toFixed(0) : bw.bwr.toFixed(bw.bwr < 10 ? 2 : 1);
+        return [
+          { label: "LÁTIGO FÁBRICA <span style='text-transform:none'>(BWR)</span>", value: `${bwrStr}<span style='text-transform:none'>×</span>` },
+          { label: "PICO FÁBRICA <span style='text-transform:none'>(u/sem)</span>", value: `${bw.maxQ4.toFixed(0)} <span style='text-transform:none'>u/sem</span>`, small: true },
+          { label: 'SOBREPICO', value: `${bw.overshootPct >= 0 ? '+' : ''}${bw.overshootPct.toFixed(1)}%`, small: true },
+          { label: "SEÑAL <span style='text-transform:none'>POS</span>", value: bw.posShared ? 'COMPARTIDA' : 'LOCAL', small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Activar / Desactivar POS compartido',
+          onClick: (st, uiRef) => {
+            st.pos_shared = !st.pos_shared;
+            const bw = computeBullwhip(st);
+            uiRef.flash(`POS ${bw.posShared ? 'ACTIVADO' : 'DESACTIVADO'}: BWR = ${bw.bwr.toFixed(2)}× · Pico ${bw.maxQ4.toFixed(0)} u/sem`);
+          }
+        },
+        {
+          label: 'Simular ola de 24 semanas',
+          onClick: (st, uiRef) => {
+            const bw = computeBullwhip(st);
+            startWaveSimulation(st, uiRef);
+            uiRef.flash(`Simulando ola de 24 semanas (BWR = ${bw.bwr.toFixed(1)}×)...`);
+          }
+        },
+        {
+          label: 'Cadena tradicional (látigo alto)',
+          onClick: (st, uiRef) => {
+            st.shock_pct = 15;
+            st.lt_sem = 3;
+            st.batch_u = 3;
+            st.pos_shared = false;
+            st.waveAnim = null;
+            st.playWeek = null;
+            const bw = computeBullwhip(st);
+            uiRef.flash(`Cadena tradicional: BWR = ${bw.bwr.toFixed(1)}× · Pico ${bw.maxQ4.toFixed(0)} u/sem`);
+          }
+        },
+        {
+          label: 'Cadena Lean (POS + LT=1 + lote=1)',
+          onClick: (st, uiRef) => {
+            st.shock_pct = 10;
+            st.lt_sem = 1;
+            st.batch_u = 1;
+            st.pos_shared = true;
+            st.waveAnim = null;
+            st.playWeek = null;
+            const bw = computeBullwhip(st);
+            uiRef.flash(`Cadena Lean: BWR = ${bw.bwr.toFixed(2)}× · Sobrepico +${bw.overshootPct.toFixed(1)}%`);
+          }
+        }
+      ],
+
+      acts: {
+        minorista: (st, _el, uiRef) => {
+          const bw = computeBullwhip(st);
+          uiRef.flash(`E1 Minorista: BWR = ${bw.ratios[1].toFixed(2)}× · Demanda máx ${bw.maxD.toFixed(1)} u/sem`);
+        },
+        intermedios: (st, _el, uiRef) => {
+          const bw = computeBullwhip(st);
+          uiRef.flash(`E2 Mayorista ${bw.ratios[2].toFixed(1)}× → E3 Distribuidor ${bw.ratios[3].toFixed(1)}× (LT=${bw.ltSem}s, lote=${bw.batchU}s)`);
+        },
+        fabrica: (st, _el, uiRef) => {
+          const bw = computeBullwhip(st);
+          uiRef.flash(`E4 Fábrica: BWR = ${bw.bwr.toFixed(1)}× · Pico ${bw.maxQ4.toFixed(0)} u/sem (+${bw.overshootPct.toFixed(1)}%)`);
+        },
+        buspos: (st, _el, uiRef) => {
+          st.pos_shared = !st.pos_shared;
+          const bw = computeBullwhip(st);
+          uiRef.flash(`Bus POS ${bw.posShared ? 'conectado' : 'cortado'} → BWR = ${bw.bwr.toFixed(2)}×`);
+        }
+      },
+
+      params: (st, q) => {
+        if (q.has('shock') && isFinite(+q.get('shock'))) {
+          st.shock_pct = clampNum(Math.round(+q.get('shock') / 5) * 5, 5, 30);
+        }
+        if (q.has('lt') && isFinite(+q.get('lt'))) {
+          st.lt_sem = clampNum(Math.round(+q.get('lt')), 1, 4);
+        }
+        if (q.has('batch') && isFinite(+q.get('batch'))) {
+          st.batch_u = clampNum(Math.round(+q.get('batch')), 1, 4);
+        }
+        if (q.has('pos')) {
+          const pv = q.get('pos');
+          st.pos_shared = pv === '1' || pv === 'true';
+        }
+        if (q.has('week') && isFinite(+q.get('week'))) {
+          st.playWeek = clampNum(Math.round(+q.get('week')) - 1, 0, 23);
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const bw = computeBullwhip(st);
+      return `Rayos X activo: buffers LT (${bw.ltSem} sem), lotes consolidados (${bw.batchU} sem), válvulas de pronóstico y bus POS (${bw.posShared ? 'compartido' : 'cortado'}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
