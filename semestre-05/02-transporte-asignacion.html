@@ -1,0 +1,1848 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Problema de Transporte y Optimización de Rutas — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .tr-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .tr-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .tr-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .tr-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .tr-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      background: #fbf9f3;
+    }
+    .tr-method-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .tr-method-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tr-method-btn {
+      font: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 3px 9px;
+      cursor: pointer;
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    .tr-method-btn:hover {
+      border-color: var(--ink);
+      background: rgba(35, 30, 22, 0.05);
+    }
+    .tr-method-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+    .tr-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .tr-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .tr-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .tr-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .tr-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .tr-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .tr-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .tr-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    @media (max-width: 680px) {
+      .tr-method-bar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .tr-method-btn {
+        font-size: 10.5px;
+        padding: 3px 7px;
+      }
+      .tr-check-strip {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .tr-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+      #lab-root #fig { width: 100%; min-width: 0; max-width: 100%; height: auto; }
+      #lab-root .cf-host header h1 { font-size: 12px; line-height: 1.3; }
+      #lab-root .cf-host .stats { flex-wrap: wrap; justify-content: flex-start; gap: 8px 14px; }
+      #lab-root .cf-host .stat .v { font-size: 22px; }
+      #lab-root .cf-host .stat.small .v { font-size: 15px; }
+      #lab-root .cf-host .act { font-size: 11px; padding: 4px 9px; white-space: normal; }
+      #lab-root .cf-host .mcap { font-size: 11px; line-height: 1.4; }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Maqueta Logística 3D de Transporte 2×3 (Colorfigures)
+       Verdad física de piezas y conexiones (turn: 'full', 1 u ≈ 1 m):
+       1. Tablero base (WOOD): x=0..148, y=0..94, z=0..4.
+       2. Plataforma asfáltica elevada (BOARD): x=6..142, y=6..88, z=4..6.
+          Todas las plantas, estibas, camiones y centros descansan en z=6.
+       3. Plantas Industriales 3D (x=10..33):
+          - P1 (y=12..34, z=6..25): nave con techo en diente de sierra (2 dientes),
+            chimenea en esquina trasera (z=19..30), muelle de carga en +x (x=33..36.5)
+            y estiba exterior de pallets en patio sur (x=12..30, y=36..42.5)
+            proporcional a S1.
+          - P2 (y=58..80, z=6..25): nave gemela con diente de sierra, chimenea,
+            muelle en +x y estiba en patio norte (x=12..30, y=49.5..56) proporcional a S2.
+          - Rayos X: destapa paredes/techo mostrando 2 filas de racks internos y
+            cinta transportadora hacia la bahía de despacho (+x).
+       4. Corredores viales y Flota 3D (x=36..108):
+          - 6 rutas conectando andenes de (P1, P2) con andenes de (D1, D2, D3).
+          - Sobre cada ruta con flujo x_ij > 0 circula un camión/furgón 3D orientado
+            exactamente en la dirección de la vía, con largo/altura proporcional a x_ij.
+          - Rayos X: puentes/haces de evaluación dual MODI elevados sobre las 2 rutas
+            no básicas (rojo si Δ_ij < 0, verde si Δ_ij >= 0) + bus de potenciales.
+       5. Centros de Distribución 3D (x=112..133):
+          - D1 (y=10..26), D2 (y=38..54), D3 (y=66..82), z=6..18.5: naves logísticas
+            con marquesina de recepción en -x (x=108.5..112), claraboyas en techo
+            y estiba de inventario recibido en patio trasero (x=134..139).
+          - Rayos X: racks de recepción internos coloreados según mezcla P1/P2.
+       ============================================================ */
+
+    const WORLD_W = 148;
+    const WORLD_D = 94;
+    const WORLD_H = 44;
+    const PLAT_TOP = boardTop(6, 6, 142, 88, 6, 3);
+    const SCENE_BOUNDS = [6, 142, 6, 88, 4, 32];
+
+    const METHOD_META = {
+      nw: { name: 'Esquina Noroeste', short: 'Noroeste' },
+      mincost: { name: 'Costo Mínimo (Voraz)', short: 'Costo Mín.' },
+      opt: { name: 'Óptimo exacto (MODI)', short: 'Óptimo MODI' },
+    };
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_EMERALD = { l: '#4eb37c', m: '#328258', d: '#1d4f34' };
+    const M_ROOF = { l: '#e6e1d5', m: '#c8c2b3', d: '#989182' };
+    const M_ASPHALT = { l: '#ece8dc', m: '#d4cfc1', d: '#aba496' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_RED_BEAM = matOf('#e04a38');
+    const M_GRN_BEAM = matOf('#2f9a65');
+    const GLASS_TINT = '#cfe9f0';
+
+    const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const fmtMoney = v => '$' + Math.round(v).toLocaleString('en-US');
+
+    /* ---------- Balance matemático estricto (100 u = 100 u, D3 >= 10) ---------- */
+    function normalizeNetworkState(st, changedKey) {
+      let o1 = Math.round(clampNum(Number(st.o1) || 55, 30, 75));
+      let d1 = Math.round(clampNum(Number(st.d1) || 35, 10, 80));
+      let d2 = Math.round(clampNum(Number(st.d2) || 35, 10, 80));
+
+      if (changedKey === 'd1') {
+        d1 = Math.round(clampNum(d1, 15, 45));
+        if (d1 + d2 > 90) d2 = Math.max(15, 90 - d1);
+      } else if (changedKey === 'd2') {
+        d2 = Math.round(clampNum(d2, 15, 45));
+        if (d1 + d2 > 90) d1 = Math.max(15, 90 - d2);
+      } else {
+        d1 = Math.round(clampNum(d1, 15, 45));
+        d2 = Math.round(clampNum(d2, 15, 45));
+        if (d1 + d2 > 90) {
+          const sum = d1 + d2;
+          d1 = Math.max(15, Math.floor((d1 * 90) / sum));
+          d2 = Math.max(15, 90 - d1);
+        }
+      }
+
+      if (d1 + d2 > 90) {
+        const excess = d1 + d2 - 90;
+        if (d1 >= d2) d1 -= excess;
+        else d2 -= excess;
+      }
+
+      st.o1 = o1;
+      st.d1 = d1;
+      st.d2 = d2;
+      st.c11 = Math.round(clampNum(Number(st.c11) || 14, 5, 22));
+      st.c23 = Math.round(clampNum(Number(st.c23) || 18, 5, 24));
+      if (!METHOD_META[st.method]) st.method = 'mincost';
+    }
+
+    function getNetworkInputs(st) {
+      const o1 = Math.round(clampNum(Number(st.o1) || 55, 30, 75));
+      const d1 = Math.round(clampNum(Number(st.d1) || 35, 15, 45));
+      const d2 = Math.round(clampNum(Number(st.d2) || 35, 15, 45));
+      const d3 = 100 - d1 - d2;
+      const supplies = [o1, 100 - o1];
+      const demands = [d1, d2, d3];
+      const costs = [
+        [Math.round(clampNum(Number(st.c11) || 14, 5, 22)), 9, 17],
+        [10, 7, Math.round(clampNum(Number(st.c23) || 18, 5, 24))],
+      ];
+      return { supplies, demands, costs };
+    }
+
+    function totalCostOf(x, costs) {
+      let tot = 0;
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) {
+          tot += x[i][j] * costs[i][j];
+        }
+      }
+      return tot;
+    }
+
+    /* ---------- 1) Esquina Noroeste (base árbol conexa de 4 aristas) ---------- */
+    function solveNW(supplies, demands, costs) {
+      const remS = supplies.slice();
+      const remD = demands.slice();
+      const x = [[0, 0, 0], [0, 0, 0]];
+      const basis = [[false, false, false], [false, false, false]];
+      let i = 0;
+      let j = 0;
+      while (i < 2 && j < 3) {
+        const amt = Math.min(remS[i], remD[j]);
+        x[i][j] = amt;
+        basis[i][j] = true;
+        remS[i] -= amt;
+        remD[j] -= amt;
+        if (i === 1 && j === 2) break;
+        if (remS[i] === 0 && remD[j] === 0) {
+          if (j < 2) j++;
+          else i++;
+        } else if (remS[i] === 0) {
+          i++;
+        } else {
+          j++;
+        }
+      }
+      return { x, basis, cost: totalCostOf(x, costs) };
+    }
+
+    /* ---------- 2) Costo Mínimo (Voraz, preservando árbol de 4 aristas) ---------- */
+    function solveMinCost(supplies, demands, costs) {
+      const remS = supplies.slice();
+      const remD = demands.slice();
+      const x = [[0, 0, 0], [0, 0, 0]];
+      const basis = [[false, false, false], [false, false, false]];
+      const activeR = [true, true];
+      const activeC = [true, true, true];
+      let rLeft = 2;
+      let cLeft = 3;
+
+      const cells = [];
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) {
+          cells.push({ i, j, cost: costs[i][j], ord: i * 3 + j });
+        }
+      }
+      cells.sort((a, b) => (a.cost - b.cost) || (a.ord - b.ord));
+
+      while (rLeft > 0 && cLeft > 0) {
+        let pick = null;
+        for (let k = 0; k < cells.length; k++) {
+          const cell = cells[k];
+          if (activeR[cell.i] && activeC[cell.j]) {
+            pick = cell;
+            break;
+          }
+        }
+        if (!pick) break;
+        const { i, j } = pick;
+        const amt = Math.min(remS[i], remD[j]);
+        x[i][j] = amt;
+        basis[i][j] = true;
+        remS[i] -= amt;
+        remD[j] -= amt;
+
+        if (rLeft === 1 && cLeft === 1) {
+          activeR[i] = false;
+          activeC[j] = false;
+          rLeft = 0;
+          cLeft = 0;
+          break;
+        }
+        if (remS[i] === 0 && remD[j] === 0) {
+          if (rLeft > 1) {
+            activeR[i] = false;
+            rLeft--;
+          } else {
+            activeC[j] = false;
+            cLeft--;
+          }
+        } else if (remS[i] === 0) {
+          activeR[i] = false;
+          rLeft--;
+        } else {
+          activeC[j] = false;
+          cLeft--;
+        }
+      }
+      return { x, basis, cost: totalCostOf(x, costs) };
+    }
+
+    /* ---------- 3) Óptimo Exacto 2×3 por diferencia marginal + base árbol ---------- */
+    function solveOpt(supplies, demands, costs) {
+      const order = [0, 1, 2].sort((a, b) => {
+        const da = costs[0][a] - costs[1][a];
+        const db = costs[0][b] - costs[1][b];
+        return (da - db) || (costs[0][a] - costs[0][b]) || (a - b);
+      });
+
+      const x = [[0, 0, 0], [0, 0, 0]];
+      const basis = [[false, false, false], [false, false, false]];
+      let remS1 = supplies[0];
+      let splitK = -1;
+
+      for (let k = 0; k < 3; k++) {
+        const j = order[k];
+        const amt1 = Math.min(demands[j], remS1);
+        x[0][j] = amt1;
+        x[1][j] = demands[j] - amt1;
+        if (splitK === -1 && (remS1 <= demands[j] || k === 2)) {
+          splitK = k;
+        }
+        remS1 -= amt1;
+      }
+
+      for (let k = 0; k < 3; k++) {
+        const j = order[k];
+        if (k < splitK) {
+          basis[0][j] = true;
+        } else if (k === splitK) {
+          basis[0][j] = true;
+          basis[1][j] = true;
+        } else {
+          basis[1][j] = true;
+        }
+      }
+
+      return { x, basis, cost: totalCostOf(x, costs), order, splitK };
+    }
+
+    /* ---------- Potenciales duales MODI (u1=0) + Costos Reducidos Δ_ij + Ciclo ---------- */
+    function findEnteringCycle(basis, x, ei, ej) {
+      // Buscar camino en grafo bipartito de basis desde fila ei hasta col ej
+      const queue = [[{ kind: 'r', idx: ei }]];
+      const seenR = [false, false];
+      const seenC = [false, false, false];
+      seenR[ei] = true;
+
+      while (queue.length) {
+        const path = queue.shift();
+        const last = path[path.length - 1];
+        if (last.kind === 'r') {
+          for (let j = 0; j < 3; j++) {
+            if (basis[last.idx][j] && !seenC[j]) {
+              const nextP = path.concat([{ kind: 'c', idx: j }]);
+              if (j === ej) {
+                // Convertir secuencia de nodos alternantes en celdas del ciclo
+                const cells = [{ i: ei, j: ej, sign: 1 }];
+                let rCur = ei;
+                for (let idx = 1; idx < nextP.length; idx++) {
+                  const node = nextP[idx];
+                  if (node.kind === 'c') {
+                    cells.push({ i: rCur, j: node.idx, sign: -1 });
+                  } else {
+                    const prevC = nextP[idx - 1].idx;
+                    cells.push({ i: node.idx, j: prevC, sign: 1 });
+                    rCur = node.idx;
+                  }
+                }
+                let theta = Infinity;
+                for (const cItem of cells) {
+                  if (cItem.sign === -1) theta = Math.min(theta, x[cItem.i][cItem.j]);
+                }
+                return { cells, theta: isFinite(theta) ? theta : 0 };
+              }
+              seenC[j] = true;
+              queue.push(nextP);
+            }
+          }
+        } else {
+          for (let i = 0; i < 2; i++) {
+            if (basis[i][last.idx] && !seenR[i]) {
+              seenR[i] = true;
+              queue.push(path.concat([{ kind: 'r', idx: i }]));
+            }
+          }
+        }
+      }
+      return { cells: [], theta: 0 };
+    }
+
+    function computeMODI(sol, costs) {
+      const { basis, x } = sol;
+      const u = [0, null];
+      const v = [null, null, null];
+      const queue = [{ type: 'u', idx: 0 }];
+
+      while (queue.length) {
+        const cur = queue.shift();
+        if (cur.type === 'u') {
+          const i = cur.idx;
+          for (let j = 0; j < 3; j++) {
+            if (basis[i][j] && v[j] === null) {
+              v[j] = costs[i][j] - u[i];
+              queue.push({ type: 'v', idx: j });
+            }
+          }
+        } else {
+          const j = cur.idx;
+          for (let i = 0; i < 2; i++) {
+            if (basis[i][j] && u[i] === null) {
+              u[i] = costs[i][j] - v[j];
+              queue.push({ type: 'u', idx: i });
+            }
+          }
+        }
+      }
+
+      const delta = [[null, null, null], [null, null, null]];
+      const nonBasic = [];
+      let minDelta = Infinity;
+      let bestEnter = null;
+
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (!basis[i][j]) {
+            const val = costs[i][j] - u[i] - v[j];
+            delta[i][j] = val;
+            nonBasic.push({ i, j, delta: val });
+            if (val < minDelta) {
+              minDelta = val;
+              bestEnter = { i, j, delta: val };
+            }
+          }
+        }
+      }
+
+      const cycle = (bestEnter && bestEnter.delta < 0)
+        ? findEnteringCycle(basis, x, bestEnter.i, bestEnter.j)
+        : { cells: [], theta: 0 };
+
+      return { u, v, delta, nonBasic, minDelta, bestEnter, cycle };
+    }
+
+    function solveAll(st) {
+      const { supplies, demands, costs } = getNetworkInputs(st);
+      const nw = solveNW(supplies, demands, costs);
+      const mc = solveMinCost(supplies, demands, costs);
+      const opt = solveOpt(supplies, demands, costs);
+
+      const active = st.method === 'nw' ? nw : st.method === 'opt' ? opt : mc;
+      const modi = computeMODI(active, costs);
+      const gap = active.cost - opt.cost;
+      const savingsVsMC = mc.cost - opt.cost;
+      const savingsVsNW = nw.cost - opt.cost;
+
+      return {
+        supplies,
+        demands,
+        costs,
+        nwCost: nw.cost,
+        mcCost: mc.cost,
+        optCost: opt.cost,
+        curCost: active.cost,
+        x: active.x,
+        basis: active.basis,
+        u: modi.u,
+        v: modi.v,
+        delta: modi.delta,
+        nonBasic: modi.nonBasic,
+        minDelta: modi.minDelta,
+        bestEnter: modi.bestEnter,
+        cycle: modi.cycle,
+        gap,
+        savingsVsMC,
+        savingsVsNW,
+        totalSupply: supplies[0] + supplies[1],
+        totalDemand: demands[0] + demands[1] + demands[2],
+      };
+    }
+
+    /* ---------- Animación breve de despacho al cambiar método ---------- */
+    let truckAnimId = 0;
+    function triggerTruckSlide(st, uiRef) {
+      if (!uiRef) return;
+      const id = ++truckAnimId;
+      st.truckSlide = 0;
+      uiRef.animate(dt => {
+        if (id !== truckAnimId) return false;
+        st.truckSlide = Math.min(1, (st.truckSlide || 0) + dt / 0.55);
+        return st.truckSlide < 1;
+      }, { camOnly: true });
+    }
+
+    function applyMethod(st, method, uiRef) {
+      st.method = method;
+      st.userInteracted = true;
+      const m = solveAll(st);
+      if (method === 'mincost' && m.mcCost > m.optCost) {
+        st.sawGreedyTrap = true;
+      }
+      triggerTruckSlide(st, uiRef);
+      if (uiRef) {
+        if (method === 'opt') {
+          uiRef.flash(`Óptimo MODI: ${fmtMoney(m.curCost)} (todos Δ_ij ≥ 0)`);
+        } else {
+          uiRef.flash(`${METHOD_META[method].name}: ${fmtMoney(m.curCost)} (${m.gap > 0 ? '+' + fmtMoney(m.gap) + ' vs óptimo' : 'coincide con óptimo'})`);
+        }
+      }
+    }
+
+    /* ---------- Utilidades 3D ---------- */
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, mat, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(val => -val), mat), '#f2efe7', 0.56);
+          out += fill(pd(quad), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function txFace(x, y, z, uVec, vVec, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      const U = Dv(uVec[0], uVec[1], uVec[2]);
+      const V = Dv(vVec[0], vVec[1], vVec[2]);
+      return `<text transform="${txM(o, U, V)}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function orientedPrism(cx, cy, u, v, s0, s1, w0, w1, z0, z1, mat, strokeW = 0.85) {
+      const pt = (sPos, wPos, zPos) => [cx + sPos * u[0] + wPos * v[0], cy + sPos * u[1] + wPos * v[1], zPos];
+      const b00 = pt(s0, w0, z0), b10 = pt(s1, w0, z0), b11 = pt(s1, w1, z0), b01 = pt(s0, w1, z0);
+      const t00 = pt(s0, w0, z1), t10 = pt(s1, w0, z1), t11 = pt(s1, w1, z1), t01 = pt(s0, w1, z1);
+      const faces = [
+        [[u[0], u[1], 0],   [b10, b11, t11, t10]],
+        [[-u[0], -u[1], 0], [b00, b01, t01, t00]],
+        [[v[0], v[1], 0],   [b01, b11, t11, t01]],
+        [[-v[0], -v[1], 0], [b00, b10, t10, t00]],
+        [[0, 0, 1],         [t00, t10, t11, t01]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (vis(nr)) out += shape(quad, toneI(nr, mat), strokeW);
+      }
+      return { svg: out, pts: [b00, b10, b11, b01, t00, t10, t11, t01] };
+    }
+
+    function orientedBoxBounds(pts) {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity;
+      let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (const p of pts) {
+        if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+        if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+        if (p[2] < z0) z0 = p[2]; if (p[2] > z1) z1 = p[2];
+      }
+      return [[x0, y0, z0], [x1, y1, z1]];
+    }
+
+    /* ---------- Constructores de Módulos 3D ---------- */
+
+    // 1. Planta Industrial con techo diente de sierra, bahía de carga y racks Rayos X
+    function renderPlant(idx, x0, x1, y0, y1, supply, palMat, k) {
+      const zFloor = 6;
+      const zWall = 18.5;
+      const zPeak = 24.5;
+      const cy = (y0 + y1) / 2;
+      const code = idx === 0 ? 'P1' : 'P2';
+      const actName = idx === 0 ? 'p1' : 'p2';
+      const xm = (x0 + x1) / 2;
+
+      const sawProfile = [
+        [x0, zFloor],
+        [x1, zFloor],
+        [x1, zWall],
+        [x1, zPeak],
+        [xm, zWall],
+        [xm, zPeak],
+        [x0, zWall],
+      ];
+      // Usar 2 dientes de sierra en 2 bloques convexos separados o base + 2 dientes convexos:
+      // Base rectangular z=6..18.5 + Diente 1 (x0..xm) + Diente 2 (xm..x1)
+      const tooth1 = [[x0, zWall], [xm, zWall], [xm, zPeak]];
+      const tooth2 = [[xm, zWall], [x1, zWall], [x1, zPeak]];
+
+      const drawSawRoof = (alpha) => {
+        let rf = '';
+        const drawWedge = (tri) => {
+          const A = on(PY(y0), tri);
+          const B = on(PY(y1), tri);
+          let w = loft(A, B, nr => tone(nr, M_ROOF));
+          if (vis([0, -1, 0])) w += shape(A, tone([0, -1, 0], M_ROOF), 0.75);
+          if (vis([0, 1, 0])) w += shape(B, tone([0, 1, 0], M_ROOF), 0.75);
+          // Claraboya vertical en +x de cada diente
+          if (vis([1, 0, 0])) {
+            const wx = tri[1][0];
+            w += shape([[wx + 0.12, y0 + 2, zWall + 1.1], [wx + 0.12, y1 - 2, zWall + 1.1], [wx + 0.12, y1 - 2, zPeak - 1.0], [wx + 0.12, y0 + 2, zPeak - 1.0]], '#cfe9f0', 0.65);
+          }
+          w += hullInk([...A, ...B], 1.1);
+          return w;
+        };
+        rf += drawWedge(tooth1) + drawWedge(tooth2);
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${rf}</g>` : rf;
+      };
+
+      const drawInternalMech = () => {
+        let ins = '';
+        // Piso industrial interior
+        ins += shape([[x0 + 0.4, y0 + 0.4, zFloor + 0.1], [x1 - 0.4, y0 + 0.4, zFloor + 0.1], [x1 - 0.4, y1 - 0.4, zFloor + 0.1], [x0 + 0.4, y1 - 0.4, zFloor + 0.1]], '#e4dfd2', 0.5);
+        // 2 filas de racks internos (y0+2..y0+6.5 y y1-6.5..y1-2)
+        const nPallets = Math.max(1, Math.min(4, Math.round(supply / 18)));
+        for (const ry of [y0 + 2.5, y1 - 6.2]) {
+          for (const px of [x0 + 3, x0 + 10.5, x0 + 18]) {
+            ins += box(px, ry, zFloor, px + 0.7, ry + 0.7, zWall - 2.5, M_STEEL, toneI, 0.45);
+            ins += box(px, ry + 3.0, zFloor, px + 0.7, ry + 3.7, zWall - 2.5, M_STEEL, toneI, 0.45);
+          }
+          ins += box(x0 + 2.8, ry, zFloor + 5.2, x1 - 3.5, ry + 3.7, zFloor + 5.8, M_BRASS, toneI, 0.55);
+          for (let bi = 0; bi < nPallets; bi++) {
+            const bx = x0 + 3.6 + bi * 4.1;
+            ins += box(bx, ry + 0.4, zFloor + 5.8, bx + 3.2, ry + 3.3, zFloor + 8.6, palMat, toneI, 0.6);
+          }
+        }
+        // Cinta transportadora central hacia puerta +x
+        ins += box(x0 + 4, cy - 1.6, zFloor, x1 - 0.5, cy + 1.6, zFloor + 3.2, DARK, toneI, 0.65);
+        ins += box(x0 + 4.4, cy - 1.2, zFloor + 3.2, x1 - 0.4, cy + 1.2, zFloor + 3.6, M_STEEL, toneI, 0.5);
+        for (let ci = 0; ci < 3; ci++) {
+          const cxBox = x0 + 6 + ci * 5.2;
+          ins += box(cxBox, cy - 0.9, zFloor + 3.6, cxBox + 2.2, cy + 0.9, zFloor + 5.6, palMat, toneI, 0.55);
+        }
+        return ins;
+      };
+
+      const drawExterior = (alpha) => {
+        let det = '';
+        // Muelle de carga en +x (x1..x1+3.2)
+        det += box(x1, y0 + 2.5, zFloor, x1 + 3.0, y1 - 2.5, zFloor + 2.2, M_STEEL, toneI, 0.85);
+        if (vis([1, 0, 0])) {
+          // 2 portones de carga
+          for (const dy of [-5.2, 5.2]) {
+            det += shape([[x1 + 0.14, cy + dy - 3.2, zFloor + 2.2], [x1 + 0.14, cy + dy + 3.2, zFloor + 2.2], [x1 + 0.14, cy + dy + 3.2, zFloor + 7.8], [x1 + 0.14, cy + dy - 3.2, zFloor + 7.8]], DARK.m, 0.75);
+          }
+          // Letrero frontal planta (centrado con margen amplio)
+          det += shape([[x1 + 0.14, cy - 8.4, 14.3], [x1 + 0.14, cy + 8.4, 14.3], [x1 + 0.14, cy + 8.4, 17.8], [x1 + 0.14, cy - 8.4, 17.8]], '#fbf7ea', 0.7);
+          det += txFace(x1 + 0.24, cy, 15.35, [0, -1, 0], [0, 0, -1], `${code} (${supply}u)`, 2.3, INK, 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, cy - 8.2, 12.6], [x0 - 0.14, cy + 8.2, 12.6], [x0 - 0.14, cy + 8.2, 16.4], [x0 - 0.14, cy - 8.2, 16.4]], '#fbf7ea', 0.7);
+          det += txFace(x0 - 0.24, cy, 13.75, [0, 1, 0], [0, 0, -1], `${code} · ${supply}u`, 2.3, INK, 800);
+        }
+        if (vis([0, 1, 0])) {
+          det += shape([[x0 + 2.6, y1 + 0.14, 12.6], [x1 - 2.6, y1 + 0.14, 12.6], [x1 - 2.6, y1 + 0.14, 16.4], [x0 + 2.6, y1 + 0.14, 16.4]], '#fbf7ea', 0.7);
+          det += txY(xm, y1 + 0.24, 13.75, `${code} · ${supply}u`, 2.3, INK, 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[x0 + 2.6, y0 - 0.14, 12.6], [x1 - 2.6, y0 - 0.14, 12.6], [x1 - 2.6, y0 - 0.14, 16.4], [x0 + 2.6, y0 - 0.14, 16.4]], '#fbf7ea', 0.7);
+          det += txFace(xm, y0 - 0.24, 13.75, [-1, 0, 0], [0, 0, -1], `${code} · ${supply}u`, 2.3, INK, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const ptsWalls = ptsOfBox(x0, y0, zFloor, x1, y1, zWall);
+      const chimney = box(x0 + 1.8, y0 + 1.8, zWall, x0 + 5.2, y0 + 5.2, zWall + 2.5, M_STEEL, toneI, 0.8)
+        + cyl(x0 + 3.5, y0 + 3.5, zWall + 2.5, zPeak + 4.5, 1.6, DARK, toneI, 1.0, 14);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, zFloor, x1, y1, zWall, palMat, tone, 1.05)
+          + drawSawRoof(1)
+          + chimney
+          + drawExterior(1)
+          + hullInk(ptsWalls, 1.7);
+      } else {
+        const nearA = 1 - 0.80 * k;
+        s = boxFarFaces(x0, y0, zFloor, x1, y1, zWall, palMat, 0.42 * k)
+          + `<g opacity="${f(k)}">${drawInternalMech()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, zFloor, x1, y1, zWall, palMat, tone, 0.95)}</g>`
+          + drawSawRoof(1 - 0.82 * k)
+          + `<g opacity="${f(1 - 0.45 * k)}">${chimney}</g>`
+          + drawExterior(nearA)
+          + hullInk(ptsWalls, 1.7);
+      }
+      return act(actName, s);
+    }
+
+    // 2. Estiba exterior de pallets proporcional a la oferta S1 / S2
+    function renderYardStack(idx, x0, x1, y0, y1, supply, srcMat) {
+      let s = '';
+      const z0 = 6;
+      // Tarima de madera
+      s += box(x0, y0, z0, x1, y1, z0 + 1.1, WOOD, toneI, 0.8);
+      const count = Math.max(2, Math.min(8, Math.round(supply / 9.5)));
+      const cols = 4;
+      for (let bi = 0; bi < count; bi++) {
+        const layer = Math.floor(bi / cols);
+        const slot = bi % cols;
+        const bx0 = x0 + 0.8 + slot * 4.1;
+        const by0 = y0 + 0.7;
+        const bz0 = z0 + 1.1 + layer * 3.1;
+        s += box(bx0, by0, bz0, bx0 + 3.5, y1 - 0.7, bz0 + 2.8, (bi % 2 === 0 ? srcMat : CERAMIC), toneI, 0.7);
+      }
+      return act(idx === 0 ? 'p1' : 'p2', s);
+    }
+
+    // 3. Centro de Distribución 3D con racks internos y pila de inventario
+    function renderCenter(j, x0, x1, y0, y1, demand, recv1, recv2, p1Mat, p2Mat, k) {
+      const zFloor = 6;
+      const zTop = 18.0;
+      const cy = (y0 + y1) / 2;
+      const xm = (x0 + x1) / 2;
+      const code = `D${j + 1}`;
+      const actName = `d${j + 1}`;
+
+      const drawInternalRacks = () => {
+        let ins = '';
+        ins += shape([[x0 + 0.4, y0 + 0.4, zFloor + 0.1], [x1 - 0.4, y0 + 0.4, zFloor + 0.1], [x1 - 0.4, y1 - 0.4, zFloor + 0.1], [x0 + 0.4, y1 - 0.4, zFloor + 0.1]], '#e4dfd2', 0.5);
+        // Racks laterales + pallets coloreados según mezcla P1/P2 que abastece al centro
+        const tot = Math.max(1, recv1 + recv2);
+        const nP1 = Math.round((recv1 / tot) * 4);
+        let slotIdx = 0;
+        for (const ry of [y0 + 1.8, y1 - 4.8]) {
+          ins += box(x0 + 2.5, ry, zFloor + 4.4, x1 - 2.5, ry + 3.0, zFloor + 5.0, M_STEEL, toneI, 0.55);
+          for (const px of [x0 + 3.4, x0 + 11.2]) {
+            const matB = slotIdx < nP1 ? p1Mat : p2Mat;
+            ins += box(px, ry + 0.2, zFloor + 5.0, px + 5.2, ry + 2.8, zFloor + 8.0, matB, toneI, 0.6);
+            slotIdx++;
+          }
+        }
+        // Mesa de clasificación central
+        ins += box(x0 + 2.5, cy - 1.4, zFloor, x1 - 4, cy + 1.4, zFloor + 3.2, M_EMERALD, toneI, 0.6);
+        return ins;
+      };
+
+      const drawExterior = (alpha) => {
+        let det = '';
+        // Muelle receptor hacia las carreteras (-x)
+        det += box(x0 - 3.2, y0 + 2.2, zFloor, x0, y1 - 2.2, zFloor + 2.2, M_STEEL, toneI, 0.85);
+        // Marquesina protectora por debajo del letrero
+        det += box(x0 - 3.4, y0 + 1.8, zFloor + 6.6, x0, y1 - 1.8, zFloor + 7.5, M_EMERALD, toneI, 0.8);
+        // Claraboyas en el techo
+        if (vis([0, 0, 1])) {
+          for (const cx of [x0 + 5.5, x0 + 13.5]) {
+            det += box(cx, cy - 3.2, zTop, cx + 4.2, cy + 3.2, zTop + 1.1, CLEAR, toneI, 0.75);
+          }
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, cy - 3.6, zFloor + 2.2], [x0 - 0.14, cy + 3.6, zFloor + 2.2], [x0 - 0.14, cy + 3.6, zFloor + 6.6], [x0 - 0.14, cy - 3.6, zFloor + 6.6]], DARK.m, 0.75);
+          det += shape([[x0 - 0.14, cy - 6.8, 14.3], [x0 - 0.14, cy + 6.8, 14.3], [x0 - 0.14, cy + 6.8, 17.6], [x0 - 0.14, cy - 6.8, 17.6]], '#fbf7ea', 0.7);
+          det += txFace(x0 - 0.24, cy, 15.25, [0, 1, 0], [0, 0, -1], `${code} (${demand}u)`, 2.2, INK, 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.14, cy - 6.6, 12.2], [x1 + 0.14, cy + 6.6, 12.2], [x1 + 0.14, cy + 6.6, 15.8], [x1 + 0.14, cy - 6.6, 15.8]], '#fbf7ea', 0.7);
+          det += txFace(x1 + 0.24, cy, 13.3, [0, -1, 0], [0, 0, -1], `${code} · ${demand}u`, 2.2, INK, 800);
+        }
+        if (vis([0, 1, 0])) {
+          det += shape([[x0 + 2.2, y1 + 0.14, 12.2], [x1 - 2.2, y1 + 0.14, 12.2], [x1 - 2.2, y1 + 0.14, 15.8], [x0 + 2.2, y1 + 0.14, 15.8]], '#fbf7ea', 0.7);
+          det += txY(xm, y1 + 0.24, 13.3, `${code} · ${demand}u`, 2.2, INK, 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[x0 + 2.2, y0 - 0.14, 12.2], [x1 - 2.2, y0 - 0.14, 12.2], [x1 - 2.2, y0 - 0.14, 15.8], [x0 + 2.2, y0 - 0.14, 15.8]], '#fbf7ea', 0.7);
+          det += txFace(xm, y0 - 0.24, 13.3, [-1, 0, 0], [0, 0, -1], `${code} · ${demand}u`, 2.2, INK, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      // Columna trasera de stock recibido (x=134..139, proporcional a D_j y codificada P1/P2)
+      const hTot = Math.max(2.4, (demand / 45) * 10.5);
+      const totR = Math.max(1, recv1 + recv2);
+      const h1 = (recv1 / totR) * hTot;
+      const h2 = hTot - h1;
+      let stockPile = box(134.2, cy - 3.6, zFloor, 138.8, cy + 3.6, zFloor + 0.9, WOOD, toneI, 0.7);
+      let zCur = zFloor + 0.9;
+      if (h1 > 0.2) {
+        stockPile += box(134.6, cy - 3.1, zCur, 138.4, cy + 3.1, zCur + h1, p1Mat, toneI, 0.7);
+        zCur += h1;
+      }
+      if (h2 > 0.2) {
+        stockPile += box(134.6, cy - 3.1, zCur, 138.4, cy + 3.1, zCur + h2, p2Mat, toneI, 0.7);
+      }
+
+      const pts8 = ptsOfBox(x0, y0, zFloor, x1, y1, zTop);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, zFloor, x1, y1, zTop, CERAMIC, tone, 1.0)
+          + drawExterior(1)
+          + stockPile
+          + hullInk(pts8, 1.65);
+      } else {
+        const nearA = 1 - 0.80 * k;
+        s = boxFarFaces(x0, y0, zFloor, x1, y1, zTop, CERAMIC, 0.42 * k)
+          + `<g opacity="${f(k)}">${drawInternalRacks()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, zFloor, x1, y1, zTop, CERAMIC, tone, 0.95)}</g>`
+          + drawExterior(nearA)
+          + stockPile
+          + hullInk(pts8, 1.65);
+      }
+      return act(actName, s);
+    }
+
+    // 4. Furgón / Camión 3D orientado por vector unitario de la ruta
+    function buildTruckPart(i, j, qty, cost, A, B, tPos, srcMat) {
+      const dx = B[0] - A[0];
+      const dy = B[1] - A[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const u = [dx / len, dy / len];
+      const v = [-u[1], u[0]];
+
+      const cx = A[0] + dx * tPos;
+      const cy = A[1] + dy * tPos;
+      const scale = 0.76 + 0.42 * Math.min(1, qty / 40);
+      const halfL = 4.6 * scale;
+      const halfW = 2.15 * scale;
+      const zRoad = 6.0;
+      const zChassis = zRoad + 1.1;
+      const zBoxTop = zRoad + 3.4 + 2.2 * scale;
+      const zCabTop = zRoad + 3.2 + 1.4 * scale;
+
+      const ch = orientedPrism(cx, cy, u, v, -halfL * 0.95, halfL * 0.95, -halfW * 0.95, halfW * 0.95, zChassis, zChassis + 0.9, DARK, 0.75);
+      const cargo = orientedPrism(cx, cy, u, v, -halfL, halfL * 0.34, -halfW, halfW, zChassis + 0.9, zBoxTop, srcMat, 0.9);
+      const cab = orientedPrism(cx, cy, u, v, halfL * 0.38, halfL, -halfW * 0.92, halfW * 0.92, zChassis + 0.9, zCabTop, CERAMIC, 0.85);
+
+      let windshield = '';
+      if (vis([u[0], u[1], 0])) {
+        const pt = (sPos, wPos, zPos) => [cx + sPos * u[0] + wPos * v[0], cy + sPos * u[1] + wPos * v[1], zPos];
+        const wsS = halfL + 0.08;
+        const wsW = halfW * 0.70;
+        windshield = shape([
+          pt(wsS, -wsW, zChassis + 2.0),
+          pt(wsS, wsW, zChassis + 2.0),
+          pt(wsS, wsW, zCabTop - 0.35),
+          pt(wsS, -wsW, zCabTop - 0.35),
+        ], '#8fb3bf', 0.55);
+      }
+
+      let wheels = '';
+      for (const sW of [-halfL * 0.62, halfL * 0.65]) {
+        for (const wSide of [-halfW * 0.92, halfW * 0.92]) {
+          const wa = [cx + sW * u[0] + (wSide - 0.45) * v[0], cy + sW * u[1] + (wSide - 0.45) * v[1], zRoad + 0.95];
+          const wb = [cx + sW * u[0] + (wSide + 0.45) * v[0], cy + sW * u[1] + (wSide + 0.45) * v[1], zRoad + 0.95];
+          wheels += rod(wa, wb, 0.95, DARK, toneI, 0.7, 0.95, 10);
+        }
+      }
+
+      // Etiqueta siempre derecha sobre el techo de la caja de carga
+      let roofLbl = '';
+      if (vis([0, 0, 1])) {
+        const u3 = [u[0], u[1], 0];
+        const v3 = [v[0], v[1], 0];
+        const flip = camDot(u3, CAM_R) < 0 ? -1 : 1;
+        const txtU = [u3[0] * flip, u3[1] * flip, 0];
+        const txtV = [v3[0] * flip, v3[1] * flip, 0];
+        const roofCenter = -halfL * 0.33;
+        roofLbl = txFace(
+          cx + roofCenter * u[0],
+          cy + roofCenter * u[1],
+          zBoxTop + 0.14,
+          txtU,
+          txtV,
+          `${qty}u`,
+          2.6,
+          INK,
+          800
+        );
+      }
+
+      const allPts = [...ch.pts, ...cargo.pts, ...cab.pts];
+      const svg = act('truck', wheels + ch.svg + cargo.svg + cab.svg + windshield + roofLbl, `data-i="${i}" data-j="${j}"`);
+      return {
+        box: orientedBoxBounds(allPts),
+        pts: allPts,
+        svg,
+      };
+    }
+
+    // 5. Haces / Tuberías de evaluación MODI (Rayos X) en rutas no básicas
+    function buildModiBeamParts(i, j, deltaVal, A, B, k) {
+      if (k <= 0.02) return [];
+      const isNeg = deltaVal < 0;
+      const beamMat = isNeg ? M_RED_BEAM : M_GRN_BEAM;
+      const pts = [];
+      const out = [];
+      const segs = 5;
+      for (let sIdx = 0; sIdx <= segs; sIdx++) {
+        const t = sIdx / segs;
+        const px = A[0] + (B[0] - A[0]) * t;
+        const py = A[1] + (B[1] - A[1]) * t;
+        const pz = 20.5 + Math.sin(t * Math.PI) * 5.2;
+        pts.push([px, py, pz]);
+      }
+
+      // Postes de anclaje en extremos sobre z=6
+      out.push({
+        box: [[A[0] - 0.8, A[1] - 0.8, 6], [A[0] + 0.8, A[1] + 0.8, 20.8]],
+        svg: `<g opacity="${f(k)}">${cyl(A[0], A[1], 6, 20.5, 0.55, DARK, toneI, 0.6, 10)}</g>`,
+      });
+      out.push({
+        box: [[B[0] - 0.8, B[1] - 0.8, 6], [B[0] + 0.8, B[1] + 0.8, 20.8]],
+        svg: `<g opacity="${f(k)}">${cyl(B[0], B[1], 6, 20.5, 0.55, DARK, toneI, 0.6, 10)}</g>`,
+      });
+
+      // Tramos segmentados del arco para ordenar limpio con byDepth
+      for (let sIdx = 0; sIdx < segs; sIdx++) {
+        const p0 = pts[sIdx];
+        const p1 = pts[sIdx + 1];
+        const b = orientedBoxBounds([p0, p1]);
+        b[0][0] -= 0.7; b[0][1] -= 0.7; b[0][2] -= 0.7;
+        b[1][0] += 0.7; b[1][1] += 0.7; b[1][2] += 0.7;
+        out.push({
+          box: b,
+          svg: `<g opacity="${f(k)}">${rod(p0, p1, 0.62, beamMat, toneI, 0.7, 0.62, 10)}</g>`,
+        });
+      }
+
+      // Nodo sensor central con Δ_ij
+      const mid = pts[Math.floor(segs / 2)];
+      const [mx, my] = P(mid[0], mid[1], mid[2] + 2.0);
+      const dTxt = deltaVal >= 0 ? `+${deltaVal}` : `-${Math.abs(deltaVal)}`;
+      const pillCol = isNeg ? '#faece8' : '#e7efe9';
+      const strokeCol = isNeg ? '#8c2a19' : '#24573e';
+      out.push({
+        box: [[mid[0] - 1.5, mid[1] - 1.5, mid[2] - 1.2], [mid[0] + 1.5, mid[1] + 1.5, mid[2] + 2.6]],
+        svg: `<g opacity="${f(k)}">${cyl(mid[0], mid[1], mid[2] - 0.8, mid[2] + 1.1, 1.35, beamMat, toneI, 0.75, 14)}`
+          + `<rect x="${f(mx - 17 * INK_K)}" y="${f(my - 7.5 * INK_K)}" width="${f(34 * INK_K)}" height="${f(12.5 * INK_K)}" rx="${f(4 * INK_K)}" fill="${pillCol}" stroke="${strokeCol}" stroke-width="1"/>`
+          + `<text x="${f(mx)}" y="${f(my + 1.2 * INK_K)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="${f(6.8 * INK_K)}" font-weight="800" fill="${strokeCol}">Δ${i + 1}${j + 1}=${dTxt}</text></g>`,
+      });
+
+      return out;
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    const ORIGIN_ANCHORS = [
+      [[36.5, 18.5, 6], [36.5, 23.0, 6], [36.5, 27.5, 6]],
+      [[36.5, 64.5, 6], [36.5, 69.0, 6], [36.5, 73.5, 6]],
+    ];
+    const DEST_ANCHORS = [
+      [[108.5, 15.5, 6], [108.5, 20.5, 6]],
+      [[108.5, 43.5, 6], [108.5, 48.5, 6]],
+      [[108.5, 71.5, 6], [108.5, 76.5, 6]],
+    ];
+    const TRUCK_T_POS = [
+      [0.45, 0.40, 0.24],
+      [0.72, 0.56, 0.48],
+    ];
+
+    function makeTransportScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const m = solveAll(st);
+      const p1Mat = palMat;
+      const p2Mat = st.pal === 'cobalt' ? PALS.mustard : PALS.cobalt;
+      const slide = ease(st.truckSlide == null ? 1 : st.truckSlide);
+
+      let s = '';
+      // 1. Tablero base (WOOD) + Plataforma asfáltica elevada (z=4..6)
+      s += board(0, 0, WORLD_W, WORLD_D, 4, 5, WOOD);
+      const platA = on(PZ(4), rrUV(6, 6, 142, 88, 3));
+      s += loft(platA, PLAT_TOP, nr => toneI(nr, BOARD))
+        + fill(pd(PLAT_TOP), BOARD.l)
+        + ink(pd(PLAT_TOP), 1.0)
+        + hullInk([...platA, ...PLAT_TOP], 1.7);
+
+      // 2. Superficie de carreteras en z=6.02 (antes de sombras para que las sombras caigan sobre el asfalto)
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) {
+          const A = ORIGIN_ANCHORS[i][j];
+          const B = DEST_ANCHORS[j][i];
+          const dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy) || 1;
+          const nx = (-dy / len) * 2.2, ny = (dx / len) * 2.2;
+          const roadQuad = [
+            [A[0] + nx, A[1] + ny, 6.02],
+            [B[0] + nx, B[1] + ny, 6.02],
+            [B[0] - nx, B[1] - ny, 6.02],
+            [A[0] - nx, A[1] - ny, 6.02],
+          ];
+          const active = m.x[i][j] > 0;
+          s += fill(pd(roadQuad), active ? M_ASPHALT.l : '#e0dbd0', active ? '' : 'opacity="0.65"');
+        }
+      }
+
+      // 3. Sombras proyectadas sobre la plataforma z=6 (plantas, estibas, centros y camiones activos)
+      const shadowGroups = [
+        ptsOfBox(10, 12, 6, 33, 34, 25),
+        ptsOfBox(10, 58, 6, 33, 80, 25),
+        ptsOfBox(12, 36, 6, 30, 42.5, 11),
+        ptsOfBox(12, 49.5, 6, 30, 56, 11),
+        ptsOfBox(112, 10, 6, 133, 26, 18),
+        ptsOfBox(112, 38, 6, 133, 54, 18),
+        ptsOfBox(112, 66, 6, 133, 82, 18),
+      ];
+
+      const truckParts = [];
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) {
+          const qty = m.x[i][j];
+          if (qty > 0) {
+            const A = ORIGIN_ANCHORS[i][j];
+            const B = DEST_ANCHORS[j][i];
+            const tPos = TRUCK_T_POS[i][j] * (0.28 + 0.72 * slide);
+            const tPart = buildTruckPart(i, j, qty, m.costs[i][j], A, B, tPos, i === 0 ? p1Mat : p2Mat);
+            truckParts.push(tPart);
+            shadowGroups.push(tPart.pts);
+          }
+        }
+      }
+
+      s += clipTo(PLAT_TOP, shadowGroups.map(pts => castShadow(pts, 6)).join(''));
+
+      // 4. Líneas guía de flujo sobre las vías (trazos finos encima de las sombras para no taparlas)
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) {
+          const A = ORIGIN_ANCHORS[i][j];
+          const B = DEST_ANCHORS[j][i];
+          const active = m.x[i][j] > 0;
+          const col = active ? (i === 0 ? p1Mat.m : p2Mat.m) : '#aba394';
+          const dash = active ? '' : 'stroke-dasharray="3 3"';
+          s += `<path d="${pd([[A[0], A[1], 6.08], [B[0], B[1], 6.08]], false)}" fill="none" stroke="${col}" stroke-width="${active ? '1.35' : '0.8'}" ${dash} stroke-linecap="round"/>`;
+        }
+      }
+
+      // Bus de potenciales duales en Rayos X sobre el piso del patio (z=6.15)
+      if (k > 0.02) {
+        let busSvg = '';
+        busSvg += `<path d="${pd([[36, 23, 6.15], [36, 69, 6.15]], false)}" fill="none" stroke="#328258" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+        busSvg += `<path d="${pd([[108.5, 18, 6.15], [108.5, 74, 6.15]], false)}" fill="none" stroke="#328258" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+        s += `<g opacity="${f(k)}">${busSvg}</g>`;
+      }
+
+      // 5. Ordenación estricta por profundidad 360° con byDepth
+      const parts = [];
+
+      // Plantas P1 y P2
+      parts.push({
+        box: [[10, 12, 6], [36.5, 34, 30]],
+        svg: renderPlant(0, 10, 33, 12, 34, m.supplies[0], p1Mat, k),
+      });
+      parts.push({
+        box: [[10, 58, 6], [36.5, 80, 30]],
+        svg: renderPlant(1, 10, 33, 58, 80, m.supplies[1], p2Mat, k),
+      });
+
+      // Estibas exteriores
+      parts.push({
+        box: [[12, 36, 6], [30, 42.5, 14]],
+        svg: renderYardStack(0, 12, 30, 36, 42.5, m.supplies[0], p1Mat),
+      });
+      parts.push({
+        box: [[12, 49.5, 6], [30, 56, 14]],
+        svg: renderYardStack(1, 12, 30, 49.5, 56, m.supplies[1], p2Mat),
+      });
+
+      // Centros D1, D2, D3
+      const centerYs = [[10, 26], [38, 54], [66, 82]];
+      for (let j = 0; j < 3; j++) {
+        const [cy0, cy1] = centerYs[j];
+        parts.push({
+          box: [[108.5, cy0, 6], [139, cy1, 20]],
+          svg: renderCenter(j, 112, 133, cy0, cy1, m.demands[j], m.x[0][j], m.x[1][j], p1Mat, p2Mat, k),
+        });
+      }
+
+      // Camiones activos
+      for (const tp of truckParts) {
+        parts.push({ box: tp.box, svg: tp.svg });
+      }
+
+      // Haces de evaluación MODI en rutas no básicas durante Rayos X
+      if (k > 0.02) {
+        for (const nb of m.nonBasic) {
+          const A = ORIGIN_ANCHORS[nb.i][nb.j];
+          const B = DEST_ANCHORS[nb.j][nb.i];
+          const beamList = buildModiBeamParts(nb.i, nb.j, nb.delta, A, B, k);
+          for (const bp of beamList) parts.push(bp);
+        }
+      }
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Diagrama Vivo SVG: Matriz 2×3 + Costos Reducidos + Barras ---------- */
+    function buildLiveDiagrams(st) {
+      const m = solveAll(st);
+      const isOptCert = m.minDelta >= 0;
+
+      // Panel Izquierdo: Tabla de Transporte 2×3 + Costos Reducidos (x: 12..392)
+      const colX = [22, 72, 154, 236, 318, 382];
+      const rowY = [52, 78, 136, 194, 226];
+      let tableSvg = '';
+
+      // Líneas de encabezado
+      tableSvg += `<rect x="${colX[0]}" y="${rowY[0]}" width="${colX[5] - colX[0]}" height="${rowY[1] - rowY[0]}" fill="#efeae0" stroke="#d4cec0" stroke-width="1"/>`;
+      const headers = ['Origen\\Dest', 'D1', 'D2', 'D3', 'Oferta'];
+      for (let cIdx = 0; cIdx < 5; cIdx++) {
+        const cxMid = (colX[cIdx] + colX[cIdx + 1]) / 2;
+        const isDest = cIdx >= 1 && cIdx <= 3;
+        const nodeAttr = isDest ? `class="pfd-node" data-focus="d${cIdx}"` : '';
+        tableSvg += `<g ${nodeAttr}><text x="${cxMid.toFixed(1)}" y="69" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="${cIdx === 0 ? '8.5' : '10.2'}" font-weight="800" fill="#231e16">${headers[cIdx]}</text></g>`;
+      }
+
+      // Celdas (i=0..1, j=0..2)
+      for (let i = 0; i < 2; i++) {
+        const y0 = rowY[i + 1];
+        const y1 = rowY[i + 2];
+        const h = y1 - y0;
+
+        // Columna etiqueta Planta
+        tableSvg += `<g class="pfd-node" data-focus="p${i + 1}">`;
+        tableSvg += `<rect x="${colX[0]}" y="${y0}" width="${colX[1] - colX[0]}" height="${h}" fill="#f6f2e8" stroke="#d4cec0" stroke-width="1"/>`;
+        tableSvg += `<text x="${(colX[0] + colX[1]) / 2}" y="${y0 + 25}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="#231e16">P${i + 1}</text>`;
+        tableSvg += `<text x="${(colX[0] + colX[1]) / 2}" y="${y0 + 39}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">u${i + 1}=${m.u[i]}</text>`;
+        tableSvg += `</g>`;
+
+        for (let j = 0; j < 3; j++) {
+          const x0 = colX[j + 1];
+          const x1 = colX[j + 2];
+          const w = x1 - x0;
+          const isBasic = m.basis[i][j];
+          const qty = m.x[i][j];
+          const unitCost = m.costs[i][j];
+          const dVal = m.delta[i][j];
+
+          let cellBg = '#fbf9f3';
+          let cellStroke = '#d4cec0';
+          if (isBasic) {
+            cellBg = isOptCert ? '#eaf2ec' : '#fbf4e1';
+          } else if (dVal < 0) {
+            cellBg = '#faece8';
+            cellStroke = '#b4321e';
+          }
+
+          tableSvg += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${cellBg}" stroke="${cellStroke}" stroke-width="${!isBasic && dVal < 0 ? '1.3' : '1'}"/>`;
+
+          // Cajita tarifa en esquina superior derecha
+          tableSvg += `<rect x="${x1 - 29}" y="${y0 + 2}" width="27" height="15" rx="2" fill="#fbf9f3" stroke="#b9b2a4" stroke-width="0.9"/>`;
+          tableSvg += `<text x="${x1 - 15.5}" y="${y0 + 12.5}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="700" fill="#231e16">$${unitCost}</text>`;
+
+          // Contenido principal centrado abajo de la cajita
+          const cxMid = x0 + w / 2;
+          if (isBasic) {
+            const qtyStr = qty > 0 ? `${qty} u` : '0 u (base)';
+            tableSvg += `<text x="${cxMid}" y="${y0 + 35}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="${qty > 0 ? '13.5' : '9.5'}" font-weight="800" fill="${isOptCert ? '#24573e' : '#231e16'}">${qtyStr}</text>`;
+            tableSvg += `<text x="${cxMid}" y="${y0 + 49}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">flete $${(qty * unitCost).toLocaleString('en-US')}</text>`;
+          } else {
+            const dStr = dVal >= 0 ? `Δ = +${dVal}` : `Δ = −${Math.abs(dVal)}`;
+            const dCol = dVal < 0 ? '#8c2a19' : (dVal > 0 ? '#24573e' : '#6c6558');
+            const subTxt = dVal < 0 ? `ahorra $${Math.abs(dVal)}/u` : 'sin mejora';
+            tableSvg += `<text x="${cxMid}" y="${y0 + 34}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="${dCol}">${dStr}</text>`;
+            tableSvg += `<text x="${cxMid}" y="${y0 + 48}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="600" fill="${dCol}">${subTxt}</text>`;
+          }
+        }
+
+        // Columna Oferta S_i
+        tableSvg += `<rect x="${colX[4]}" y="${y0}" width="${colX[5] - colX[4]}" height="${h}" fill="#f6f2e8" stroke="#d4cec0" stroke-width="1"/>`;
+        tableSvg += `<text x="${(colX[4] + colX[5]) / 2}" y="${y0 + 33}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="800" fill="#231e16">${m.supplies[i]} u</text>`;
+      }
+
+      // Fila inferior Demanda D_j
+      tableSvg += `<rect x="${colX[0]}" y="${rowY[3]}" width="${colX[1] - colX[0]}" height="${rowY[4] - rowY[3]}" fill="#efeae0" stroke="#d4cec0" stroke-width="1"/>`;
+      tableSvg += `<text x="${(colX[0] + colX[1]) / 2}" y="${rowY[3] + 20}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">Dem.</text>`;
+      for (let j = 0; j < 3; j++) {
+        const x0 = colX[j + 1];
+        const x1 = colX[j + 2];
+        tableSvg += `<rect x="${x0}" y="${rowY[3]}" width="${x1 - x0}" height="${rowY[4] - rowY[3]}" fill="#f6f2e8" stroke="#d4cec0" stroke-width="1"/>`;
+        tableSvg += `<text x="${(x0 + x1) / 2}" y="${rowY[3] + 14}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#231e16">${m.demands[j]} u</text>`;
+        tableSvg += `<text x="${(x0 + x1) / 2}" y="${rowY[3] + 26}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">v${j + 1}=${m.v[j]}</text>`;
+      }
+      tableSvg += `<rect x="${colX[4]}" y="${rowY[3]}" width="${colX[5] - colX[4]}" height="${rowY[4] - rowY[3]}" fill="#e7efe9" stroke="#d4cec0" stroke-width="1"/>`;
+      tableSvg += `<text x="${(colX[4] + colX[5]) / 2}" y="${rowY[3] + 20}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#24573e">100 u</text>`;
+
+      // Panel Derecho: Comparativa de Costos (x: 408..728)
+      const bars = [
+        { key: 'nw',      label: 'Esquina Noroeste', val: m.nwCost, col: '#8d8576' },
+        { key: 'mincost', label: 'Costo Mínimo',     val: m.mcCost, col: '#cf5038' },
+        { key: 'opt',     label: 'Óptimo (MODI)',    val: m.optCost, col: '#24573e' },
+      ];
+      const maxBarVal = Math.max(100, m.nwCost, m.mcCost, m.optCost);
+      const barX = 420;
+      const maxBarW = 226;
+
+      let barsSvg = '';
+      bars.forEach((b, idx) => {
+        const yTop = 64 + idx * 38;
+        const isSel = st.method === b.key;
+        const wBar = Math.max(18, (b.val / maxBarVal) * maxBarW);
+        barsSvg += `<text x="${barX}" y="${yTop}" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="${isSel ? '800' : '600'}" fill="${isSel ? '#231e16' : '#6c6558'}">${b.label}${isSel ? ' · ACTIVO' : ''}</text>`;
+        barsSvg += `<rect x="${barX}" y="${yTop + 5}" width="${maxBarW}" height="15" rx="2" fill="#efeae0" stroke="#e0dacf" stroke-width="0.8"/>`;
+        barsSvg += `<rect x="${barX}" y="${yTop + 5}" width="${wBar.toFixed(1)}" height="15" rx="2" fill="${b.col}" fill-opacity="${isSel ? '0.9' : '0.45'}" stroke="${isSel ? '#231e16' : b.col}" stroke-width="${isSel ? '1.3' : '0.8'}"/>`;
+        barsSvg += `<text x="716" y="${yTop + 16}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="10.8" font-weight="${isSel ? '800' : '700'}" fill="#231e16">${fmtMoney(b.val)}</text>`;
+      });
+
+      const statusBoxFill = isOptCert ? '#e7efe9' : '#f6e7e2';
+      const statusBoxStroke = isOptCert ? '#24573e' : '#8c2a19';
+      const statusLine1 = isOptCert
+        ? '✓ OPTIMALIDAD MODI: Todos Δ_ij ≥ 0'
+        : `✕ REDUCIBLE: Δ_${m.bestEnter.i + 1}${m.bestEnter.j + 1} = −$${Math.abs(m.bestEnter.delta)}/u`;
+      const statusLine2 = isOptCert
+        ? `Cero rutas vacías bajan el flete (${fmtMoney(m.curCost)})`
+        : `Brecha vs. óptimo: +${fmtMoney(m.gap)} de sobrecosto`;
+
+      return `
+        <div class="tr-extra-head">
+          <span class="tr-extra-title">Matriz de Asignación 2×3, Costos Reducidos Δ_ij y Comparativa</span>
+          <span class="tr-extra-badge ${isOptCert ? '' : 'warn'}">${METHOD_META[st.method].name} · ${fmtMoney(m.curCost)}</span>
+        </div>
+
+        <svg class="tr-svg" viewBox="0 0 740 248" role="img" aria-label="Tabla de transporte 2 por 3 con costos reducidos MODI y comparativa de costos">
+          <!-- Panel Izquierdo -->
+          <rect x="12" y="10" width="380" height="228" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="22" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">TABLA DE TRANSPORTE 2×3 + COSTOS REDUCIDOS</text>
+          <text x="22" y="40" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="600" fill="#6c6558">Duales u=[${m.u.join(', ')}] · v=[${m.v.join(', ')}] · Clic nodo enfoca 3D</text>
+          ${tableSvg}
+
+          <!-- Panel Derecho -->
+          <rect x="408" y="10" width="320" height="228" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="418" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">COMPARATIVA DE COSTOS ($)</text>
+          <text x="418" y="40" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="600" fill="#6c6558">Flete total acumulado (menor es mejor)</text>
+          ${barsSvg}
+
+          <rect x="418" y="178" width="300" height="48" rx="3" fill="${statusBoxFill}" stroke="${statusBoxStroke}" stroke-width="1"/>
+          <text x="428" y="197" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="${statusBoxStroke}">${statusLine1}</text>
+          <text x="428" y="214" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="600" fill="${statusBoxStroke}">${statusLine2}</text>
+        </svg>
+
+        <div class="tr-method-bar">
+          <span>Método de asignación activo:</span>
+          <div class="tr-method-btns" role="group" aria-label="Elegir método de transporte">
+            ${['nw', 'mincost', 'opt'].map(key => `
+              <button type="button" class="tr-method-btn" data-method="${key}" aria-pressed="${st.method === key}">${METHOD_META[key].name}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="tr-check-strip">
+          <div class="tr-check-pill ok">
+            <strong>Balance de red (ΣOferta = ΣDemanda)</strong>
+            P1(${m.supplies[0]}) + P2(${m.supplies[1]}) = ${m.totalSupply} u · D1(${m.demands[0]}) + D2(${m.demands[1]}) + D3(${m.demands[2]}) = ${m.totalDemand} u
+          </div>
+          <div class="tr-check-pill ${isOptCert ? 'ok' : 'warn'}">
+            <strong>${isOptCert ? 'Certificado de Optimalidad (MODI)' : 'Ciclo de mejora disponible'}</strong>
+            ${isOptCert
+              ? `Todos Δ_ij ≥ 0 · Ahorro de ${fmtMoney(m.savingsVsNW)} vs. Noroeste y ${fmtMoney(m.savingsVsMC)} vs. Costo Mínimo`
+              : `Ruta P${m.bestEnter.i + 1}→D${m.bestEnter.j + 1} (Δ = −$${Math.abs(m.bestEnter.delta)}/u) · mueve θ = ${m.cycle.theta} u y ahorra ${fmtMoney(Math.abs(m.bestEnter.delta) * m.cycle.theta)}`}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado Inicial (arranca en Costo Mínimo para mostrar la trampa voraz) ---------- */
+    const initState = {
+      pal: 'tomato',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      method: 'mincost',
+      o1: 55,
+      d1: 35,
+      d2: 35,
+      c11: 14,
+      c23: 18,
+      truckSlide: 1,
+      sawGreedyTrap: false,
+      userInteracted: false,
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's5_02_transporte',
+      semester: 'Semestre 5 · Investigación de Operaciones I',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Problema de Transporte y Optimización de Rutas',
+      subtitle: 'Asigna envíos entre plantas y centros de distribución comparando Esquina Noroeste, Costo Mínimo y el óptimo exacto (MODI).',
+      intuition: 'Elegir primero la ruta más barata parece lógico, pero puede agotar la planta equivocada y obligarte después a pagar fletes carísimos. El método MODI evalúa el impacto global de cada ruta vacía mediante costos reducidos Δ_ij.',
+      prev: { label: 'Pieza 7 · Programación Lineal', href: '01-programacion-lineal.html' },
+      next: { label: 'Pieza 9 · Redes CPM y PERT', href: '03-redes-cpm-pert.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'o1',
+          label: 'Oferta Planta P1 (S1)',
+          min: 30, max: 75, step: 1, unit: 'u',
+          format: v => `${Math.round(v)} u (P2: ${100 - Math.round(v)} u)`,
+          onChange: st => {
+            normalizeNetworkState(st, 'o1');
+            st.userInteracted = true;
+            const m = solveAll(st);
+            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
+          },
+        },
+        {
+          key: 'd1',
+          label: 'Demanda Centro D1',
+          min: 15, max: 45, step: 1, unit: 'u',
+          format: v => `${Math.round(v)} u`,
+          onChange: st => {
+            normalizeNetworkState(st, 'd1');
+            st.userInteracted = true;
+            const m = solveAll(st);
+            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
+          },
+        },
+        {
+          key: 'd2',
+          label: 'Demanda Centro D2',
+          min: 15, max: 45, step: 1, unit: 'u',
+          format: (v, st) => `${Math.round(v)} u (D3: ${100 - Math.round(st.d1) - Math.round(v)} u)`,
+          onChange: st => {
+            normalizeNetworkState(st, 'd2');
+            st.userInteracted = true;
+            const m = solveAll(st);
+            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
+          },
+        },
+        {
+          key: 'c11',
+          label: 'Flete P1 → D1 (c11)',
+          min: 5, max: 22, step: 1, unit: '$/u',
+          format: v => `$${Math.round(v)}/u`,
+          onChange: st => {
+            normalizeNetworkState(st, 'c11');
+            st.userInteracted = true;
+            const m = solveAll(st);
+            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
+          },
+        },
+        {
+          key: 'c23',
+          label: 'Flete P2 → D3 (c23)',
+          min: 5, max: 24, step: 1, unit: '$/u',
+          format: v => `$${Math.round(v)}/u`,
+          onChange: st => {
+            normalizeNetworkState(st, 'c23');
+            st.userInteracted = true;
+            const m = solveAll(st);
+            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
+          },
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_nw',
+          title: 'Heurística ciega (Esquina Noroeste)',
+          summary: 'Asigna por orden geográfico de tabla sin mirar tarifas ni costos.',
+          body: `
+            <p>La regla de la <strong>Esquina Noroeste</strong> empieza en la celda superior izquierda (<code>P1 → D1</code>) y avanza por filas y columnas hasta agotar ofertas y demandas (<code>100 u = 100 u</code>).</p>
+            <p>Aunque construye siempre una solución básica factible de <code>m + n − 1 = 4</code> rutas, ignora por completo el costo por unidad de cada flete.</p>
+          `,
+          buttonLabel: 'Cargar Esquina Noroeste (caso base)',
+          apply: (st, uiRef) => {
+            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
+            normalizeNetworkState(st);
+            applyMethod(st, 'nw', uiRef);
+          },
+          challengeTitle: 'Reto 1 · Evalúa la heurística ciega',
+          challengeText: 'Selecciona <strong>Esquina Noroeste</strong>, verifica que el balance de red es <code>100 = 100</code> e inspecciona la brecha de sobrecosto frente al óptimo.',
+          check: st => {
+            const m = solveAll(st);
+            return st.method === 'nw' && m.totalSupply === 100 && m.totalDemand === 100 && m.gap > 0;
+          },
+          feedback: st => {
+            const m = solveAll(st);
+            return `Método: ${METHOD_META[st.method].short} · Balance ${m.totalSupply}=${m.totalDemand} · Costo ${fmtMoney(m.curCost)} (brecha +${fmtMoney(m.gap)} vs óptimo)`;
+          },
+        },
+        {
+          id: 'l2_mincost',
+          title: 'La trampa voraz del Costo Mínimo',
+          summary: 'Ahorrar primero en una ruta puede obligarte a pagar un flete caro después.',
+          body: `
+            <p>El método de <strong>Costo Mínimo</strong> busca la tarifa unitaria más baja primero: en el caso base llena <code>P2 → D2 ($7) = 35 u</code> y agota pronto la Planta <code>P2</code>.</p>
+            <p>Eso deja sin capacidad a <code>P2</code> para atender <code>D1 ($10)</code> y obliga a usar <code>P1 → D1 ($14)</code>, quedando atrapado en <strong>$1,205</strong> cuando el óptimo es <strong>$1,155</strong>.</p>
+          `,
+          buttonLabel: 'Cargar Costo Mínimo (caso base $1,205)',
+          apply: (st, uiRef) => {
+            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
+            normalizeNetworkState(st);
+            applyMethod(st, 'mincost', uiRef);
+          },
+          challengeTitle: 'Reto 2 · Detecta la ruta con ahorro pendiente',
+          challengeText: 'Selecciona <strong>Costo Mínimo (Voraz)</strong> en el escenario base (o en un caso con <code>Costo Mínimo &gt; Óptimo</code>) y localiza qué ruta vacía muestra un costo reducido <code>Δ_ij &lt; 0</code>.',
+          check: st => {
+            const m = solveAll(st);
+            return st.method === 'mincost' && m.mcCost > m.optCost && m.minDelta < 0 && !!st.sawGreedyTrap;
+          },
+          feedback: st => {
+            const m = solveAll(st);
+            const ent = m.bestEnter ? `Δ_${m.bestEnter.i + 1}${m.bestEnter.j + 1} = −$${Math.abs(m.bestEnter.delta)}/u` : 'todos Δ ≥ 0';
+            return `Costo Mínimo: ${fmtMoney(m.mcCost)} vs Óptimo ${fmtMoney(m.optCost)} · Menor Δ: ${ent}`;
+          },
+        },
+        {
+          id: 'l3_modi',
+          title: 'Certificado de optimalidad (MODI)',
+          summary: 'Cuando toda celda no básica tiene Δ_ij ≥ 0, ningún desvío ahorra dinero.',
+          body: `
+            <p>El método <strong>MODI (Distribución Modificada)</strong> asigna potenciales duales <code>u_i</code> y <code>v_j</code> sobre las 4 rutas activas (<code>u_i + v_j = c_ij</code>) y calcula el costo reducido de cada ruta vacía: <code>Δ_ij = c_ij − u_i − v_j</code>.</p>
+            <p>Activa <strong>Rayos X</strong> para inspeccionar los haces MODI sobre la maqueta 3D: pasan de <span style="color:#8c2a19;font-weight:700">rojo</span> (ahorro pendiente) a <span style="color:#24573e;font-weight:700">verde</span> cuando <code>todos Δ_ij ≥ 0</code>.</p>
+          `,
+          buttonLabel: 'Preparar comparación en Costo Mínimo',
+          apply: (st, uiRef) => {
+            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
+            normalizeNetworkState(st);
+            applyMethod(st, 'mincost', uiRef);
+          },
+          challengeTitle: 'Reto 3 · Certifica el óptimo en Rayos X',
+          challengeText: 'Resuelve con <strong>Resolver Óptimo (MODI)</strong> y activa el interruptor <strong>Rayos X</strong> en la escena 3D para comprobar los haces en verde (<code>todos Δ_ij ≥ 0</code>).',
+          check: st => {
+            const m = solveAll(st);
+            return st.method === 'opt' && m.minDelta >= 0 && (st.xrT >= 0.5 || st.xr >= 0.5);
+          },
+          feedback: st => {
+            const m = solveAll(st);
+            const xrOn = st.xrT >= 0.5 || st.xr >= 0.5;
+            return `Método: ${METHOD_META[st.method].short} · mín(Δ_ij) = +${m.minDelta} $/u · Rayos X: ${xrOn ? 'activo ✓' : 'apagado'}`;
+          },
+        },
+        {
+          id: 'l4_sensibilidad',
+          title: 'Reto de sensibilidad logística',
+          summary: 'Al negociar un flete más bajo en P1→D1, cambia toda la topología de envíos.',
+          body: `
+            <p>Con las tarifas originales (<code>c11 = $14/u</code>), el óptimo envía <code>x_11 = 0 u</code> por <code>P1 → D1</code> porque conviene más que <code>P2</code> atienda a <code>D1 ($10/u)</code>.</p>
+            <p>¿Qué pasa si consigues negociar un flete barato en <code>P1 → D1</code>?</p>
+          `,
+          buttonLabel: 'Cargar caso base óptimo ($1,155)',
+          apply: (st, uiRef) => {
+            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
+            normalizeNetworkState(st);
+            applyMethod(st, 'opt', uiRef);
+          },
+          challengeTitle: 'Reto 4 · Activa la ruta P1 → D1 bajo $1,050',
+          challengeText: 'Reduce el flete <code>c11</code> (<code>P1 → D1</code>) y resuelve con <strong>Óptimo (MODI)</strong> hasta lograr <strong><code>x_11 ≥ 25 u</code></strong> y un costo óptimo total <strong><code>≤ $1,050</code></strong>.',
+          check: st => {
+            const m = solveAll(st);
+            return st.method === 'opt' && m.x[0][0] >= 25 && m.curCost <= 1050;
+          },
+          feedback: st => {
+            const m = solveAll(st);
+            return `c11 = $${st.c11}/u · x_11 = ${m.x[0][0]} u (meta ≥ 25 u) · Costo ${METHOD_META[st.method].short} = ${fmtMoney(m.curCost)} (meta ≤ $1,050)`;
+          },
+        },
+      ],
+
+      formulaHTML: st => {
+        const m = solveAll(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Z = Σ_i Σ_j c_ij · x_ij</div>
+            <div>Minimiza el costo total de fletes sujeto a ofertas y demandas balanceadas (<code>100 u = 100 u</code>).</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Restricciones de balance de red:</strong><br>
+              Oferta: <code>Σ_j x_1j = ${m.supplies[0]}</code>, <code>Σ_j x_2j = ${m.supplies[1]}</code><br>
+              Demanda: <code>Σ_i x_i1 = ${m.demands[0]}</code>, <code>Σ_i x_i2 = ${m.demands[1]}</code>, <code>Σ_i x_i3 = ${m.demands[2]}</code>
+            </div>
+            <div class="formula-var">
+              <strong>2. Potenciales duales (sobre 4 rutas básicas):</strong><br>
+              <code>u_i + v_j = c_ij</code> con <code>u_1 = 0</code> → <code>u = [${m.u.join(', ')}]</code>, <code>v = [${m.v.join(', ')}]</code>
+            </div>
+            <div class="formula-var">
+              <strong>3. Costos reducidos y regla MODI:</strong><br>
+              <code>Δ_ij = c_ij − u_i − v_j ≥ 0</code> para toda ruta vacía (óptimo si <code>min(Δ_ij) ≥ 0</code>)
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Costo activo (Z)</div>
+              <div class="v">${fmtMoney(m.curCost)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Óptimo global (Z*)</div>
+              <div class="v">${fmtMoney(m.optCost)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Brecha vs. Óptimo</div>
+              <div class="v">${m.gap > 0 ? '+' + fmtMoney(m.gap) : '$0'}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Mín. Δ_ij no básica</div>
+              <div class="v">${m.minDelta >= 0 ? '+' + m.minDelta : '−' + Math.abs(m.minDelta)} $/u</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const m = solveAll(st);
+        const activeRoutes = [];
+        for (let i = 0; i < 2; i++) {
+          for (let j = 0; j < 3; j++) {
+            if (m.x[i][j] > 0) {
+              activeRoutes.push(`<code>P${i + 1}→D${j + 1}: ${m.x[i][j]}u</code> ($${m.costs[i][j]}/u)`);
+            }
+          }
+        }
+        const routesTxt = activeRoutes.join(', ');
+        if (m.minDelta >= 0 && m.gap === 0) {
+          return `<strong>Óptimo certificado (${METHOD_META[st.method].name} · ${fmtMoney(m.curCost)}):</strong> operan ${routesTxt}. Todas las rutas vacías tienen <code>Δ_ij ≥ 0</code> (mínimo <code>+${m.minDelta} $/u</code>), ahorrando <strong>${fmtMoney(m.savingsVsNW)}</strong> frente a Noroeste y <strong>${fmtMoney(m.savingsVsMC)}</strong> frente a Costo Mínimo.`;
+        }
+        const enter = m.bestEnter;
+        return `<strong>${METHOD_META[st.method].name} (${fmtMoney(m.curCost)}):</strong> envían ${routesTxt}. Estás desperdiciando <strong>+${fmtMoney(m.gap)}</strong> frente al óptimo (${fmtMoney(m.optCost)}). La ruta vacía más prometedora es <code>P${enter.i + 1}→D${enter.j + 1}</code> con <strong><code>Δ_${enter.i + 1}${enter.j + 1} = −$${Math.abs(enter.delta)}/u</code></strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_balance',
+          q: 'En un problema de transporte balanceado con 2 plantas y 3 centros de distribución (ΣOferta = ΣDemanda = 100 u), ¿cuántas rutas básicas (variables de la base árbol) requiere siempre el método MODI?',
+          options: [
+            'Todas las 6 celdas posibles (2 × 3 = 6 aristas).',
+            'Exactamente m + n − 1 = 4 rutas básicas sin formar ciclos.',
+            'Solo 2 rutas porque hay 2 plantas.'
+          ],
+          answer: 1,
+          explain: 'Para resolver los m + n = 5 potenciales duales (fijando u1 = 0) sin ciclos redundantes se necesita un árbol generador de exactamente m + n − 1 = 4 aristas básicas.'
+        },
+        {
+          id: 'q2_voraz',
+          q: '¿Por qué la heurística de Costo Mínimo puede arrojar un flete total mayor que el óptimo encontrado por MODI?',
+          options: [
+            'Porque asigna el máximo flujo a la celda más barata de forma aislada y puede agotar la planta equivocada, obligando a cubrir el resto por rutas muy costosas.',
+            'Porque el método de Costo Mínimo no respeta las restricciones de oferta y demanda.',
+            'Porque MODI permite enviar unidades negativas por las rutas más caras.'
+          ],
+          answer: 0,
+          explain: 'Elegir primero el costo unitario menor es una decisión miope: ignora el costo de oportunidad entre columnas (c1j − c2j) y puede bloquear una asignación globalmente más barata.'
+        },
+        {
+          id: 'q3_delta',
+          q: 'Al calcular los costos reducidos en una solución factible obtienes Δ_12 = −3 $/u en la celda vacía P1 → D2. ¿Qué significa exactamente ese −3?',
+          options: [
+            'Que el flete unitario de P1 a D2 pasó a valer −$3 y te pagan por transportar.',
+            'Que la solución ya es óptima y no debe tocarse la ruta P1 → D2.',
+            'Que por cada unidad que reasignes hacia P1 → D2 siguiendo su ciclo de compensación cerrado, el costo total bajará $3.'
+          ],
+          answer: 2,
+          explain: 'El costo reducido Δ_ij = c_ij − u_i − v_j mide el cambio neto en Z por cada unidad introducida en la celda vacía (i, j) ajustando el ciclo cerrado; negativo indica ahorro directo.'
+        },
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Plantas P1 y P2 (Oferta)',
+          role: 'Naves industriales con techo en diente de sierra y muelles hacia el este; su oferta suma 100 u.',
+          focus: (st, uiRef) => {
+            const m = solveAll(st);
+            uiRef.camTo(62, 34);
+            uiRef.flash(`Ofertas activas: P1 = ${m.supplies[0]} u · P2 = ${m.supplies[1]} u`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Estibas de Inventario Saliente',
+          role: 'Pallets exteriores junto a P1 y P2 cuya altura refleja en tiempo real el volumen ofertado.',
+          focus: (st, uiRef) => {
+            const m = solveAll(st);
+            uiRef.camTo(48, 36);
+            uiRef.flash(`Estibas listas para despacho: P1 (${m.supplies[0]}u) y P2 (${m.supplies[1]}u)`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Corredores Viales y Flota 3D',
+          role: 'Red de 6 rutas posibles; cada envío activo x_ij > 0 muestra un furgón 3D escalado al volumen.',
+          focus: (st, uiRef) => {
+            const m = solveAll(st);
+            uiRef.camTo(45, 35);
+            uiRef.flash(`Flota activa bajo ${METHOD_META[st.method].name} · Flete ${fmtMoney(m.curCost)}`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Centros D1, D2 y D3 (Demanda)',
+          role: 'Bodegas receptoras con marquesina y pila trasera de stock coloreada según origen P1/P2.',
+          focus: (st, uiRef) => {
+            const m = solveAll(st);
+            uiRef.camTo(22, 34);
+            uiRef.flash(`Demandas: D1=${m.demands[0]}u · D2=${m.demands[1]}u · D3=${m.demands[2]}u`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Haces MODI y Racks (Rayos X)',
+          role: 'Destapa techos para ver racks y evalúa rutas vacías en rojo (Δ_ij < 0) o verde (Δ_ij ≥ 0).',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(45, 38);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X: racks internos y evaluación de rutas vacías Δ_ij');
+          }
+        },
+      ],
+    });
+
+    /* ---------- Delegación en Diagrama Vivo (botones de método y clic en nodos) ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', (e) => {
+        if (!ui) return;
+        const mBtn = e.target.closest('[data-method]');
+        if (mBtn) {
+          const targetMethod = mBtn.dataset.method;
+          if (METHOD_META[targetMethod] && ui.st.method !== targetMethod) {
+            applyMethod(ui.st, targetMethod, ui);
+            ui.render();
+          }
+          return;
+        }
+        const nBtn = e.target.closest('[data-focus]');
+        if (nBtn) {
+          const fKey = nBtn.dataset.focus;
+          const m = solveAll(ui.st);
+          if (fKey === 'p1') {
+            ui.camTo(62, 34);
+            ui.flash(`Planta P1: oferta ${m.supplies[0]} u · potencial u1 = ${m.u[0]}`);
+          } else if (fKey === 'p2') {
+            ui.camTo(62, 34);
+            ui.flash(`Planta P2: oferta ${m.supplies[1]} u · potencial u2 = ${m.u[1]}`);
+          } else if (fKey === 'd1' || fKey === 'd2' || fKey === 'd3') {
+            const j = parseInt(fKey.slice(1), 10) - 1;
+            ui.camTo(22, 34);
+            ui.flash(`Centro D${j + 1}: demanda ${m.demands[j]} u · recibe P1:${m.x[0][j]}u, P2:${m.x[1][j]}u (v${j + 1}=${m.v[j]})`);
+          }
+        }
+      });
+    }
+
+    /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeTransportScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: SCENE_BOUNDS,
+      inside: st => {
+        const m = solveAll(st);
+        const isOpt = m.minDelta >= 0;
+        const modiTag = isOpt
+          ? `MODI OPTIMO (Δ>=0)`
+          : `RUTA Δ${m.bestEnter.i + 1}${m.bestEnter.j + 1}=${m.bestEnter.delta}`;
+        return [
+          { at: [21, 23, 15], text: 'RACKS Y CINTA P1', on: m.x[0].some(v => v > 0) },
+          { at: [21, 69, 15], text: 'RACKS Y CINTA P2', on: m.x[1].some(v => v > 0) },
+          { at: [72, 46, 24], text: modiTag, on: true },
+          { at: [122, 46, 15], text: 'RACKS RECEPCION', on: true },
+          { at: [108, 46, 7], text: 'BUS DUAL (U, V)', on: true },
+        ];
+      },
+      surface: st => {
+        const m = solveAll(st);
+        return [
+          { at: [22, 23, 25], text: `PLANTA P1 (${m.supplies[0]}u)`, on: true },
+          { at: [22, 69, 25], text: `PLANTA P2 (${m.supplies[1]}u)`, on: true },
+          { at: [72, 45, 11], text: `FLOTA (${METHOD_META[st.method].short})`, on: m.gap > 0 },
+          { at: [123, 46, 19], text: `CENTROS D1-D3`, on: true },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '08',
+      turn: 'full',
+      title: 'Red Logística 2×3 · Transporte y Método MODI',
+      credit: false,
+      palette: 'tomato',
+      size: [WORLD_W, WORLD_D, WORLD_H],
+      center: [74, 47],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const m = solveAll(st);
+        return `${METHOD_META[st.method].name} · Costo ${fmtMoney(m.curCost)} · Óptimo ${fmtMoney(m.optCost)} · Mín Δ=${m.minDelta >= 0 ? '+' + m.minDelta : m.minDelta}`;
+      },
+
+      stats: st => {
+        const m = solveAll(st);
+        const isOpt = m.gap === 0;
+        return [
+          { label: 'COSTO TOTAL', value: fmtMoney(m.curCost) },
+          { label: 'MÉTODO ACTIVO', value: METHOD_META[st.method].short, small: true },
+          isOpt
+            ? { label: 'AHORRO VS VORAZ', value: m.savingsVsMC > 0 ? '−' + fmtMoney(m.savingsVsMC) : '$0', small: true }
+            : { label: 'BRECHA VS ÓPTIMO', value: '+' + fmtMoney(m.gap), small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Esquina Noroeste',
+          onClick: (st, uiRef) => applyMethod(st, 'nw', uiRef),
+        },
+        {
+          label: 'Costo Mínimo (Voraz)',
+          onClick: (st, uiRef) => applyMethod(st, 'mincost', uiRef),
+        },
+        {
+          label: 'Resolver Óptimo (MODI)',
+          onClick: (st, uiRef) => applyMethod(st, 'opt', uiRef),
+        },
+        {
+          label: 'Flete barato P1→D1 ($7)',
+          onClick: (st, uiRef) => {
+            st.c11 = 7;
+            st.userInteracted = true;
+            const m = solveAll(st);
+            triggerTruckSlide(st, uiRef);
+            uiRef.flash(`Tarifa P1→D1 = $7/u · ${METHOD_META[st.method].short}: ${fmtMoney(m.curCost)} (óptimo ${fmtMoney(m.optCost)})`);
+          },
+        },
+      ],
+
+      acts: {
+        p1: (st, _el, uiRef) => {
+          const m = solveAll(st);
+          const outs = m.x[0].map((v, j) => v > 0 ? `D${j + 1}:${v}u` : null).filter(Boolean).join(', ');
+          uiRef.flash(`Planta P1 (${m.supplies[0]} u): envía ${outs || '0 u'}`);
+        },
+        p2: (st, _el, uiRef) => {
+          const m = solveAll(st);
+          const outs = m.x[1].map((v, j) => v > 0 ? `D${j + 1}:${v}u` : null).filter(Boolean).join(', ');
+          uiRef.flash(`Planta P2 (${m.supplies[1]} u): envía ${outs || '0 u'}`);
+        },
+        d1: (st, _el, uiRef) => {
+          const m = solveAll(st);
+          uiRef.flash(`Centro D1 (${m.demands[0]} u): P1→${m.x[0][0]}u ($${m.costs[0][0]}) · P2→${m.x[1][0]}u ($${m.costs[1][0]})`);
+        },
+        d2: (st, _el, uiRef) => {
+          const m = solveAll(st);
+          uiRef.flash(`Centro D2 (${m.demands[1]} u): P1→${m.x[0][1]}u ($${m.costs[0][1]}) · P2→${m.x[1][1]}u ($${m.costs[1][1]})`);
+        },
+        d3: (st, _el, uiRef) => {
+          const m = solveAll(st);
+          uiRef.flash(`Centro D3 (${m.demands[2]} u): P1→${m.x[0][2]}u ($${m.costs[0][2]}) · P2→${m.x[1][2]}u ($${m.costs[1][2]})`);
+        },
+        truck: (st, el, uiRef) => {
+          const i = parseInt(el.dataset.i, 10);
+          const j = parseInt(el.dataset.j, 10);
+          const m = solveAll(st);
+          const qty = m.x[i][j];
+          const cVal = m.costs[i][j];
+          uiRef.flash(`Ruta P${i + 1}→D${j + 1}: ${qty} u × $${cVal}/u = ${fmtMoney(qty * cVal)}`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.get('pal') === 'coral') st.pal = 'tomato';
+        if (q.has('method') && METHOD_META[q.get('method')]) st.method = q.get('method');
+        if (q.has('o1')) st.o1 = +q.get('o1');
+        if (q.has('d1')) st.d1 = +q.get('d1');
+        if (q.has('d2')) st.d2 = +q.get('d2');
+        if (q.has('c11')) st.c11 = +q.get('c11');
+        if (q.has('c23')) st.c23 = +q.get('c23');
+        normalizeNetworkState(st);
+        const m = solveAll(st);
+        if (q.has('method') && st.method === 'mincost' && m.mcCost > m.optCost) {
+          st.sawGreedyTrap = true;
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const m = solveAll(st);
+      if (m.minDelta >= 0) {
+        return `Rayos X activo: racks internos en plantas y centros, bus dual u=[${m.u.join(',')}] / v=[${m.v.join(',')}], y haces MODI en verde certificando Δ_ij ≥ 0 (óptimo ${fmtMoney(m.curCost)}).`;
+      }
+      return `Rayos X activo: racks internos y haces MODI en rutas vacías; el haz rojo en P${m.bestEnter.i + 1}→D${m.bestEnter.j + 1} indica Δ = −$${Math.abs(m.bestEnter.delta)}/u (ahorro pendiente de ${fmtMoney(m.gap)}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
