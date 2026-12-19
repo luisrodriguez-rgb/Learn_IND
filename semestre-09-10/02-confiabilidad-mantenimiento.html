@@ -1,0 +1,1796 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .rel-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .rel-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .rel-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .rel-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .rel-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .rel-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .rel-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .rel-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .rel-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .rel-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .rel-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .rel-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .rel-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (min-width: 601px) {
+      .cf-host .stats { gap: 4px; }
+      .cf-host .stat .k { font-size: 9.5px; }
+      .cf-host .stat .v { font-size: 24px; line-height: 1.02; }
+      .cf-host .stat.small .v { font-size: 16px; }
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .rel-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Activo Crítico Motor–Compresor · Curva P-F, MTBF y MTTR
+       Arquitectura 3D 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Bancada industrial (x=10..94, y=19..43, z=4..8.5) sobre tablero
+          (SC_BRD: x=2..128, y=6..74, z=0..4). En Rayos X revela vigas I y
+          amortiguadores antivibratorios.
+       2. Motor Eléctrico (x=12..38, y=20..42, z=8.5..30.5) + Caja de
+          Conexiones superior (x=20..30, y=26.5..35.5, z=30.5..36.0):
+          - Carcasa aleteada con cubierta trasera de ventilación.
+          - En Rayos X revela bobinado de cobre, rotor laminado, eje y bornes.
+       3. Acoplamiento con Guarda Transparente (x=38.2..48.8, y=24..38, z=8.5..28.5):
+          - Bridas metálicas y elastómero central dentro de guarda acrílica.
+       4. Caja de Rodamiento Central (x=49..66, y=21..41, z=8.5..30.5):
+          - Chumacera instrumentada con mirilla de aceite.
+          - En Rayos X revela pista interior, 8 bolas del rodamiento, punto de
+            microfisura P/F y espectro de vibración.
+       5. Puente de Sensores CBM (x=50.5..64.5, y=22.5..39.5, z=30.5..48):
+          - Acelerómetro piezoeléctrico, pirómetro IR y antena de telemetría.
+          - Haz verde en predictivo, amarillo en preventivo, rojo alerta en
+            correctivo o en punto F durante simulación.
+       6. Cabezal Compresor (x=66.5..92, y=20..42, z=8.5..38.5):
+          - Cárter, cilindro aleteado, culata y manómetro de descarga.
+          - En Rayos X revela cigüeñal, biela y pistón reciprocante.
+       7. Torre de Disponibilidad & Condición (x=101..120, y=16..38, z=4..66):
+          - Pedestal con display A% y R(t)%, columna transparente graduada con
+            marcas P/F/98.5% y baliza superior tri-estado.
+       8. Carro de Diagnóstico CBM / Herramental (x=28..76, y=50..64, z=4..21):
+          - Analizador portátil de vibración, kit de rodamiento de repuesto y
+            PCB de espectro en Rayos X.
+       ============================================================ */
+
+    const HOURS_MONTH = 720;
+    const PF_H = 120;
+
+    const SC_W = 132;
+    const SC_D = 80;
+    const SC_H = 82;
+    const SC_BRD = [2, 6, 128, 74, 4, 5];
+    const SC_BTOP = boardTop(...SC_BRD);
+    const SC_BOUNDS = [10, 120, 16, 64, 4, 66];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_EMERALD = { l: '#4eb37c', m: '#328258', d: '#1d4f34' };
+    const M_BLUE = { l: '#5a94d6', m: '#3b74b8', d: '#21487a' };
+    const M_AMBER = { l: '#f0ac3a', m: '#cf891d', d: '#7c4e0d' };
+    const M_COPPER = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_GOOD = matOf('#43c25c');
+    const M_ALERT = matOf('#e2483d');
+    const M_SLATE = matOf('#6c6558');
+
+    const POLICIES = {
+      correctivo: {
+        label: 'Correctivo (RTF)',
+        short: 'Correctivo RTF',
+        col: '#d6453a',
+        mat: M_ALERT,
+      },
+      preventivo: {
+        label: 'Preventivo (PM)',
+        short: 'Preventivo PM',
+        col: '#cf891d',
+        mat: M_AMBER,
+      },
+      predictivo: {
+        label: 'Predictivo CBM',
+        short: 'Predictivo CBM',
+        col: '#24573e',
+        mat: M_GOOD,
+      },
+    };
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const snapVal = (v, step, lo, hi) => clampVal(Math.round(Number(v) / step) * step, lo, hi);
+    const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    function computeRel(st) {
+      const policy = POLICIES[st.policy] ? st.policy : 'correctivo';
+      const mtbfBase = st.mtbf_h != null ? snapVal(st.mtbf_h, 20, 60, 300) : 120;
+      const mttrBase = st.mttr_h != null ? snapVal(st.mttr_h, 2, 4, 36) : 18;
+      const tMision = st.t_mision != null ? snapVal(st.t_mision, 24, 24, 240) : 72;
+      const inspH = st.insp_h != null ? snapVal(st.insp_h, 12, 12, 144) : 96;
+
+      const pfCapture = inspH <= 60 ? 1.0 : Math.max(0.2, 1.0 - (inspH - 60) / 100);
+
+      let mtbfEff = mtbfBase;
+      let mttrEff = mttrBase;
+      if (policy === 'preventivo') {
+        mtbfEff = mtbfBase * 1.65;
+        mttrEff = Math.max(2, mttrBase * 0.65);
+      } else if (policy === 'predictivo') {
+        mtbfEff = mtbfBase * (1 + 1.6 * pfCapture);
+        mttrEff = Math.max(1.5, mttrBase * (1 - 0.60 * pfCapture));
+      }
+
+      const availPct = (mtbfEff / (mtbfEff + mttrEff)) * 100;
+      const lam = 1 / mtbfEff;
+      const relPct = Math.exp(-lam * tMision) * 100;
+      const failMonth = HOURS_MONTH / (mtbfEff + mttrEff);
+      const downH = failMonth * mttrEff;
+
+      let costMonth = 0;
+      if (policy === 'correctivo') {
+        costMonth = failMonth * 4200 + downH * 450;
+      } else if (policy === 'preventivo') {
+        costMonth = 1800 + failMonth * 2400 + downH * 380;
+      } else {
+        costMonth = 950 + failMonth * (1400 + (1 - pfCapture) * 2800) + downH * (260 + (1 - pfCapture) * 190);
+      }
+
+      const baseFail = HOURS_MONTH / (mtbfBase + mttrBase);
+      const baseDown = baseFail * mttrBase;
+      const costBase = baseFail * 4200 + baseDown * 450;
+      const relBasePct = Math.exp(-(1 / mtbfBase) * tMision) * 100;
+
+      return {
+        policy,
+        mtbfBase,
+        mttrBase,
+        tMision,
+        inspH,
+        pfCapture,
+        mtbfEff,
+        mttrEff,
+        availPct,
+        lam,
+        relPct,
+        relBasePct,
+        failMonth,
+        downH,
+        costMonth,
+        costBase,
+        ruleOk: inspH <= PF_H / 2,
+      };
+    }
+
+    /* Curva física P-F en función de t (0..240h): P en t=80h, F en t=200h (PF_H=120h) */
+    function pfConditionAt(tH) {
+      if (tH <= 80) {
+        return 98 - (tH / 80) * 10; // 98% -> 88% (meseta sana)
+      }
+      if (tH <= 200) {
+        const u = (tH - 80) / PF_H;
+        return 88 - 76 * Math.pow(u, 1.55); // desplome P->F de 88% a 12%
+      }
+      const u2 = (tH - 200) / 40;
+      return Math.max(0, 12 * (1 - u2)); // colapso funcional total en F
+    }
+
+    /* Estado de simulación finita P->F (~3.2 s) */
+    function getSimMetrics(st, rel) {
+      const phase = st.simPhase != null ? clampVal(st.simPhase, 0, 1) : null;
+      if (phase == null) {
+        const condSteady = rel.policy === 'correctivo'
+          ? 76
+          : rel.policy === 'preventivo'
+            ? 88
+            : rel.ruleOk ? 96 : 84;
+        return {
+          active: false,
+          phase: 0,
+          tHours: 0,
+          condPct: condSteady,
+          atP: false,
+          atF: rel.policy === 'correctivo',
+          captured: false,
+          rotorAngle: 0,
+          pistonPhase: 0.35,
+          sev: rel.policy === 'correctivo' ? 0.85 : rel.policy === 'preventivo' ? 0.35 : (rel.ruleOk ? 0.08 : 0.42),
+        };
+      }
+
+      const tHours = phase * 240;
+      let condPct = pfConditionAt(tHours);
+      let captured = false;
+      let atP = tHours >= 80 && tHours < 200;
+      let atF = tHours >= 200;
+
+      // En predictivo con captura segura (insp <= 60h), detecta en el intervalo posterior a P (80 + inspH/2 <= 140h)
+      if (rel.policy === 'predictivo') {
+        const tDetect = Math.min(188, 80 + rel.inspH * 0.72);
+        if (rel.pfCapture >= 0.99) {
+          if (tHours >= tDetect) {
+            captured = true;
+            atF = false;
+            const rec = clampVal((tHours - tDetect) / 55, 0, 1);
+            condPct = pfConditionAt(tDetect) + ease(rec) * (96 - pfConditionAt(tDetect));
+          }
+        } else if (tHours >= tDetect && rel.pfCapture >= 0.55) {
+          captured = true;
+          atF = false;
+          const rec = clampVal((tHours - tDetect) / 70, 0, 1);
+          condPct = pfConditionAt(tDetect) + ease(rec) * (88 - pfConditionAt(tDetect));
+        }
+      } else if (rel.policy === 'preventivo') {
+        const tPM = 176;
+        if (tHours >= tPM) {
+          captured = true;
+          atF = false;
+          const rec = clampVal((tHours - tPM) / 48, 0, 1);
+          condPct = pfConditionAt(tPM) + ease(rec) * (92 - pfConditionAt(tPM));
+        }
+      }
+
+      const sev = clampVal((96 - condPct) / 96, 0.05, 1);
+      return {
+        active: true,
+        phase,
+        tHours,
+        condPct,
+        atP,
+        atF,
+        captured,
+        rotorAngle: phase * Math.PI * 10,
+        pistonPhase: 0.5 + 0.5 * Math.sin(phase * Math.PI * 10),
+        sev,
+      };
+    }
+
+    let pfSimAnimId = 0;
+    function startPFSim(st, uiRef) {
+      if (!uiRef) return;
+      const myId = ++pfSimAnimId;
+      st.simPhase = 0;
+      uiRef.animate(dt => {
+        if (myId !== pfSimAnimId || st.simPhase == null) return false;
+        st.simPhase = Math.min(1, st.simPhase + dt / 3.2);
+        if (st.simPhase >= 1) {
+          st.simPhase = null;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    /* ---------- Utilidades Geométricas 3D ---------- */
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, mat, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), mat), '#f2efe7', 0.55);
+          out += fill(pd(quad), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function cylGhostX(x0, x1, cy, cz, r, mat, mechSvg, k, nSeg = 22) {
+      const ringA = on(PX(x0), ellUV(cy, cz, r, r, nSeg));
+      const ringB = on(PX(x1), ellUV(cy, cz, r, r, nSeg));
+      const capA = !vis([-1, 0, 0]) ? fill(pd(ringA), mix(toneI([1, 0, 0], mat), '#f2efe7', 0.55)) : '';
+      const capB = !vis([1, 0, 0]) ? fill(pd(ringB), mix(toneI([-1, 0, 0], mat), '#f2efe7', 0.55)) : '';
+      const farWall = `<g opacity="${f(0.46 * k)}">${loft(ringA, ringB, nr => mix(toneI(nr.map(v => -v), mat), '#f2efe7', 0.55), true)}${capA}${capB}</g>`;
+      const nearShell = `<g opacity="${f(1 - 0.78 * k)}">${cylX(x0, x1, cy, cz, r, mat, toneI, 1.0, nSeg)}</g>`;
+      return farWall + `<g opacity="${f(k)}">${mechSvg}</g>` + nearShell + hullInk([...ringA, ...ringB], 1.35);
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(pt, Dv(CAM_R[0], CAM_R[1], 0), Dv(-CAM_V[0] / vLen, -CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function wheelY(wx, y0, y1, zc, rOuter, rRim) {
+      let out = '';
+      out += rod([wx, y0, zc], [wx, y1, zc], rOuter, DARK, toneI, 0.85, rOuter, 14);
+      out += rod([wx, y0 - 0.12, zc], [wx, y1 + 0.12, zc], rRim, M_STEEL, toneI, 0.6, rRim, 12);
+      return out;
+    }
+
+    /* ---------- Módulos 3D de la Máquina Crítica ---------- */
+
+    // 1. Bancada Industrial (x=10..94, y=19..43, z=4..8.5)
+    function renderSkid(k) {
+      const x0 = 10, x1 = 94, y0 = 19, y1 = 43, z0 = 4, z1 = 8.5;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let out = '';
+      if (k <= 0.02) {
+        out += box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.05);
+        // Pernos de anclaje visibles en superficie superior
+        if (vis([0, 0, 1])) {
+          for (const bx of [12.5, 42, 66, 91.5]) {
+            for (const by of [21, 41]) {
+              out += cyl(bx, by, z1, z1 + 0.65, 0.9, M_STEEL, toneI, 0.55, 8);
+            }
+          }
+        }
+        out += hullInk(pts8, 1.6);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        out += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">`;
+        // Vigas longitudinales internas y tacones antivibratorios
+        out += box(12, 24.5, 5.0, 92, 26.8, 7.6, M_STEEL, toneI, 0.7);
+        out += box(12, 35.2, 5.0, 92, 37.5, 7.6, M_STEEL, toneI, 0.7);
+        for (const vx of [18, 34, 57.5, 78, 88]) {
+          out += cyl(vx, 25.6, 4.4, 8.2, 1.6, M_BRASS, toneI, 0.65, 10);
+          out += cyl(vx, 36.4, 4.4, 8.2, 1.6, M_BRASS, toneI, 0.65, 10);
+        }
+        out += `</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}</g>`;
+        out += hullInk(pts8, 1.6);
+      }
+      return out;
+    }
+
+    // 2. Motor Eléctrico (x=12..38.2, y=20..42, z=8.5..30.5)
+    function renderMotor(sim, palMat, k) {
+      const cy = 31, cz = 21.5;
+      const internals = () => {
+        const iParts = [];
+        // Eje del motor (x=13.5..38.2)
+        iParts.push({
+          box: [[13.5, cy - 1.8, cz - 1.8], [38.2, cy + 1.8, cz + 1.8]],
+          svg: cylX(13.5, 38.2, cy, cz, 1.8, M_STEEL, toneI, 0.75, 14),
+        });
+        // Ventilador trasero interno (x=12.8..14.6)
+        iParts.push({
+          box: [[12.6, cy - 5.8, cz - 5.8], [14.8, cy + 5.8, cz + 5.8]],
+          svg: cylX(12.8, 14.6, cy, cz, 5.6, M_BRASS, toneI, 0.75, 14),
+        });
+        // Rotor laminado (x=18..32, r=4.6)
+        iParts.push({
+          box: [[18, cy - 4.6, cz - 4.6], [32, cy + 4.6, cz + 4.6]],
+          svg: cylX(18, 32, cy, cz, 4.6, M_STEEL, toneI, 0.85, 18),
+        });
+        // 8 barras de bobinado de cobre alrededor del rotor
+        for (let bi = 0; bi < 8; bi++) {
+          const ang = (bi / 8) * Math.PI * 2 + sim.rotorAngle * 0.15;
+          const by = cy + 6.5 * Math.cos(ang);
+          const bz = cz + 6.5 * Math.sin(ang);
+          iParts.push({
+            at: [25, by, bz],
+            box: [[17, by - 1.1, bz - 1.1], [33, by + 1.1, bz + 1.1]],
+            svg: cylX(17, 33, by, bz, 1.05, M_COPPER, toneI, 0.65, 10),
+          });
+        }
+        return byDepth(iParts);
+      };
+
+      // Sub-partes ordenadas por X (estrictamente disjuntas en X)
+      const motorParts = [
+        // Cubierta trasera ventilador (x=12..15.2)
+        {
+          box: [[12, 22.5, 13.0], [15.2, 39.5, 30.0]],
+          svg: (() => {
+            const A = on(PX(12), ellUV(cy, cz, 7.8, 7.8, 22));
+            const B = on(PX(15.2), ellUV(cy, cz, 8.8, 8.8, 22));
+            let s = loft(A, B, nr => tone(nr, DARK));
+            if (vis([-1, 0, 0])) {
+              s += fill(pd(A), tone([-1, 0, 0], DARK)) + ink(pd(A), 0.9);
+              // Rejilla de ventilación trasera
+              for (const rr of [2.8, 5.2]) {
+                s += `<path d="${pd(on(PX(11.9), ellUV(cy, cz, rr, rr, 16)))}" fill="none" stroke="${INK}" stroke-width="0.65"/>`;
+              }
+            }
+            return s + hullInk([...A, ...B], 1.3);
+          })(),
+        },
+        // Patas del motor (x=15.4..34.6, z=8.5..13.5)
+        {
+          box: [[15.4, 21.5, 8.5], [34.6, 40.5, 13.5]],
+          svg: box(16, 22.5, 8.5, 22, 39.5, 13.2, DARK, toneI, 0.8) + box(28, 22.5, 8.5, 34, 39.5, 13.2, DARK, toneI, 0.8),
+        },
+        // Carcasa aleteada del estator (x=15.2..34.8, z=12.5..30.5)
+        {
+          box: [[15.2, 21.2, 12.5], [34.8, 40.8, 30.5]],
+          svg: (() => {
+            if (k > 0.02) {
+              return cylGhostX(15.2, 34.8, cy, cz, 8.9, palMat, internals(), k, 22);
+            }
+            // Carcasa sólida con costillas circunferenciales de enfriamiento en X disjunto
+            let s = '';
+            const segs = [
+              [15.2, 17.6, 8.8], [17.6, 18.7, 9.4], [18.7, 20.6, 8.8], [20.6, 21.7, 9.4],
+              [21.7, 23.6, 8.8], [23.6, 24.7, 9.4], [24.7, 26.6, 8.8], [26.6, 27.7, 9.4],
+              [27.7, 29.6, 8.8], [29.6, 30.7, 9.4], [30.7, 32.6, 8.8], [32.6, 33.7, 9.4],
+              [33.7, 34.8, 8.8],
+            ];
+            const segParts = segs.map(([sx0, sx1, sr]) => ({
+              box: [[sx0, cy - sr, cz - sr], [sx1, cy + sr, cz + sr]],
+              svg: cylX(sx0, sx1, cy, cz, sr, palMat, tone, 0.9, 20),
+            }));
+            s += byDepth(segParts);
+            // Placa de datos montada sobre pedestal plano exterior a las costillas (r=9.4)
+            if (vis([0, 1, 0])) {
+              s += box(20.6, cy + 8.4, 19.4, 29.4, cy + 9.7, 23.6, M_STEEL, toneI, 0.75);
+              s += shape([[21.1, cy + 9.8, 19.8], [28.9, cy + 9.8, 19.8], [28.9, cy + 9.8, 23.2], [21.1, cy + 9.8, 23.2]], '#1d2a26', 0.55);
+              s += txY(25, cy + 9.94, 20.8, 'MOTOR 75kW', 1.55, '#fbfaf3', 800);
+            }
+            if (vis([0, -1, 0])) {
+              s += box(20.6, cy - 9.7, 19.4, 29.4, cy - 8.4, 23.6, M_STEEL, toneI, 0.75);
+              s += shape([[21.1, cy - 9.8, 19.8], [28.9, cy - 9.8, 19.8], [28.9, cy - 9.8, 23.2], [21.1, cy - 9.8, 23.2]], '#1d2a26', 0.55);
+              s += txNegY(25, cy - 9.94, 20.8, 'MOTOR 75kW', 1.55, '#fbfaf3', 800);
+            }
+            return s;
+          })(),
+        },
+        // Escudo delantero y muñón de eje (x=34.8..38.2)
+        {
+          box: [[34.8, 22.0, 13.0], [38.2, 40.0, 30.0]],
+          svg: (() => {
+            const A = on(PX(34.8), ellUV(cy, cz, 8.8, 8.8, 20));
+            const B = on(PX(36.9), ellUV(cy, cz, 6.2, 6.2, 20));
+            let s = loft(A, B, nr => toneI(nr, M_STEEL));
+            if (vis([1, 0, 0])) s += fill(pd(B), toneI([1, 0, 0], M_STEEL)) + ink(pd(B), 0.75);
+            s += hullInk([...A, ...B], 1.1);
+            s += cylX(36.9, 38.2, cy, cz, 1.8, M_STEEL, toneI, 0.85, 14);
+            return s;
+          })(),
+        },
+      ];
+
+      return act('motor', byDepth(motorParts));
+    }
+
+    // 2b. Caja de Conexiones Superior del Motor (x=20..30, y=26.5..35.5, z=30.5..36.0)
+    function renderMotorJBox(k) {
+      const x0 = 20, x1 = 30, y0 = 26.5, y1 = 35.5, z0 = 30.5, z1 = 35.6;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let out = '';
+      if (k <= 0.02) {
+        out += box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.95) + hullInk(pts8, 1.3);
+      } else {
+        const nearA = 1 - 0.75 * k;
+        out += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">`;
+        for (const txX of [22.5, 25.0, 27.5]) {
+          out += cyl(txX, 31, 31.2, 34.4, 0.8, M_BRASS, toneI, 0.65, 10);
+        }
+        out += `</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.9)}</g>`;
+        out += hullInk(pts8, 1.3);
+      }
+      return act('motor', out);
+    }
+
+    // 3. Acoplamiento con Guarda Transparente (x=38.2..48.8, y=24..38, z=8.5..28.5)
+    function renderCoupling(rel, sim, palMat, k) {
+      const cy = 31, cz = 21.5;
+      const gx0 = 38.8, gx1 = 48.2, gy0 = 25.5, gy1 = 36.5, gz0 = 15.2, gz1 = 27.8;
+
+      const glassWalls = [
+        [[0, 1, 0],  [[gx0, gy1, gz0], [gx1, gy1, gz0], [gx1, gy1, gz1], [gx0, gy1, gz1]]],
+        [[1, 0, 0],  [[gx1, gy0, gz0], [gx1, gy1, gz0], [gx1, gy1, gz1], [gx1, gy0, gz1]]],
+        [[0, -1, 0], [[gx0, gy0, gz0], [gx1, gy0, gz0], [gx1, gy0, gz1], [gx0, gy0, gz1]]],
+        [[-1, 0, 0], [[gx0, gy0, gz0], [gx0, gy1, gz0], [gx0, gy1, gz1], [gx0, gy0, gz1]]],
+        [[0, 0, 1],  [[gx0, gy0, gz1], [gx1, gy0, gz1], [gx1, gy1, gz1], [gx0, gy1, gz1]]],
+      ];
+
+      let farGlass = '', nearGlass = '';
+      for (const [nr, quad] of glassWalls) {
+        const col = mix(toneI(nr, CLEAR), '#ffffff', 0.25);
+        if (!vis(nr)) farGlass += fill(pd(quad), col);
+        else nearGlass += fill(pd(quad), col);
+      }
+
+      // Eje + bridas + elastómero interno
+      const spiderMat = (rel.policy === 'correctivo' || sim.atF) ? M_ALERT : M_AMBER;
+      const cParts = [
+        { box: [[38.2, cy - 1.8, cz - 1.8], [40.2, cy + 1.8, cz + 1.8]], svg: cylX(38.2, 40.2, cy, cz, 1.8, M_STEEL, toneI, 0.75, 14) },
+        { box: [[40.2, cy - 3.9, cz - 3.9], [42.0, cy + 3.9, cz + 3.9]], svg: cylX(40.2, 42.0, cy, cz, 3.9, M_STEEL, toneI, 0.85, 16) },
+        { box: [[42.0, cy - 3.6, cz - 3.6], [45.0, cy + 3.6, cz + 3.6]], svg: cylX(42.0, 45.0, cy, cz, 3.6, spiderMat, toneI, 0.85, 16) },
+        { box: [[45.0, cy - 3.9, cz - 3.9], [46.8, cy + 3.9, cz + 3.9]], svg: cylX(45.0, 46.8, cy, cz, 3.9, M_STEEL, toneI, 0.85, 16) },
+        { box: [[46.8, cy - 1.8, cz - 1.8], [48.8, cy + 1.8, cz + 1.8]], svg: cylX(46.8, 48.8, cy, cz, 1.8, M_STEEL, toneI, 0.75, 14) },
+      ];
+
+      let streaks = '';
+      if (vis([0, 1, 0])) {
+        streaks += `<path d="${pd([[40.5, gy1 + 0.05, 17], [42.8, gy1 + 0.05, 26.5]], false)}" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-opacity="0.45"/>`;
+      }
+      if (vis([0, 0, 1])) {
+        streaks += `<path d="${pd([[40.5, 27.5, gz1 + 0.05], [46.2, 34.0, gz1 + 0.05]], false)}" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.42"/>`;
+      }
+
+      // Soportes de guarda sobre bancada (z=8.5..15.2)
+      let brackets = box(39.4, 27.0, 8.5, 41.0, 35.0, 15.2, DARK, toneI, 0.7)
+        + box(46.0, 27.0, 8.5, 47.6, 35.0, 15.2, DARK, toneI, 0.7);
+
+      let out = brackets;
+      out += `<g opacity="${f(0.42 * (1 - 0.35 * k))}">${farGlass}</g>`;
+      out += byDepth(cParts);
+      out += `<g opacity="${f(0.24 * (1 - 0.45 * k))}">${nearGlass}</g>`;
+      out += streaks + hullInk(ptsOfBox(gx0, gy0, gz0, gx1, gy1, gz1), 0.95);
+      return act('acoplamiento', out);
+    }
+
+    // 4. Caja de Rodamiento Central (x=49..66, y=21..41, z=8.5..30.5)
+    function renderBearing(rel, sim, palMat, k) {
+      const cy = 31, cz = 21.5;
+      const isFault = rel.policy === 'correctivo' || sim.atF;
+      const isWarn = !isFault && (sim.atP || !rel.ruleOk || rel.policy === 'preventivo');
+      const faultCol = isFault ? '#e2483d' : isWarn ? '#f4b829' : '#43c25c';
+
+      const bearingInternals = () => {
+        const bParts = [];
+        // Eje central pasante
+        bParts.push({
+          box: [[49.0, cy - 1.8, cz - 1.8], [66.0, cy + 1.8, cz + 1.8]],
+          svg: cylX(49.0, 66.0, cy, cz, 1.8, M_STEEL, toneI, 0.75, 14),
+        });
+        // Pista exterior de referencia (x=57.5, r=6.7) e interior (r=3.6)
+        bParts.push({
+          at: [57.5, cy, cz],
+          box: [[57.1, cy - 6.7, cz - 6.7], [57.9, cy + 6.7, cz + 6.7]],
+          svg: `<path d="${pd(on(PX(57.5), ellUV(cy, cz, 6.7, 6.7, 22)))}" fill="none" stroke="${INK}" stroke-width="1.35" stroke-opacity="0.72"/>`,
+        });
+        // Pista interior (inner race) x=54.2..60.8, r=3.6
+        bParts.push({
+          box: [[54.2, cy - 3.6, cz - 3.6], [60.8, cy + 3.6, cz + 3.6]],
+          svg: cylX(54.2, 60.8, cy, cz, 3.6, M_BLUE, toneI, 0.8, 16),
+        });
+        // 8 bolas del rodamiento orbitando en r=5.15
+        for (let bi = 0; bi < 8; bi++) {
+          const ang = (bi / 8) * Math.PI * 2 + sim.rotorAngle * 0.45;
+          const by = cy + 5.15 * Math.cos(ang);
+          const bz = cz + 5.15 * Math.sin(ang);
+          const [px, py] = P(57.5, by, bz);
+          const isTopZone = Math.sin(ang) > 0.65 && (isFault || isWarn);
+          const ballMat = isTopZone ? (isFault ? M_ALERT : M_AMBER) : M_STEEL;
+          bParts.push({
+            at: [57.5, by, bz],
+            box: [[56.1, by - 1.35, bz - 1.35], [58.9, by + 1.35, bz + 1.35]],
+            svg: `<circle cx="${f(px)}" cy="${f(py)}" r="${f(1.85 * INK_K)}" fill="${ballMat.l}" stroke="${INK}" stroke-width="0.95"/>`,
+          });
+        }
+        // Punto de microfisura P / F en pista interior superior + espectro vibratorio
+        const [fpx, fpy] = P(57.5, cy, cz + 3.7);
+        const crackR = isFault ? 3.2 : isWarn ? 2.4 : 1.7;
+        let crackSvg = `<circle cx="${f(fpx)}" cy="${f(fpy)}" r="${f(crackR * 1.45)}" fill="${faultCol}" fill-opacity="0.35"/>`
+          + `<circle cx="${f(fpx)}" cy="${f(fpy)}" r="${f(crackR * 0.72)}" fill="${faultCol}" stroke="${INK}" stroke-width="0.8"/>`;
+        if (isFault || isWarn) {
+          crackSvg += `<path d="${pd([[57.5, cy - 1.4, cz + 3.9], [57.5, cy - 0.3, cz + 4.9], [57.5, cy + 1.1, cz + 4.1]], false)}" fill="none" stroke="${faultCol}" stroke-width="1.4" stroke-linecap="round"/>`;
+        }
+        // Haz óptico/diagnóstico desde el puente CBM (z=30.5 -> z=25.2)
+        const beamCol = rel.policy === 'predictivo' && !sim.atF ? '#43c25c' : rel.policy === 'preventivo' && !sim.atF ? '#f4b829' : '#e2483d';
+        crackSvg += `<path d="${pd([[57.5, cy, 30.5], [57.5, cy, cz + 3.8]], false)}" fill="none" stroke="${beamCol}" stroke-width="3.0" stroke-opacity="0.45" stroke-linecap="round"/>`
+          + `<path d="${pd([[57.5, cy, 30.5], [57.5, cy, cz + 3.8]], false)}" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/>`;
+
+        bParts.push({
+          at: [57.5, cy, cz + 4.6],
+          box: [[56.8, cy - 2.0, cz + 3.6], [58.2, cy + 2.0, 30.5]],
+          svg: crackSvg,
+        });
+
+        // Barras 3D de espectro de vibración dentro del alojamiento (x=51.5..54.2)
+        const specHeights = isFault ? [2.8, 5.4, 7.6] : isWarn ? [2.0, 3.8, 4.4] : [1.4, 1.8, 1.5];
+        specHeights.forEach((sh, si) => {
+          const sy = 27.5 + si * 3.5;
+          bParts.push({
+            box: [[51.4, sy - 0.9, 15.0], [53.2, sy + 0.9, 15.0 + sh]],
+            svg: box(51.4, sy - 0.9, 15.0, 53.2, sy + 0.9, 15.0 + sh, isFault ? M_ALERT : isWarn ? M_AMBER : M_GOOD, toneI, 0.65),
+          });
+        });
+        return byDepth(bParts);
+      };
+
+      const parts = [
+        // Base chumacera (x=49..66, z=8.5..14.0)
+        {
+          box: [[49, 21.5, 8.5], [66, 40.5, 14.0]],
+          svg: box(49.5, 22, 8.5, 65.5, 40, 14.0, DARK, tone, 0.95)
+            + (vis([0, 0, 1]) ? cyl(52, 24.5, 14.0, 14.7, 0.85, M_STEEL, toneI, 0.5, 8) + cyl(63, 24.5, 14.0, 14.7, 0.85, M_STEEL, toneI, 0.5, 8) + cyl(52, 37.5, 14.0, 14.7, 0.85, M_STEEL, toneI, 0.5, 8) + cyl(63, 37.5, 14.0, 14.7, 0.85, M_STEEL, toneI, 0.5, 8) : ''),
+        },
+        // Carcasa chumacera + pedestal de montaje superior (z=14.0..30.5)
+        {
+          box: [[50.5, 22.2, 14.0], [64.5, 39.8, 30.5]],
+          svg: (() => {
+            if (k > 0.02) {
+              return cylGhostX(51.2, 63.8, cy, cz, 8.1, M_STEEL, bearingInternals(), k, 22)
+                + `<g opacity="${f(1 - 0.78 * k)}">${box(52.5, 26, 28.5, 62.5, 36, 30.5, DARK, toneI, 0.8)}</g>`;
+            }
+            let s = '';
+            // Cuello soporte inferior y meseta superior para puente CBM
+            s += box(52.5, 24.5, 14.0, 62.5, 37.5, 21.5, M_STEEL, tone, 0.85);
+            s += cylX(51.2, 63.8, cy, cz, 8.1, M_STEEL, tone, 1.0, 22);
+            // Sellos laterales en x=50.5..51.2 y x=63.8..64.5
+            s += cylX(50.3, 51.2, cy, cz, 3.6, DARK, toneI, 0.8, 16);
+            s += cylX(63.8, 64.7, cy, cz, 3.6, DARK, toneI, 0.8, 16);
+            // Meseta superior en z=28.8..30.5 para asiento exacto del puente CBM
+            s += box(52.5, 25.5, 28.8, 62.5, 36.5, 30.5, DARK, toneI, 0.85);
+            // Indicador frontal/trasero de condición del rodamiento
+            if (vis([0, 1, 0])) {
+              s += shape([[53.5, 39.2, 19.2], [61.5, 39.2, 19.2], [61.5, 39.2, 23.6], [53.5, 39.2, 23.6]], '#1d2a26', 0.75);
+              s += txY(57.5, 39.35, 20.6, isFault ? 'FALLO F' : isWarn ? 'ALERTA P' : 'ROD. OK', 1.75, faultCol, 800);
+            }
+            if (vis([0, -1, 0])) {
+              s += shape([[53.5, 22.8, 19.2], [61.5, 22.8, 19.2], [61.5, 22.8, 23.6], [53.5, 22.8, 23.6]], '#1d2a26', 0.75);
+              s += txNegY(57.5, 22.65, 20.6, isFault ? 'FALLO F' : isWarn ? 'ALERTA P' : 'ROD. OK', 1.75, faultCol, 800);
+            }
+            return s;
+          })(),
+        },
+      ];
+
+      return act('rodamiento', byDepth(parts));
+    }
+
+    // 5. Puente de Sensores CBM (x=50.5..64.5, y=22.5..39.5, z=30.5..48)
+    function renderCBMBridge(rel, sim, k) {
+      const isAlertF = rel.policy === 'correctivo' || sim.atF;
+      const isPrev = rel.policy === 'preventivo' && !sim.atF;
+      const beamMat = isAlertF ? M_ALERT : isPrev ? M_AMBER : M_GOOD;
+      const beamHex = isAlertF ? '#e2483d' : isPrev ? '#f4b829' : '#43c25c';
+
+      // Cono / haz activo visible debajo del arco CBM sobre la chumacera (z=30.5..34.0)
+      const beamConePts = [[56.2, 29.6, 30.5], [58.8, 29.6, 30.5], [58.8, 32.4, 30.5], [56.2, 32.4, 30.5]];
+      const beamConeSvg = fill(pd(beamConePts), beamHex, `opacity="${isAlertF ? '0.68' : '0.52'}"`)
+        + `<path d="${pd([[57.5, 31.0, 34.0], [57.5, 31.0, 30.5]], false)}" fill="none" stroke="${beamHex}" stroke-width="3.6" stroke-opacity="0.55" stroke-linecap="round"/>`
+        + `<path d="${pd([[57.5, 31.0, 34.0], [57.5, 31.0, 30.5]], false)}" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>`;
+
+      const bParts = [
+        // Pilares laterales del arco CBM dejando ventana central visible para el haz (z=30.5..33.8)
+        {
+          box: [[52.5, 24.5, 30.5], [62.5, 27.2, 33.8]],
+          svg: box(52.5, 24.5, 30.5, 62.5, 27.2, 33.8, DARK, toneI, 0.85),
+        },
+        {
+          box: [[56.0, 29.4, 30.5], [59.0, 32.6, 33.8]],
+          svg: beamConeSvg,
+        },
+        {
+          box: [[52.5, 34.8, 30.5], [62.5, 37.5, 33.8]],
+          svg: box(52.5, 34.8, 30.5, 62.5, 37.5, 33.8, DARK, toneI, 0.85),
+        },
+        // Puente colector superior CBM (z=33.8..36.8)
+        {
+          box: [[52.0, 24.5, 33.8], [63.0, 37.5, 36.8]],
+          svg: (() => {
+            const pts8 = ptsOfBox(52, 24.5, 33.8, 63, 37.5, 36.8);
+            let s = '';
+            if (k <= 0.02) {
+              s = box(52, 24.5, 33.8, 63, 37.5, 36.8, DARK, toneI, 0.95) + hullInk(pts8, 1.3);
+            } else {
+              const nearA = 1 - 0.75 * k;
+              s = boxFarFaces(52, 24.5, 33.8, 63, 37.5, 36.8, DARK, 0.42 * k)
+                + `<g opacity="${f(k)}">${box(54, 27, 34.3, 61, 35, 36.2, M_EMERALD, toneI, 0.65)}</g>`
+                + `<g opacity="${f(nearA)}">${box(52, 24.5, 33.8, 63, 37.5, 36.8, DARK, toneI, 0.9)}</g>`
+                + hullInk(pts8, 1.3);
+            }
+            if (vis([0, 1, 0])) {
+              s += txY(57.5, 37.65, 34.6, 'CBM P-F', 1.65, beamHex, 800);
+            }
+            if (vis([0, -1, 0])) {
+              s += txNegY(57.5, 24.35, 34.6, 'CBM P-F', 1.65, beamHex, 800);
+            }
+            return s;
+          })(),
+        },
+        // Acelerómetro de vibración (y=26.5..29.5, z=36.8..42.4)
+        {
+          box: [[56.0, 26.0, 36.8], [59.5, 29.5, 42.6]],
+          svg: cyl(57.7, 27.7, 36.8, 38.4, 1.65, M_BRASS, toneI, 0.8, 10)
+            + cyl(57.7, 27.7, 38.4, 41.6, 1.25, M_STEEL, toneI, 0.8, 12)
+            + cyl(57.7, 27.7, 41.6, 42.5, 0.85, beamMat, toneI, 0.65, 10),
+        },
+        // Pirómetro IR (y=32.5..36.0, z=36.8..41.8)
+        {
+          box: [[56.0, 32.5, 36.8], [59.5, 36.0, 41.8]],
+          svg: cyl(57.7, 34.2, 36.8, 40.6, 1.4, DARK, toneI, 0.8, 12)
+            + cyl(57.7, 34.2, 40.6, 41.7, 1.1, beamMat, toneI, 0.7, 12),
+        },
+        // Antena de telemetría + baliza de estado (x=53.0..55.5, z=36.8..48.0)
+        {
+          box: [[52.8, 29.5, 36.8], [55.6, 32.5, 48.0]],
+          svg: cyl(54.2, 31.0, 36.8, 38.4, 1.35, M_STEEL, toneI, 0.75, 12)
+            + cyl(54.2, 31.0, 38.4, 45.4, 0.55, M_STEEL, toneI, 0.65, 10)
+            + cyl(54.2, 31.0, 45.4, 47.9, 1.35, beamMat, toneI, 0.85, 12),
+        },
+      ];
+
+      // Haz activo verde/amarillo/rojo alrededor de la baliza
+      const [bx, by] = P(54.2, 31.0, 46.7);
+      const glowRing = `<circle cx="${f(bx)}" cy="${f(by)}" r="${f((isAlertF ? 6.8 : 5.2) * INK_K)}" fill="${beamHex}" opacity="${isAlertF ? '0.32' : '0.24'}" pointer-events="none"/>`;
+
+      return act('cbm', byDepth(bParts) + glowRing);
+    }
+
+    // 6. Cabezal Compresor (x=66.5..92, y=20..42, z=8.5..38.5)
+    function renderCompressor(sim, palMat, k) {
+      const cy = 31, cz = 21.5;
+      const pistonZ = 22.0 + sim.pistonPhase * 5.5;
+
+      const compParts = [
+        // Eje de entrada desde rodamiento (x=66.5..70.5)
+        {
+          box: [[66.5, cy - 2.6, cz - 2.6], [70.5, cy + 2.6, cz + 2.6]],
+          svg: cylX(66.5, 70.5, cy, cz, 1.8, M_STEEL, toneI, 0.75, 14) + cylX(68.2, 70.2, cy, cz, 2.5, DARK, toneI, 0.75, 14),
+        },
+        // Cárter principal del compresor (x=70.5..89.5, y=22..40, z=8.5..25.5)
+        {
+          box: [[70.5, 22, 8.5], [89.5, 40, 25.5]],
+          svg: (() => {
+            const pts8 = ptsOfBox(70.5, 22, 8.5, 89.5, 40, 25.5);
+            if (k <= 0.02) {
+              let s = box(70.5, 22, 8.5, 89.5, 40, 25.5, palMat, tone, 1.05) + hullInk(pts8, 1.6);
+              if (vis([0, 1, 0])) s += txY(80, 40.2, 16.0, 'COMPRESOR', 2.0, '#fbfaf3', 800);
+              if (vis([0, -1, 0])) s += txNegY(80, 19.8, 16.0, 'COMPRESOR', 2.0, '#fbfaf3', 800);
+              return s;
+            }
+            const nearA = 1 - 0.78 * k;
+            let ins = '';
+            // Cigüeñal + biela interna visibles en Rayos X
+            ins += cylX(71.5, 87.5, cy, 16.8, 2.1, M_STEEL, toneI, 0.75, 14);
+            ins += cyl(80.0, cy, 15.5, 18.8, 3.2, M_BRASS, toneI, 0.7, 14);
+            ins += rod([80.0, cy, 17.5], [80.0, cy, pistonZ], 1.1, M_STEEL, toneI, 0.7, 1.1, 10);
+            return boxFarFaces(70.5, 22, 8.5, 89.5, 40, 25.5, palMat, 0.42 * k)
+              + `<g opacity="${f(k)}">${ins}</g>`
+              + `<g opacity="${f(nearA)}">${box(70.5, 22, 8.5, 89.5, 40, 25.5, palMat, tone, 0.95)}</g>`
+              + hullInk(pts8, 1.6);
+          })(),
+        },
+        // Cilindro vertical aleteado y culata (x=73..87, y=24..38, z=25.5..38.0)
+        {
+          box: [[73, 24, 25.5], [87, 38, 38.0]],
+          svg: (() => {
+            const cx = 80.0;
+            const ringA = on(PZ(25.5), ellUV(cx, cy, 6.0, 6.0, 20));
+            const ringB = on(PZ(35.2), ellUV(cx, cy, 6.0, 6.0, 20));
+            let s = '';
+            if (k <= 0.02) {
+              s += cyl(cx, cy, 25.5, 27.6, 5.8, M_STEEL, tone, 0.85, 20);
+              s += cyl(cx, cy, 27.6, 28.7, 6.7, M_STEEL, tone, 0.85, 20);
+              s += cyl(cx, cy, 28.7, 30.6, 5.8, M_STEEL, tone, 0.85, 20);
+              s += cyl(cx, cy, 30.6, 31.7, 6.7, M_STEEL, tone, 0.85, 20);
+              s += cyl(cx, cy, 31.7, 33.6, 5.8, M_STEEL, tone, 0.85, 20);
+              s += cyl(cx, cy, 33.6, 35.2, 6.7, M_STEEL, tone, 0.85, 20);
+              s += box(73.5, 24.5, 35.2, 86.5, 37.5, 37.8, DARK, toneI, 0.9);
+            } else {
+              const nearA = 1 - 0.78 * k;
+              s += `<g opacity="${f(0.45 * k)}">${loft(ringA, ringB, nr => mix(toneI(nr.map(v => -v), M_STEEL), '#f2efe7', 0.55), true)}</g>`;
+              s += `<g opacity="${f(k)}">${cyl(cx, cy, pistonZ, pistonZ + 3.8, 4.4, M_BRASS, toneI, 0.8, 16)}</g>`;
+              s += `<g opacity="${f(nearA)}">${cyl(cx, cy, 25.5, 35.2, 6.0, M_STEEL, tone, 0.9, 20)}${box(73.5, 24.5, 35.2, 86.5, 37.5, 37.8, DARK, toneI, 0.85)}</g>`;
+              s += hullInk([...ringA, ...ringB], 1.2);
+            }
+            return s;
+          })(),
+        },
+        // Brida de descarga + manómetro lateral (x=87.2..92.6, y=28..34, z=27..35)
+        {
+          box: [[87.2, 28, 27], [92.6, 34, 35.5]],
+          svg: (() => {
+            let gSvg = cylX(86.6, 90.8, cy, 30.5, 1.8, M_BRASS, toneI, 0.8, 12)
+              + cyl(90.5, cy, 26.5, 31.2, 1.5, M_BRASS, toneI, 0.75, 12)
+              + cyl(90.5, cy, 31.2, 34.4, 2.2, CERAMIC, toneI, 0.75, 14);
+            if (vis([0, 0, 1])) {
+              gSvg += `<path d="${pd([[90.5, cy, 34.48], [91.9, cy - 0.8, 34.48]], false)}" fill="none" stroke="#d6453a" stroke-width="1.15" stroke-linecap="round"/>`
+                + `<circle cx="${f(P(90.5, cy, 34.48)[0])}" cy="${f(P(90.5, cy, 34.48)[1])}" r="${f(0.75 * INK_K)}" fill="${INK}"/>`;
+            }
+            return gSvg;
+          })(),
+        },
+      ];
+
+      return act('compresor', byDepth(compParts));
+    }
+
+    // 7. Torre de Disponibilidad & Condición (x=101..120, y=16..38, z=4..66)
+    function renderConditionTower(rel, sim, k) {
+      const x0 = 101, x1 = 120, y0 = 16, y1 = 38;
+      const cx = 110.5, cy = 27.0;
+
+      // Altura de barra según simulación o Disponibilidad
+      const pctShow = sim.active ? sim.condPct : rel.availPct;
+      const barColMat = pctShow >= 95 ? M_GOOD : pctShow >= 88 ? M_AMBER : M_ALERT;
+      const barColHex = pctShow >= 95 ? '#8af0ae' : pctShow >= 88 ? '#f4b829' : '#ff9b8f';
+      const zBot = 14.5, zTop = 58.0;
+      const zFill = zBot + clampVal((pctShow - 50) / 50, 0.08, 1.0) * (zTop - zBot - 1.5);
+      const zFillSim = sim.active ? zBot + clampVal(sim.condPct / 100, 0.06, 1.0) * (zTop - zBot - 1.5) : zFill;
+
+      // Pedestal (z=4..14)
+      let pedSvg = '';
+      const pedPts = ptsOfBox(x0, y0, 4, x1, y1, 14);
+      const pedFaces = alpha => {
+        let det = '';
+        const aTxt = `DISP ${rel.availPct.toFixed(1)}%`;
+        const rTxt = `R(${rel.tMision}) ${rel.relPct.toFixed(1)}%`;
+        if (vis([0, 1, 0])) {
+          det += shape([[x0 + 1.8, y1 + 0.14, 5.5], [x1 - 1.8, y1 + 0.14, 5.5], [x1 - 1.8, y1 + 0.14, 12.4], [x0 + 1.8, y1 + 0.14, 12.4]], '#1d2a26', 0.85);
+          det += txY(cx, y1 + 0.28, 7.6, aTxt, 2.05, barColHex, 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[x0 + 1.8, y0 - 0.14, 5.5], [x1 - 1.8, y0 - 0.14, 5.5], [x1 - 1.8, y0 - 0.14, 12.4], [x0 + 1.8, y0 - 0.14, 12.4]], '#1d2a26', 0.85);
+          det += txNegY(cx, y0 - 0.28, 7.6, rTxt, 1.95, '#f4b829', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        pedSvg = box(x0, y0, 4, x1, y1, 14, DARK, tone, 1.05) + pedFaces(1) + hullInk(pedPts, 1.7);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        pedSvg = boxFarFaces(x0, y0, 4, x1, y1, 14, DARK, 0.42 * k)
+          + `<g opacity="${f(k)}">${box(104, 21, 5.5, 117, 33, 12.5, M_EMERALD, toneI, 0.7)}${cyl(107, 27, 6.2, 13.0, 1.5, M_BRASS, toneI, 0.65, 12)}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, 4, x1, y1, 14, DARK, tone, 0.95)}</g>`
+          + pedFaces(nearA) + hullInk(pedPts, 1.7);
+      }
+
+      // Columna transparente de Disponibilidad / Condición (z=14..59)
+      const rGlass = 6.4;
+      const Aglass = on(PZ(14.5), ellUV(cx, cy, rGlass, rGlass, 20));
+      const Bglass = on(PZ(58.5), ellUV(cx, cy, rGlass, rGlass, 20));
+      const ringWC = on(PZ(zBot + ((98.5 - 50) / 50) * (zTop - zBot - 1.5)), ellUV(cx, cy, rGlass + 0.3, rGlass + 0.3, 20));
+      const ring95 = on(PZ(zBot + ((95.0 - 50) / 50) * (zTop - zBot - 1.5)), ellUV(cx, cy, rGlass + 0.25, rGlass + 0.25, 20));
+
+      let colSvg = '';
+      colSvg += `<g opacity="${f(0.42 * (1 - 0.30 * k))}">${loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.24), true)}</g>`;
+      // Núcleo barra y vástago interno en Rayos X
+      if (k > 0.02) {
+        colSvg += `<g opacity="${f(k)}">${cyl(cx, cy, 14.0, 58.0, 0.9, M_STEEL, toneI, 0.6, 10)}${cyl(cx, cy, zFillSim - 1.0, zFillSim + 1.0, 2.5, M_BRASS, toneI, 0.7, 12)}</g>`;
+      }
+      colSvg += `<g opacity="${f(k > 0.02 ? 1 - 0.34 * k : 0.93)}">${cyl(cx, cy, zBot, zFillSim, 4.4, barColMat, toneI, 0.9, 16)}</g>`;
+      colSvg += `<g opacity="${f(0.22 * (1 - 0.45 * k))}">${loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.36), false)}</g>`;
+      colSvg += `<path d="${pd(ringWC)}" fill="none" stroke="#24573e" stroke-width="1.25" stroke-dasharray="2.5 2"/>`;
+      colSvg += `<path d="${pd(ring95)}" fill="none" stroke="#cf891d" stroke-width="1.05" stroke-dasharray="2 2"/>`;
+      colSvg += hullInk([...Aglass, ...Bglass], 1.15);
+
+      // Corona superior y domo baliza (z=58.5..66)
+      let capSvg = cyl(cx, cy, 58.5, 61.8, 7.0, DARK, toneI, 0.95, 20)
+        + cyl(cx, cy, 61.8, 66.0, 2.6, barColMat, toneI, 0.9, 14);
+      if (vis([0, 0, 1])) {
+        capSvg += txTop(cx, cy, 62.0, sim.active ? `${Math.round(sim.condPct)}%` : `${rel.availPct.toFixed(1)}%`, 2.6, '#fbfaf3', 800);
+      }
+
+      return act('torre', pedSvg + colSvg + capSvg);
+    }
+
+    // 8. Carro / Estación Portátil de Diagnóstico CBM (x=28..76, y=50..64, z=4..21)
+    function renderDiagnosticCart(rel, sim, palMat, k) {
+      const x0 = 32, x1 = 72, y0 = 51, y1 = 63, z0 = 6.5, z1 = 15.2;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let out = '';
+
+      // 4 ruedas giratorias sobre piso (z=4..6.5)
+      for (const wx of [36, 68]) {
+        out += wheelY(wx, y0 + 0.4, y0 + 2.2, 5.25, 1.25, 0.65);
+        out += wheelY(wx, y1 - 2.2, y1 - 0.4, 5.25, 1.25, 0.65);
+      }
+
+      // Gabinete principal
+      if (k <= 0.02) {
+        out += box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0) + hullInk(pts8, 1.5);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        out += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">${box(36, 53.5, 7.8, 52, 60.5, 13.8, M_EMERALD, toneI, 0.7)}${box(55, 53.5, 7.8, 68, 60.5, 13.8, M_BRASS, toneI, 0.7)}</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.95)}</g>`;
+        out += hullInk(pts8, 1.5);
+      }
+
+      // Pantalla frontal / trasera de Costo y MTBF/MTTR
+      const cTxt = `$${fmtInt(rel.costMonth)}/m  MTTR ${rel.mttrEff.toFixed(1)}h`;
+      const cCol = rel.policy === 'predictivo' ? '#8af0ae' : rel.policy === 'preventivo' ? '#f4b829' : '#ff9b8f';
+      if (vis([0, 1, 0])) {
+        out += shape([[35, y1 + 0.14, 8.2], [69, y1 + 0.14, 8.2], [69, y1 + 0.14, 13.6], [35, y1 + 0.14, 13.6]], '#1d2a26', 0.8);
+        out += txY(52, y1 + 0.28, 9.8, cTxt, 2.0, cCol, 800);
+      }
+      if (vis([0, -1, 0])) {
+        out += shape([[35, y0 - 0.14, 8.2], [69, y0 - 0.14, 8.2], [69, y0 - 0.14, 13.6], [35, y0 - 0.14, 13.6]], '#1d2a26', 0.8);
+        out += txNegY(52, y0 - 0.28, 9.8, cTxt, 2.0, cCol, 800);
+      }
+
+      // Consola osciloscopio P-F + rodamiento de repuesto sobre el carro (z=15.2..20.5)
+      out += box(35, 53.5, 15.2, 51, 60.5, 20.4, M_STEEL, toneI, 0.85);
+      if (vis([0, 1, 0])) {
+        out += shape([[36.5, 60.62, 16.0], [49.5, 60.62, 16.0], [49.5, 60.62, 19.6], [36.5, 60.62, 19.6]], '#1d2a26', 0.65);
+        out += txY(43, 60.75, 17.0, `INSP ${rel.inspH}h`, 1.75, rel.ruleOk ? '#8af0ae' : '#ff9b8f', 800);
+      }
+      // Rodamiento nuevo de repuesto listo en bandeja
+      out += cyl(61.5, 57.0, 15.2, 17.6, 3.2, M_BLUE, toneI, 0.75, 14);
+      out += cyl(61.5, 57.0, 15.2, 17.7, 1.5, DARK, toneI, 0.65, 12);
+
+      return act('carro', out);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeRelScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const rel = computeRel(st);
+      const sim = getSimMetrics(st, rel);
+
+      let s = '';
+      // 1. Tablero de planta base
+      s += board(...SC_BRD, BOARD);
+
+      // 2. Zona técnica base en piso (antes de las sombras para no cortarlas)
+      s += fill(pd(on(PZ(4.02), rectUV(8, 17, 96, 45))), '#e5dfd3');
+
+      // 3. Sombras proyectadas sobre el tablero (recortadas a SC_BTOP)
+      const shadows = [
+        ptsOfBox(10, 19, 4, 94, 43, 8.5),
+        ptsOfBox(12, 21, 8.5, 38, 41, 35),
+        ptsOfBox(38.8, 25.5, 12, 48.2, 36.5, 27.8),
+        ptsOfBox(49, 21.5, 8.5, 66, 40.5, 48),
+        ptsOfBox(67, 20, 8.5, 92, 42, 38),
+        ptsOfBox(101, 16, 4, 120, 38, 65),
+        ptsOfBox(32, 51, 4, 72, 63, 20.4),
+      ];
+      s += clipTo(SC_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 4. Contornos técnicos y ductos de señal en piso (sobre la sombra, z=4.06)
+      s += line([[8, 17, 4.06], [96, 17, 4.06], [96, 45, 4.06], [8, 45, 4.06], [8, 17, 4.06]], 0.7);
+      s += line([[94, 27, 4.06], [101, 27, 4.06]], 1.1);
+      s += line([[57.5, 43, 4.06], [57.5, 47.5, 4.06], [52, 47.5, 4.06], [52, 51, 4.06]], 0.95);
+
+      // 4. Ensambles disjuntos ordenados 360° por byDepth
+      const sceneParts = [
+        { box: [[10, 19, 4], [94, 43, 8.5]], svg: renderSkid(k) },
+        { box: [[12, 20, 8.5], [38.2, 42, 30.5]], svg: renderMotor(sim, palMat, k) },
+        { box: [[20, 26.5, 30.5], [30, 35.5, 36.0]], svg: renderMotorJBox(k) },
+        { box: [[38.2, 24, 8.5], [48.8, 38, 28.5]], svg: renderCoupling(rel, sim, palMat, k) },
+        { box: [[49, 21, 8.5], [66, 41, 30.5]], svg: renderBearing(rel, sim, palMat, k) },
+        { box: [[50.5, 22.5, 30.5], [64.5, 39.5, 48.0]], svg: renderCBMBridge(rel, sim, k) },
+        { box: [[66.5, 20, 8.5], [92, 42, 38.5]], svg: renderCompressor(sim, palMat, k) },
+        { box: [[101, 16, 4], [120, 38, 66.2]], svg: renderConditionTower(rel, sim, k) },
+        { box: [[31, 50, 4], [73, 64, 21.0]], svg: renderDiagnosticCart(rel, sim, palMat, k) },
+      ];
+
+      s += byDepth(sceneParts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial (Correctivo base, valores alineados a step) ---------- */
+    const initState = {
+      pal: 'tomato',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      policy: 'correctivo',
+      mtbf_h: 120,
+      mttr_h: 18,
+      t_mision: 72,
+      insp_h: 96,
+      simPhase: null,
+    };
+
+    let ui = null;
+
+    /* ---------- Diagramas SVG Duales Vivos (viewBox="0 0 740 248") ---------- */
+    function buildLiveDiagrams(st) {
+      const rel = computeRel(st);
+      const sim = getSimMetrics(st, rel);
+      const pol = POLICIES[rel.policy];
+
+      /* PANEL IZQUIERDO (x: 10..356): Curva P-F (Condición física % vs. Horas) */
+      const px0 = 48, px1 = 342, py0 = 54, py1 = 196;
+      const pW = px1 - px0, pH = py1 - py0;
+      const tMaxPlot = 240;
+
+      const xOfH = h => px0 + clampVal(h / tMaxPlot, 0, 1) * pW;
+      const yOfCond = c => py1 - clampVal(c / 100, 0, 1) * pH;
+
+      const pfPts = [];
+      for (let i = 0; i <= 60; i++) {
+        const hv = (i / 60) * tMaxPlot;
+        pfPts.push(`${xOfH(hv).toFixed(1)},${yOfCond(pfConditionAt(hv)).toFixed(1)}`);
+      }
+
+      const xPtP = xOfH(80);
+      const yPtP = yOfCond(pfConditionAt(80));
+      const xPtF = xOfH(200);
+      const yPtF = yOfCond(pfConditionAt(200));
+
+      // Barras verticales de inspección CBM (cada inspH horas)
+      const inspCol = rel.ruleOk ? '#24573e' : '#c8281e';
+      const inspLines = [];
+      for (let ih = rel.inspH; ih < tMaxPlot; ih += rel.inspH) {
+        const ix = xOfH(ih);
+        const insidePF = ih >= 80 && ih <= 200;
+        inspLines.push(`
+          <line x1="${ix.toFixed(1)}" y1="${py0}" x2="${ix.toFixed(1)}" y2="${py1}"
+                stroke="${inspCol}" stroke-width="${insidePF ? '1.35' : '0.95'}"
+                stroke-dasharray="3.5 2.5" stroke-opacity="${insidePF ? '0.92' : '0.52'}"/>
+        `);
+      }
+
+      // Marcador de intervención según política
+      let policyMarkSvg = '';
+      if (rel.policy === 'correctivo') {
+        policyMarkSvg = `<circle cx="${xPtF.toFixed(1)}" cy="${yPtF.toFixed(1)}" r="4.2" fill="#e2483d" stroke="#231e16" stroke-width="1.2"/>
+          <rect x="${(xPtF - 52).toFixed(1)}" y="${(yPtF + 3).toFixed(1)}" width="45" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
+          <text x="${(xPtF - 8).toFixed(1)}" y="${(yPtF + 11.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#8c2a19">RTF en F</text>`;
+      } else if (rel.policy === 'preventivo') {
+        const xPM = xOfH(176), yPM = yOfCond(pfConditionAt(176));
+        policyMarkSvg = `<circle cx="${xPM.toFixed(1)}" cy="${yPM.toFixed(1)}" r="3.8" fill="#f4b829" stroke="#231e16" stroke-width="1.2"/>
+          <rect x="${(xPM - 42).toFixed(1)}" y="${(yPM - 15).toFixed(1)}" width="36" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
+          <text x="${(xPM - 7).toFixed(1)}" y="${(yPM - 6.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#7c4e0d">PM fijo</text>`;
+      } else {
+        const tDet = Math.min(188, 80 + rel.inspH * 0.72);
+        const xDet = xOfH(tDet), yDet = yOfCond(pfConditionAt(tDet));
+        policyMarkSvg = `<circle cx="${xDet.toFixed(1)}" cy="${yDet.toFixed(1)}" r="4.0" fill="${inspCol}" stroke="#231e16" stroke-width="1.2"/>
+          <rect x="${(xDet + 5).toFixed(1)}" y="${(yDet - 14).toFixed(1)}" width="54" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
+          <text x="${(xDet + 7).toFixed(1)}" y="${(yDet - 6).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="7.4" font-weight="800" fill="${inspCol}">CBM (${Math.round(rel.pfCapture * 100)}%)</text>`;
+      }
+
+      // Marcador animado si corre simulación P->F
+      let simMarkerLeft = '';
+      if (sim.active) {
+        const sx = xOfH(sim.tHours);
+        const sy = yOfCond(sim.condPct);
+        const dotCol = sim.atF ? '#e2483d' : sim.captured ? '#43c25c' : '#f4b829';
+        simMarkerLeft = `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.5" fill="${dotCol}" stroke="#231e16" stroke-width="1.3"/>`;
+      }
+
+      /* PANEL DERECHO (x: 374..730): Confiabilidad R(t) = e^(-t/MTBF) (0..240h) */
+      const rx0 = 418, rx1 = 716, ry0 = 54, ry1 = 194;
+      const rW = rx1 - rx0, rH = ry1 - ry0;
+
+      const xOfRT = h => rx0 + clampVal(h / tMaxPlot, 0, 1) * rW;
+      const yOfRel = pct => ry1 - clampVal(pct / 100, 0, 1) * rH;
+
+      const ptsBaseRel = [], ptsEffRel = [];
+      for (let i = 0; i <= 50; i++) {
+        const hv = (i / 50) * tMaxPlot;
+        const rBase = Math.exp(-hv / rel.mtbfBase) * 100;
+        const rEff = Math.exp(-hv / rel.mtbfEff) * 100;
+        const xStr = xOfRT(hv).toFixed(1);
+        ptsBaseRel.push(`${xStr},${yOfRel(rBase).toFixed(1)}`);
+        ptsEffRel.push(`${xStr},${yOfRel(rEff).toFixed(1)}`);
+      }
+
+      // Área sombreada de ganancia en confiabilidad respecto a base correctiva
+      const areaGainPts = [...ptsEffRel, ...ptsBaseRel.slice().reverse()];
+
+      const xMis = xOfRT(rel.tMision);
+      const yMis = yOfRel(rel.relPct);
+      const yMisBase = yOfRel(rel.relBasePct);
+      const misAnchor = xMis > rx1 - 68 ? 'end' : xMis < rx0 + 68 ? 'start' : 'middle';
+      const lblX = misAnchor === 'end' ? xMis - 4 : misAnchor === 'start' ? xMis + 4 : xMis;
+      const lblY = clampVal(yMis - 10, ry0 + 11, ry1 - 16);
+      const pillW = 84;
+      const pillX = misAnchor === 'end' ? lblX - pillW : misAnchor === 'start' ? lblX : lblX - pillW / 2;
+
+      const badgeOk = rel.availPct >= 97;
+      const badgeText = rel.policy === 'predictivo' && rel.ruleOk
+        ? `CBM 100% captura P–F · A = ${rel.availPct.toFixed(1)}% · $${fmtInt(rel.costMonth)}/mes`
+        : rel.policy === 'correctivo'
+          ? `Reactivo RTF · $${fmtInt(rel.costMonth)}/mes (${rel.downH.toFixed(0)}h paro)`
+          : `${pol.short} · A = ${rel.availPct.toFixed(1)}% · Captura P–F ${Math.round(rel.pfCapture * 100)}%`;
+
+      return `
+        <div class="rel-extra-head">
+          <span class="rel-extra-title">Curva <span style="text-transform:none">P–F</span> (Inspección <span style="text-transform:none">CBM</span>) &amp; Confiabilidad <span style="text-transform:none">R(t) = e<sup>−t/MTBF</sup></span></span>
+          <span class="rel-extra-badge ${badgeOk ? '' : 'warn'}">${badgeText}</span>
+        </div>
+
+        <svg class="rel-svg" viewBox="0 0 740 248" role="img" aria-label="Curva P-F con intervalos de inspección a la izquierda y curva exponencial de confiabilidad R(t) a la derecha">
+          <defs>
+            <clipPath id="rel-pf-clip">
+              <rect x="${px0}" y="${py0}" width="${pW}" height="${pH}"/>
+            </clipPath>
+            <clipPath id="rel-rt-clip">
+              <rect x="${rx0}" y="${ry0}" width="${rW}" height="${rH}"/>
+            </clipPath>
+          </defs>
+
+          <!-- PANEL IZQUIERDO: Curva P-F (x: 10..356) -->
+          <rect x="10" y="8" width="346" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">CURVA P–F (CONDICIÓN FÍSICA vs. HORAS)</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">Ventana P–F = ${PF_H}h · Inspección = ${rel.inspH}h (${rel.ruleOk ? '≤ PF/2 ✓' : '> PF/2 !'})</text>
+
+          <line x1="${px0}" y1="${py0}" x2="${px0}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${px0}" y1="${py1}" x2="${px1}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
+          <text x="${px0 - 5}" y="${py1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">0%</text>
+          <text x="${px0 - 5}" y="${(yOfCond(50) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">50%</text>
+          <text x="${px0 - 5}" y="${py0 + 6}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">100%</text>
+
+          ${[0, 80, 140, 200, 240].map(ht => `
+            <line x1="${xOfH(ht).toFixed(1)}" y1="${py1}" x2="${xOfH(ht).toFixed(1)}" y2="${py1 + 3}" stroke="#857d6e" stroke-width="0.9"/>
+            <text x="${xOfH(ht).toFixed(1)}" y="${py1 + 13}" text-anchor="${ht === 240 ? 'end' : ht === 0 ? 'start' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" fill="#6c6558">${ht}h</text>
+          `).join('')}
+
+          <g clip-path="url(#rel-pf-clip)">
+            <!-- Zona sombreada de ventana P-F (80h..200h) -->
+            <rect x="${xPtP.toFixed(1)}" y="${py0}" width="${(xPtF - xPtP).toFixed(1)}" height="${pH}" fill="#f4b829" fill-opacity="0.14"/>
+            <!-- Barras verticales de inspección CBM -->
+            ${inspLines.join('')}
+            <!-- Curva P-F -->
+            <polyline fill="none" stroke="#231e16" stroke-width="2.1" points="${pfPts.join(' ')}"/>
+            <!-- Puntos P y F -->
+            <circle cx="${xPtP.toFixed(1)}" cy="${yPtP.toFixed(1)}" r="3.4" fill="#f4b829" stroke="#231e16" stroke-width="1.2"/>
+            <circle cx="${xPtF.toFixed(1)}" cy="${yPtF.toFixed(1)}" r="3.4" fill="#e2483d" stroke="#231e16" stroke-width="1.2"/>
+            ${policyMarkSvg}
+            ${simMarkerLeft}
+          </g>
+
+          <!-- Etiquetas claras P, F y regla PF/2 con halo legible -->
+          <rect x="${(xPtP - 47).toFixed(1)}" y="${(yPtP + 5).toFixed(1)}" width="42" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
+          <text x="${(xPtP - 7).toFixed(1)}" y="${(yPtP + 13.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#7c4e0d">P (80h)</text>
+          <rect x="${(xPtF + 3).toFixed(1)}" y="${(yPtF - 17).toFixed(1)}" width="45" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
+          <text x="${(xPtF + 5).toFixed(1)}" y="${(yPtF - 8.5).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#8c2a19">F (200h)</text>
+          <rect x="${(((xPtP + xPtF) / 2) - 46).toFixed(1)}" y="${py0 + 2}" width="92" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.86"/>
+          <text x="${((xPtP + xPtF) / 2).toFixed(1)}" y="${py0 + 10.5}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="#6c6558">Ventana P–F = 120 h</text>
+
+          <line x1="20" y1="217" x2="346" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
+          <rect x="20" y="224" width="8" height="8" rx="1" fill="${inspCol}"/>
+          <text x="32" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">Inspección ${rel.inspH}h (${rel.ruleOk ? 'segura ≤60h' : 'riesgo >60h'})</text>
+          <text x="346" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="${inspCol}">Captura: ${Math.round(rel.pfCapture * 100)}%</text>
+
+          <!-- PANEL DERECHO: Confiabilidad R(t) (x: 374..730) -->
+          <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">CONFIABILIDAD R(t) = e^(−t/MTBF) · 0..240 h</text>
+          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">MTBF eff = ${rel.mtbfEff.toFixed(0)} h · MTTR eff = ${rel.mttrEff.toFixed(1)} h · λ = ${(rel.lam * 1000).toFixed(2)}×10⁻³/h</text>
+
+          <line x1="${rx0}" y1="${ry0}" x2="${rx0}" y2="${ry1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${rx0}" y1="${ry1}" x2="${rx1}" y2="${ry1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${rx0}" y1="${yOfRel(50).toFixed(1)}" x2="${rx1}" y2="${yOfRel(50).toFixed(1)}" stroke="#e6e1d4" stroke-width="0.8"/>
+
+          <text x="${rx0 - 5}" y="${ry1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">0%</text>
+          <text x="${rx0 - 5}" y="${(yOfRel(50) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">50%</text>
+          <text x="${rx0 - 5}" y="${ry0 + 6}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">100%</text>
+
+          ${[0, 72, 144, 240].map(ht => `
+            <line x1="${xOfRT(ht).toFixed(1)}" y1="${ry1}" x2="${xOfRT(ht).toFixed(1)}" y2="${ry1 + 3}" stroke="#857d6e" stroke-width="0.9"/>
+            <text x="${xOfRT(ht).toFixed(1)}" y="${ry1 + 13}" text-anchor="${ht === 240 ? 'end' : ht === 0 ? 'start' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" fill="#6c6558">${ht}h</text>
+          `).join('')}
+
+          <g clip-path="url(#rel-rt-clip)">
+            ${rel.policy !== 'correctivo' ? `<polygon fill="#93d3b0" fill-opacity="0.30" points="${areaGainPts.join(' ')}"/>` : ''}
+            <!-- Línea punteada caso base correctivo -->
+            <polyline fill="none" stroke="#857d6e" stroke-width="1.4" stroke-dasharray="4 3" points="${ptsBaseRel.join(' ')}"/>
+            <!-- Curva política actual -->
+            <polyline fill="none" stroke="${pol.col}" stroke-width="2.2" points="${ptsEffRel.join(' ')}"/>
+            <!-- Marcador vertical t_mision -->
+            <line x1="${xMis.toFixed(1)}" y1="${ry0}" x2="${xMis.toFixed(1)}" y2="${ry1}" stroke="#231e16" stroke-width="1.0" stroke-dasharray="2.5 2"/>
+            ${rel.policy !== 'correctivo' ? `<circle cx="${xMis.toFixed(1)}" cy="${yMisBase.toFixed(1)}" r="2.8" fill="#857d6e"/>` : ''}
+            <circle cx="${xMis.toFixed(1)}" cy="${yMis.toFixed(1)}" r="4.2" fill="${pol.col}" stroke="#231e16" stroke-width="1.3"/>
+          </g>
+
+          <!-- Halo legible para R(t) -->
+          <rect x="${pillX.toFixed(1)}" y="${(lblY - 9).toFixed(1)}" width="${pillW}" height="12" rx="2" fill="#fbf9f3" fill-opacity="0.92"/>
+          <text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="${misAnchor}" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="${pol.col}">R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%</text>
+
+          <!-- Barra inferior resumen A% y Costo/mes -->
+          <line x1="384" y1="217" x2="720" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
+          <rect x="384" y="224" width="8" height="8" rx="1" fill="${pol.col}"/>
+          <text x="396" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#231e16">Disp. A = ${rel.availPct.toFixed(1)}%</text>
+          <text x="556" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">--- Base RTF</text>
+          <text x="720" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="${rel.costMonth <= 8000 ? '#24573e' : '#8c2a19'}">Costo: $${fmtInt(rel.costMonth)}/mes</text>
+        </svg>
+
+        <div class="rel-check-strip">
+          <div class="rel-check-pill ${rel.ruleOk && rel.policy === 'predictivo' ? 'ok' : rel.policy === 'correctivo' ? 'warn' : ''}">
+            <strong>Regla <span class="sym">RCM</span> &amp; Paro Mensual (720 <span class="sym">h</span>)</strong>
+            ${rel.failMonth.toFixed(2)} intervenciones/mes · ${rel.downH.toFixed(1)} h paro/mes · captura P–F ${Math.round(rel.pfCapture * 100)}% (${rel.ruleOk ? 'intervalo ≤ 60 h ✓' : 'intervalo > 60 h'})
+          </div>
+          <div class="rel-check-pill ${rel.availPct >= 97 ? 'ok' : rel.availPct < 90 ? 'warn' : ''}">
+            <strong>Disponibilidad vs. Confiabilidad (<span class="sym">t=${rel.tMision}h</span>)</strong>
+            A = ${rel.availPct.toFixed(1)}% · R(${rel.tMision}h) = ${rel.relPct.toFixed(1)}% (base RTF ${rel.relBasePct.toFixed(1)}%) · ahorro $${fmtInt(Math.max(0, rel.costBase - rel.costMonth))}/mes
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's9_02_confiabilidad',
+      semester: 'Semestre 9–10 · Proyectos e Industria 4.0',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR',
+      subtitle: 'Modela el paso de mantenimiento correctivo (RTF) a preventivo y predictivo CBM usando la curva P-F, MTBF y MTTR.',
+      intuition: 'La confiabilidad R(t) mide la probabilidad de operar sin fallar durante una misión t y solo mejora reduciendo fallos (subiendo MTBF). La disponibilidad A combina confiabilidad y rapidez de reparación (MTTR). En CBM, inspeccionar al menos cada PF/2 (≤ 60 h) garantiza detectar la microfisura en P antes del colapso catastrófico en F.',
+      prev: { label: 'Pieza 19 · VPN, TIR y Equilibrio', href: '01-vpn-tir-equilibrio.html' },
+      next: { label: 'Pieza 21 · PLC, Sensores y SCADA', href: '03-automatizacion-plc-scada.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'mtbf_h',
+          label: 'MTBF base (h)',
+          min: 60, max: 300, step: 20, unit: 'h',
+          format: v => `${Math.round(v)} h`,
+        },
+        {
+          key: 'mttr_h',
+          label: 'MTTR base (h)',
+          min: 4, max: 36, step: 2, unit: 'h',
+          format: v => `${Math.round(v)} h`,
+        },
+        {
+          key: 't_mision',
+          label: 'Horizonte de misión (t)',
+          min: 24, max: 240, step: 24, unit: 'h',
+          format: v => `${Math.round(v)} h`,
+        },
+        {
+          key: 'insp_h',
+          label: 'Intervalo inspección CBM P-F',
+          min: 12, max: 144, step: 12, unit: 'h',
+          format: v => `${Math.round(v)} h`,
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_rtf_cost',
+          title: 'El costo oculto de operar hasta el fallo (RTF)',
+          summary: 'Compara el costo mensual y la disponibilidad del correctivo frente a estrategias planificadas.',
+          body: `
+            <p>En <strong>Mantenimiento Correctivo (RTF)</strong>, el compresor opera hasta sufrir el fallo funcional <code>F</code>. Con <code>MTBF = 120 h</code> y <code>MTTR = 18 h</code>, sufre más de <code>5</code> paradas imprevistas al mes (<code>~94 h</code> de lucro cesante) y su disponibilidad cae a <strong><code>87.0%</code></strong> (<code>~$64,174/mes</code>).</p>
+            <p>Cambia de política usando los botones sobre el diagrama 3D y observa cómo el costo mensual y las paradas no programadas caen drásticamente.</p>
+          `,
+          buttonLabel: 'Cargar caso base Correctivo (RTF)',
+          apply: (st, uiRef) => {
+            st.policy = 'correctivo';
+            st.mtbf_h = 120; st.mttr_h = 18; st.t_mision = 72; st.insp_h = 96;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Caso base RTF: A=87.0% · R(72h)=54.9% · ~$64,174/mes');
+          },
+          challengeTitle: 'Reto 1 · Abandona el correctivo',
+          challengeText: 'Saca el activo del mantenimiento correctivo y alcanza al menos <strong><code>Disponibilidad A ≥ 95.0%</code></strong> mediante mantenimiento preventivo o predictivo.',
+          check: st => {
+            const rel = computeRel(st);
+            return rel.policy !== 'correctivo' && rel.availPct >= 95.0 - 1e-6;
+          },
+          feedback: st => {
+            const rel = computeRel(st);
+            return `Política: ${POLICIES[rel.policy].short} · Disponibilidad A = ${rel.availPct.toFixed(1)}% (req. ≥ 95.0%) · Costo $${fmtInt(rel.costMonth)}/mes`;
+          },
+        },
+        {
+          id: 'l2_rcm_pf',
+          title: 'La regla de oro RCM: intervalo ≤ PF / 2',
+          summary: 'Asegura una captura 100% dentro de la ventana de degradación P–F de 120 horas.',
+          body: `
+            <p>Desde que aparece el fallo potencial <code>P</code> (detectable por vibración o pirómetro IR) hasta el fallo funcional <code>F</code> transcurre una ventana física <code>PF = 120 h</code> (5 días).</p>
+            <p>La regla de oro del <strong>Mantenimiento Centrado en Confiabilidad (RCM)</strong> fija el intervalo de inspección en <code>≤ PF / 2 = 60 h</code> para garantizar al menos dos lecturas antes del colapso. Con <code>insp = 96 h</code> la captura es solo <code>64%</code>; bájalo a <code>≤ 60 h</code> y observa el haz verde en el puente CBM.</p>
+          `,
+          buttonLabel: 'Cargar Predictivo con inspección lenta (96 h)',
+          apply: (st, uiRef) => {
+            st.policy = 'predictivo';
+            st.mtbf_h = 120; st.mttr_h = 18; st.t_mision = 72; st.insp_h = 96;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Predictivo con insp=96h (> PF/2): baja el intervalo a ≤ 60 h');
+          },
+          challengeTitle: 'Reto 2 · Captura 100% de la curva P–F',
+          challengeText: 'Activa <strong><code>Predictivo CBM</code></strong> y ajusta el intervalo de inspección a <strong><code>insp ≤ 60 h</code></strong> logrando una disponibilidad <strong><code>A ≥ 97.0%</code></strong>.',
+          check: st => {
+            const rel = computeRel(st);
+            return rel.policy === 'predictivo' && rel.inspH <= 60 && rel.availPct >= 97.0 - 1e-6;
+          },
+          feedback: st => {
+            const rel = computeRel(st);
+            return `Política: ${POLICIES[rel.policy].short} · Intervalo = ${rel.inspH} h (req. ≤ 60 h) · Captura P-F ${Math.round(rel.pfCapture * 100)}% · A = ${rel.availPct.toFixed(1)}% (req. ≥ 97.0%)`;
+          },
+        },
+        {
+          id: 'l3_rel_mission',
+          title: 'Confiabilidad en misión extendida (R(t) = e^-λt)',
+          summary: 'Aumenta el MTBF efectivo para sostener alta probabilidad de éxito en campañas largas.',
+          body: `
+            <p>La función exponencial de confiabilidad <code>R(t) = e^(−t / MTBF_eff)</code> decae rápidamente si la misión <code>t</code> se alarga sin elevar el <code>MTBF</code> efectivo.</p>
+            <p>Observa que reducir el <code>MTTR</code> mejora la disponibilidad <code>A</code>, pero <strong>NO cambia <code>R(t)</code></strong>: para proteger una campaña continua de <code>144 h</code> o más al <code>≥ 75%</code>, necesitas elevar el <code>MTBF</code> efectivo por encima de <code>501 h</code>.</p>
+          `,
+          buttonLabel: 'Probar misión larga (t = 144 h, MTBF = 120 h)',
+          apply: (st, uiRef) => {
+            st.policy = 'correctivo';
+            st.mtbf_h = 120; st.mttr_h = 18; st.t_mision = 144; st.insp_h = 60;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Misión t=144h en RTF: R(t)=30.1%. Activa CBM y sube MTBF base');
+          },
+          challengeTitle: 'Reto 3 · Campaña crítica de 144+ horas',
+          challengeText: 'Mantén un horizonte de misión <strong><code>t ≥ 144 h</code></strong> y eleva el <code>MTBF</code> / estrategia hasta lograr <strong><code>Confiabilidad R(t) ≥ 75.0%</code></strong>.',
+          check: st => {
+            const rel = computeRel(st);
+            return rel.tMision >= 144 && rel.relPct >= 75.0 - 1e-6;
+          },
+          feedback: st => {
+            const rel = computeRel(st);
+            return `t = ${rel.tMision} h (req. ≥ 144 h) · MTBF eff = ${Math.round(rel.mtbfEff)} h · R(t) = ${rel.relPct.toFixed(1)}% (req. ≥ 75.0%)`;
+          },
+        },
+        {
+          id: 'l4_world_class',
+          title: 'Clase Mundial: disponibilidad ≥ 98.5% y bajo costo',
+          summary: 'Integra CBM (≤ 60 h), mejora de confiabilidad (MTBF) y mantenimiento ágil (MTTR).',
+          body: `
+            <p>Las plantas de clase mundial atacan los dos frentes simultáneamente: <strong>ingeniería de confiabilidad</strong> para espaciar fallos (<code>MTBF</code> alto + monitoreo <code>CBM ≤ 60 h</code>) y <strong>mantenibilidad</strong> con repuestos listos y diagnóstico previo para reducir el <code>MTTR</code>.</p>
+            <p>Combina ambos ejes hasta superar <code>98.5%</code> de disponibilidad con un presupuesto mensual inferior a <code>$8,000/mes</code>.</p>
+          `,
+          buttonLabel: 'Cargar escenario inicial a optimizar',
+          apply: (st, uiRef) => {
+            st.policy = 'preventivo';
+            st.mtbf_h = 120; st.mttr_h = 20; st.t_mision = 72; st.insp_h = 72;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Activa Predictivo CBM (insp ≤ 60h), sube MTBF y reduce MTTR');
+          },
+          challengeTitle: 'Reto 4 · Operación Clase Mundial',
+          challengeText: 'Combina <strong><code>Predictivo CBM</code></strong> con <strong><code>insp ≤ 60 h</code></strong>, alto <code>MTBF</code> y bajo <code>MTTR</code> hasta lograr <strong><code>A ≥ 98.5%</code></strong> y <strong><code>Costo ≤ $8,000/mes</code></strong>.',
+          check: st => {
+            const rel = computeRel(st);
+            return rel.policy === 'predictivo' && rel.inspH <= 60 && rel.availPct >= 98.5 - 1e-6 && rel.costMonth <= 8000 + 1e-6;
+          },
+          feedback: st => {
+            const rel = computeRel(st);
+            return `CBM (${rel.inspH}h ≤60) · A = ${rel.availPct.toFixed(1)}% (req. ≥ 98.5%) · Costo = $${fmtInt(rel.costMonth)}/mes (req. ≤ $8,000)`;
+          },
+        },
+      ],
+
+      formulaHTML: st => {
+        const rel = computeRel(st);
+        const capPct = Math.round(rel.pfCapture * 100);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Modelo P–F, MTBF, MTTR y Disponibilidad</div>
+            <div>Operación continua: <code>720 h/mes</code> · Ventana física <code>P–F = ${PF_H} h</code> · Política: <strong>${POLICIES[rel.policy].label}</strong>.</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Captura en Curva P–F (Regla RCM ≤ PF/2):</strong><br>
+              <code>pfCapture = ${rel.inspH <= 60 ? '1.00 (insp ≤ 60 h)' : `max(0.2, 1 − (${rel.inspH}−60)/100) = ${rel.pfCapture.toFixed(2)}`}</code> → <strong>${capPct}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Parámetros Efectivos (MTBF_eff y MTTR_eff):</strong><br>
+              <code>MTBF_eff</code> = <strong>${rel.mtbfEff.toFixed(1)} h</strong> (base ${rel.mtbfBase} h) · <code>MTTR_eff</code> = <strong>${rel.mttrEff.toFixed(1)} h</strong> (base ${rel.mttrBase} h)
+            </div>
+            <div class="formula-var">
+              <strong>3. Disponibilidad Operacional (A):</strong><br>
+              <code>A = MTBF_eff / (MTBF_eff + MTTR_eff) = ${rel.mtbfEff.toFixed(1)} / (${rel.mtbfEff.toFixed(1)} + ${rel.mttrEff.toFixed(1)})</code> = <strong>${rel.availPct.toFixed(2)}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Confiabilidad Exponencial R(t):</strong><br>
+              <code>λ = 1 / MTBF_eff = ${(rel.lam * 1000).toFixed(3)}×10⁻³ fallos/h</code><br>
+              <code>R(${rel.tMision} h) = e^(−λ·${rel.tMision})</code> = <strong>${rel.relPct.toFixed(1)}%</strong>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Fallos / Mes</div>
+              <div class="v">${rel.failMonth.toFixed(2)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Horas Paro / Mes</div>
+              <div class="v">${rel.downH.toFixed(1)} h</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Captura <span class="sym">P–F</span></div>
+              <div class="v">${capPct}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Costo Total / Mes</div>
+              <div class="v">$${fmtInt(rel.costMonth)}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const rel = computeRel(st);
+        const sim = getSimMetrics(st, rel);
+        if (sim.active) {
+          const stateTxt = sim.atF
+            ? 'alcanzó el <strong>fallo funcional F</strong> con alarma roja y parada de emergencia.'
+            : sim.captured
+              ? 'fue interceptada a tiempo por el <strong>puente CBM</strong> tras el punto P antes de llegar a F.'
+              : sim.atP
+                ? 'cruzó el <strong>punto P (80 h)</strong>: la microfisura en el rodamiento ya es detectable por vibración e IR.'
+                : 'opera en la meseta sana previa al fallo potencial P.';
+          return `<strong>Degradación P→F (${Math.round(sim.tHours)} h / 240 h · Condición ${Math.round(sim.condPct)}%):</strong> la máquina ${stateTxt}`;
+        }
+        if (rel.policy === 'correctivo') {
+          return `<strong>Operación reactiva (RTF):</strong> sin sensores preventivos el activo falla ~<strong>${rel.failMonth.toFixed(1)} veces/mes</strong> (${rel.downH.toFixed(1)} h de paro), dejando <code>A = ${rel.availPct.toFixed(1)}%</code> y un costo de <code>$${fmtInt(rel.costMonth)}/mes</code>.`;
+        }
+        if (rel.policy === 'preventivo') {
+          return `<strong>Mantenimiento Preventivo (PM):</strong> reduce las paradas a <strong>${rel.downH.toFixed(1)} h/mes</strong> (<code>A = ${rel.availPct.toFixed(1)}%</code>), pero reemplaza componentes por calendario con un costo de <code>$${fmtInt(rel.costMonth)}/mes</code>.`;
+        }
+        return `<strong>Predictivo CBM (${rel.ruleOk ? 'intervalo óptimo ≤ 60 h' : 'intervalo lento > 60 h'}):</strong> captura <strong>${Math.round(rel.pfCapture * 100)}%</strong> de la ventana P–F, eleva <code>MTBF_eff = ${rel.mtbfEff.toFixed(0)} h</code>, acorta <code>MTTR_eff = ${rel.mttrEff.toFixed(1)} h</code> y ahorra <strong>$${fmtInt(Math.max(0, rel.costBase - rel.costMonth))}/mes</strong> frente al correctivo.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_pf_half',
+          q: 'Si la ventana física P–F de un rodamiento crítico es 120 horas, ¿por qué la regla RCM recomienda un intervalo de inspección CBM ≤ 60 horas (PF/2)?',
+          options: [
+            'Para duplicar la velocidad de giro del motor eléctrico durante la inspección.',
+            'Para garantizar que al menos dos lecturas caigan dentro de la ventana P–F y capturar la falla antes del punto F.',
+            'Porque los sensores de vibración se descalibran automáticamente después de 60 horas.'
+          ],
+          answer: 1,
+          explain: 'Un intervalo ≤ PF/2 asegura que, sin importar en qué instante posterior a la última inspección comience la microfisura P, habrá al menos una o dos mediciones útiles antes de alcanzar el fallo funcional F.',
+        },
+        {
+          id: 'q2_avail_vs_rel',
+          q: 'Una planta logra reducir a la mitad el tiempo de reparación (MTTR: 18 h → 9 h) manteniendo constante el MTBF. ¿Qué ocurre con la Disponibilidad (A) y con la Confiabilidad R(t)?',
+          options: [
+            'Aumentan tanto la Disponibilidad A como la Confiabilidad R(t) exactamente en el mismo porcentaje.',
+            'No cambia ninguna de las dos porque dependen únicamente de la ventana P–F.',
+            'Sube la Disponibilidad A = MTBF/(MTBF+MTTR), pero R(t) = e^(−t/MTBF) permanece idéntica.'
+          ],
+          answer: 2,
+          explain: 'Reparar más rápido (bajar MTTR) recupera el equipo antes y eleva A, pero no reduce la tasa de fallos λ = 1/MTBF, por lo que R(t) = e^(−t/MTBF) no varía.',
+        },
+        {
+          id: 'q3_exp_mtbf',
+          q: 'En la distribución exponencial R(t) = e^(−t/MTBF), ¿cuál es exactamente la probabilidad de que un activo sobreviva sin fallar hasta un tiempo de misión t igual a su MTBF (t = MTBF)?',
+          options: [
+            'e^(−1) ≈ 36.8%, debido a la asimetría hacia la derecha de la distribución exponencial.',
+            'Exactamente 50.0%, porque el MTBF es la mediana de las fallas.',
+            'Exactamente 63.2%, porque e^(−1) representa la confiabilidad acumulada.'
+          ],
+          answer: 0,
+          explain: 'Al evaluar t = MTBF en R(t) = e^(−t/MTBF) resulta e^(−1) ≈ 0.3679 (36.8%). El 63.2% restante (1 − e^−1) ya habrá fallado antes de alcanzar el MTBF.',
+        },
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Motor eléctrico & rotor (75 kW)',
+          role: 'Carcasa aleteada con caja de conexiones; en Rayos X revela bobinado de cobre, rotor y ventilador.',
+          focus: (st, uiRef) => {
+            const rel = computeRel(st);
+            uiRef.camTo(58, 34);
+            uiRef.flash(`Motor 75 kW: MTBF efectivo ${rel.mtbfEff.toFixed(0)} h · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%`);
+          },
+        },
+        {
+          badge: '02',
+          name: 'Acoplamiento y guarda transparente',
+          role: 'Transmite par al rodamiento mediante bridas y elastómero protegido por guarda acrílica.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(45, 32);
+            uiRef.flash('Acoplamiento elástico con guarda: punto de inspección de alineación y vibración 2×');
+          },
+        },
+        {
+          badge: '03',
+          name: 'Caja de rodamiento y pista P–F',
+          role: 'Chumacera crítica; en Rayos X muestra bolas, pista interior y origen de la microfisura P→F.',
+          focus: (st, uiRef) => {
+            const rel = computeRel(st);
+            uiRef.camTo(38, 35);
+            uiRef.setXR(true);
+            uiRef.flash(`Rodamiento central: ventana P–F = ${PF_H} h (captura ${Math.round(rel.pfCapture * 100)}%)`);
+          },
+        },
+        {
+          badge: '04',
+          name: 'Puente de sensores CBM (Vib + IR)',
+          role: 'Acelerómetro, pirómetro infrarrojo y antena de telemetría; haz verde en predictivo CBM.',
+          focus: (st, uiRef) => {
+            const rel = computeRel(st);
+            uiRef.camTo(28, 36);
+            uiRef.flash(`Puente CBM: intervalo=${rel.inspH} h (${rel.ruleOk ? '≤ PF/2 óptimo' : '> PF/2 riesgo'})`);
+          },
+        },
+        {
+          badge: '05',
+          name: 'Compresor, torre 3D y Rayos X',
+          role: 'Cabezal compresor con pistón en XR y torre medidora de disponibilidad A% y condición P–F.',
+          focus: (st, uiRef) => {
+            const rel = computeRel(st);
+            uiRef.camTo(22, 34);
+            uiRef.setXR(true);
+            uiRef.flash(`Disponibilidad A = ${rel.availPct.toFixed(1)}% · MTTR eff = ${rel.mttrEff.toFixed(1)} h · $${fmtInt(rel.costMonth)}/mes`);
+          },
+        },
+      ],
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    function relCallouts(items, boxB) {
+      const pts = [];
+      for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
+      const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const colL = [], colR = [];
+      const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
+      const btn = document.getElementById('btns');
+      const vsetEl = document.querySelector('.cf-host .vset');
+      const wMax = u ? hgt * 1.3 + 12 * k : Math.max(...items.map(it => it.text.length)) * fs * 0.60 + fs * 1.4 + 8 * k;
+      const roomL = xmin - vb.x >= wMax * 0.72, roomR = vb.x + vb.width - xmax >= wMax * 0.72;
+      for (const it of items) {
+        const [px, py] = P(...it.at);
+        ((px < cx && roomL) || !roomR ? colL : colR).push({ ...it, X: px, Y: py });
+      }
+      const topLimit = { [-1]: fs, [1]: fs + 30 * k };
+      if (btn && svgEl.getScreenCTM()) {
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const qPt = new DOMPoint(r.right, r.bottom + 44).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qPt.y > 0 && isFinite(qPt.y)) topLimit[-1] = qPt.y + hgt;
+        }
+      }
+      if (vsetEl && svgEl.getScreenCTM() && getComputedStyle(vsetEl).position === 'absolute') {
+        const rv = vsetEl.getBoundingClientRect();
+        if (rv.width > 0 && rv.height > 0) {
+          const qv = new DOMPoint(rv.left, rv.bottom + 18).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qv.y > 0 && qv.y < vb.y + vb.height * 0.75 && isFinite(qv.y)) topLimit[1] = Math.max(topLimit[1], qv.y + hgt * 0.6);
+        }
+      }
+      let out = '';
+      for (const [colArr, side] of [[colL, -1], [colR, 1]]) {
+        colArr.sort((a, b) => a.Y - b.Y);
+        let yy = -1e9;
+        for (const cIt of colArr) {
+          cIt.py = Math.max(cIt.Y, yy + gap, topLimit[side]);
+          yy = cIt.py;
+        }
+        const shift = colArr.length ? Math.max(0, colArr.reduce((acc, cIt) => acc + cIt.py - cIt.Y, 0) / colArr.length) : 0;
+        const room = colArr.length ? colArr[0].py - topLimit[side] : 0;
+        for (const cIt of colArr) cIt.py -= Math.min(shift, room);
+        for (const cIt of colArr) {
+          cIt.n = ((window.__ln || (window.__ln = {}))[cIt.text] || (__ln[cIt.text] = Object.keys(__ln).length + 1));
+          const wPill = u ? hgt * (cIt.n > 9 ? 1.3 : 1) : cIt.text.length * fs * 0.60 + fs * 1.4;
+          let px = side < 0 ? xmin - 10 * k - wPill / 2 : xmax + 10 * k + wPill / 2;
+          px = Math.max(vb.x + wPill / 2 + 2 * k, Math.min(vb.x + vb.width - wPill / 2 - 2 * k, px));
+          const ex = px - side * wPill / 2;
+          out += `<g class="tag${cIt.on ? ' on' : ''}" data-n="${cIt.n}" data-t="${cIt.text}"><path d="M${f(cIt.X)} ${f(cIt.Y)}L${f(ex + side * -4 * k)} ${f(cIt.py)}L${f(ex)} ${f(cIt.py)}" fill="none" stroke="${INK}" stroke-width="1"/>`
+            + `<circle cx="${f(cIt.X)}" cy="${f(cIt.Y)}" r="${f(1.4 * k)}" fill="${INK}"/>`
+            + `<rect x="${f(px - wPill / 2)}" y="${f(cIt.py - hgt / 2)}" width="${f(wPill)}" height="${f(hgt)}" rx="${f(hgt / 2)}" fill="${cIt.on ? 'var(--accent,#f4b829)' : '#fff4d6'}" stroke="${INK}" stroke-width="1.2"/>`
+            + `<text x="${f(px)}" y="${f(cIt.py + fs * 0.36)}" font-size="${f(fs)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em" fill="${INK}">${u ? cIt.n : cIt.text}</text></g>`;
+        }
+      }
+      return out;
+    }
+
+    function sceneWithXR(st, palMat) {
+      const k = ease(st.xr || 0);
+      let s = makeRelScene(st, palMat);
+      const rel = computeRel(st);
+      const sim = getSimMetrics(st, rel);
+      const items = k > 0.6 ? [
+        { at: [25, 31, 22], text: 'ROTOR Y BOBINADO', on: st.policy !== 'correctivo' },
+        { at: [57.5, 31, 25], text: 'PISTA Y FISURA P-F', on: st.policy === 'correctivo' || sim.atP || sim.atF },
+        { at: [57.5, 31, 40], text: 'SENSORES VIB + IR', on: st.policy === 'predictivo' },
+        { at: [80, 31, 33], text: 'PISTÓN COMPRESOR', on: sim.active },
+        { at: [110.5, 27, 25], text: 'MEDIDOR CONDICIÓN', on: rel.availPct >= 97 },
+      ] : [
+        { at: [25, 31, 29], text: 'MOTOR ELÉCTRICO', on: false },
+        { at: [43.5, 31, 26], text: 'ACOPLAMIENTO', on: false },
+        { at: [57.5, 31, 28], text: 'CAJA RODAMIENTO', on: st.policy === 'correctivo' || sim.atF },
+        { at: [57.5, 31, 46], text: 'PUENTE CBM', on: st.policy === 'predictivo' },
+        { at: [110.5, 27, 56], text: 'TORRE DISP. A%', on: rel.availPct >= 95 },
+      ];
+      return s + (items.length ? relCallouts(items, SC_BOUNDS) : '');
+    }
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '20',
+      turn: 'full',
+      title: 'Activo Motor–Compresor, Puente CBM P-F y Torre de Disponibilidad',
+      credit: false,
+      palette: 'tomato',
+      size: [SC_W, SC_D, SC_H],
+      center: [66, 40],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const rel = computeRel(st);
+        return `${POLICIES[rel.policy].short} · A=${rel.availPct.toFixed(1)}% · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}% · MTBF=${rel.mtbfEff.toFixed(0)}h · $${fmtInt(rel.costMonth)}/mes`;
+      },
+
+      stats: st => {
+        const rel = computeRel(st);
+        return [
+          { label: "DISPONIBILIDAD (A)", value: `${rel.availPct.toFixed(1)}%` },
+          { label: "CONFIABILIDAD <span style='text-transform:none'>R(t)</span>", value: `${rel.relPct.toFixed(1)}%`, small: true },
+          { label: "MTBF EFECTIVO <span style='text-transform:none'>(h)</span>", value: `${Math.round(rel.mtbfEff)} h`, small: true },
+          { label: "COSTO <span style='text-transform:none'>/mes</span>", value: `$${fmtInt(rel.costMonth)}`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Mantenimiento Correctivo (RTF)',
+          onClick: (st, uiRef) => {
+            st.policy = 'correctivo';
+            st.simPhase = null;
+            const rel = computeRel(st);
+            uiRef.flash(`Correctivo RTF: A=${rel.availPct.toFixed(1)}% · ${rel.downH.toFixed(1)}h paro · $${fmtInt(rel.costMonth)}/mes`);
+          },
+        },
+        {
+          label: 'Mantenimiento Preventivo (PM)',
+          onClick: (st, uiRef) => {
+            st.policy = 'preventivo';
+            st.simPhase = null;
+            const rel = computeRel(st);
+            uiRef.flash(`Preventivo PM: MTBF=${rel.mtbfEff.toFixed(0)}h · A=${rel.availPct.toFixed(1)}% · $${fmtInt(rel.costMonth)}/mes`);
+          },
+        },
+        {
+          label: 'Predictivo CBM (Curva P-F)',
+          onClick: (st, uiRef) => {
+            st.policy = 'predictivo';
+            st.simPhase = null;
+            const rel = computeRel(st);
+            uiRef.flash(`Predictivo CBM: captura ${Math.round(rel.pfCapture * 100)}% (${rel.ruleOk ? '≤60h ✓' : 'baja insp ≤60h'}) · A=${rel.availPct.toFixed(1)}%`);
+          },
+        },
+        {
+          label: 'Simular degradación P→F',
+          onClick: (st, uiRef) => {
+            const rel = computeRel(st);
+            startPFSim(st, uiRef);
+            uiRef.flash(`Simulación P→F (${POLICIES[rel.policy].short}): ventana ${PF_H}h desde P (80h) hasta F (200h)`);
+          },
+        },
+      ],
+
+      acts: {
+        motor: (st, _el, uiRef) => {
+          const rel = computeRel(st);
+          uiRef.flash(`Motor 75 kW: MTBF efectivo ${rel.mtbfEff.toFixed(0)} h · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%`);
+        },
+        acoplamiento: (_st, _el, uiRef) => {
+          uiRef.flash('Acoplamiento con guarda transparente: inspeccionable en marcha sin paro');
+        },
+        rodamiento: (st, _el, uiRef) => {
+          const rel = computeRel(st);
+          uiRef.flash(`Rodamiento central: ventana P–F=${PF_H} h · Captura=${Math.round(rel.pfCapture * 100)}%`);
+        },
+        cbm: (st, _el, uiRef) => {
+          const rel = computeRel(st);
+          uiRef.flash(`Puente CBM (Vib + IR): intervalo=${rel.inspH} h (${rel.ruleOk ? 'regla ≤ PF/2 ✓' : 'riesgo > PF/2'})`);
+        },
+        compresor: (st, _el, uiRef) => {
+          const rel = computeRel(st);
+          uiRef.flash(`Compresor crítico: ${rel.failMonth.toFixed(2)} fallos/mes · ${rel.downH.toFixed(1)} h paro/mes`);
+        },
+        torre: (st, _el, uiRef) => {
+          const rel = computeRel(st);
+          uiRef.flash(`Torre Disponibilidad: A=${rel.availPct.toFixed(1)}% · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%`);
+        },
+        carro: (st, _el, uiRef) => {
+          const rel = computeRel(st);
+          uiRef.flash(`Estación CBM: MTTR efectivo=${rel.mttrEff.toFixed(1)} h · Costo=$${fmtInt(rel.costMonth)}/mes`);
+        },
+      },
+
+      params: (st, q) => {
+        const qp = q.get('policy');
+        if (qp && POLICIES[qp]) st.policy = qp;
+        if (q.has('mtbf') && isFinite(+q.get('mtbf'))) st.mtbf_h = snapVal(+q.get('mtbf'), 20, 60, 300);
+        if (q.has('mttr') && isFinite(+q.get('mttr'))) st.mttr_h = snapVal(+q.get('mttr'), 2, 4, 36);
+        if (q.has('t') && isFinite(+q.get('t'))) st.t_mision = snapVal(+q.get('t'), 24, 24, 240);
+        if (q.has('insp') && isFinite(+q.get('insp'))) st.insp_h = snapVal(+q.get('insp'), 12, 12, 144);
+        if (q.has('sim') && isFinite(+q.get('sim'))) st.simPhase = clampVal(+q.get('sim'), 0, 1);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const rel = computeRel(st);
+      return `Rayos X activo: rotor y bobinado del motor, pista interior y bolas del rodamiento (ventana P–F=${PF_H}h), pistón del compresor y espectro de vibración (${POLICIES[rel.policy].short}, A=${rel.availPct.toFixed(1)}%).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
