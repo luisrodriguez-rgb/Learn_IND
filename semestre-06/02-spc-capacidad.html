@@ -1,0 +1,1566 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control Estadístico de Procesos (SPC, Cp y Cpk) — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .spc-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .spc-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .spc-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .spc-extra-badge.warn {
+      color: #8c4b14;
+    }
+    .spc-extra-badge.bad {
+      color: var(--warn-ink);
+    }
+    .spc-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .spc-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .spc-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .spc-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .spc-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .spc-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .spc-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .spc-check-pill.bad {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .spc-check-pill.bad strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .spc-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Estación de Control Estadístico con Micrómetro Láser y Desviador Neumático
+       Verdad física de piezas y conexiones (turn: 'full', byDepth 360°):
+       1. Plataforma base (SPC_BRD: x=4..116, y=5..71, z=0..4).
+       2. Canalización eléctrica y neumática en el piso (z=4..5.5):
+          - Troncal trasera (x=46..90, y=12..14) + ramales hacia el arco (y=14..19)
+            y hacia el actuador del desviador (y=14..15).
+       3. Banda transportadora (x=10..86, y=24..40, z=4..14):
+          - 4 patas de apoyo (z=4..10.5) + bastidor lateral y cinta móvil (z=10.5..14).
+          - Rayos X: motor reductor de entrada, rodillos y PCB con sensor óptico
+            de subgrupos n=5 bajo el arco (x=40..54, y=26..38, z=11..13.8).
+       4. Arco Micrómetro Láser central (straddling belt at x=40..54):
+          - Columna trasera (y=19..24, z=4..36): diodo emisor láser y fuente en Rayos X.
+          - Columna delantera (y=40..45, z=4..36): receptor CCD y placa de estado.
+          - Puente superior (y=19..45, z=36..44): cabezal láser superior y regla interna
+            comparadora LSL / μ / USL visible en Rayos X.
+          - Doble haz láser interno (vertical superior z=23.4..36 + horizontal dividido
+            a ambos lados de la pieza y=24.1..28.3 y y=35.7..39.9).
+       5. Cilindros mecanizados (subgrupo n=5 en tránsito sobre la banda, z=14..22.5):
+          - Cota medida 50 + shift mm bajo el arco láser.
+       6. Desviador neumático y rampa de rechazo (después del arco):
+          - Actuador + solenoide detrás de la banda (x=60..73, y=15..24, z=4..21).
+          - Brazo desviador (x=60..69.2, z=14.2..19.8): retraído cuando conforme,
+            extendido 40° cuando ppm > 2000 o special_on para desviar piezas.
+          - Rampa inclinada (x=64..78, y=40..47, z=4..13.6) hacia caneca roja frontal
+            (x=62..80, y=47..65, z=4..19, openShell).
+          - Piezas conformes siguen hacia la caja verde de lote aprobado
+            (x=86..106, y=23..41, z=4..19, openShell).
+       7. Terminal SPC vertical (x=88..106, y=10..21, z=4..48) + Semáforo tricolor
+          (x=94..100, y=12..18, z=48..62): pantalla OLED con Cp, Cpk y estado.
+       ============================================================ */
+
+    const T_NOM = 50.00;
+    const SUBGROUP_N = 5;
+    // Vector determinista de 20 desviaciones normalizadas en [-2.1, +2.0] con media exactamente 0
+    const Z_SUBGROUPS = [
+      0.4, -1.1, 1.3, -0.6, 0.8,
+      -2.1, 0.2, 1.6, -1.4, 0.5,
+      -0.3, 2.0, -1.5, 0.7, -0.9,
+      1.1, -0.5, 0.9, -1.3, 0.2
+    ];
+    // Deriva por causa especial en los subgrupos #17..#20 sobre CL = 50 + shift
+    const SPECIAL_OFFSETS = [2.1, 3.1, 3.7, 4.3];
+
+    const SPC_W = 136;
+    const SPC_D = 86;
+    const SPC_H = 70;
+    const SPC_BRD = [4, 5, 116, 71, 4, 5];
+    const SPC_BTOP = boardTop(...SPC_BRD);
+    const SPC_BOUNDS = [10, 106, 10, 65, 4, 62];
+
+    const M_STEEL   = { l: '#dfe4e5', m: '#b7c0c4', d: '#818c90' };
+    const M_BRASS   = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_COPPER  = { l: '#ebb076', m: '#c98648', d: '#8c5525' };
+    const M_PCB     = { l: '#56b881', m: '#368a5b', d: '#1d4f34' };
+    const M_REJECT  = matOf('#d94b38');
+    const M_APPROVE = matOf('#3e9463');
+    const M_AMBER   = matOf('#ebb02d');
+    const M_LED_OK  = matOf('#43c25c');
+    const M_LED_BAD = matOf('#e2483d');
+    const M_LED_OFF = matOf('#6e685d');
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const round2 = v => Math.round(v * 100) / 100;
+
+    /* ---------- Aproximación Normal CDF (Abramowitz–Stegun 7.1.26) ---------- */
+    function normCdf(z) {
+      const sign = z < 0 ? -1 : 1;
+      const u = Math.abs(z) / Math.SQRT2;
+      const p = 0.3275911;
+      const a1 = 0.254829592;
+      const a2 = -0.284496736;
+      const a3 = 1.421413741;
+      const a4 = -1.453152027;
+      const a5 = 1.061405429;
+      const t = 1 / (1 + p * u);
+      const poly = ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t;
+      const erfVal = 1 - poly * Math.exp(-u * u);
+      const cdf = 0.5 * (1 + sign * erfVal);
+      return clampVal(cdf, 0, 1);
+    }
+
+    function normPdf(x, mu, sig) {
+      const s = Math.max(1e-6, sig);
+      const z = (x - mu) / s;
+      return (1 / (s * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * z * z);
+    }
+
+    /* ---------- Modelo Matemático Exacto SPC + Capacidad ---------- */
+    function computeSPC(st) {
+      const shift = clampVal(round2(Number.isFinite(Number(st.shift)) ? Number(st.shift) : 0.08), -0.20, 0.20);
+      const procSig = clampVal(round2(Number.isFinite(Number(st.proc_sig)) ? Number(st.proc_sig) : 0.07), 0.04, 0.16);
+      const tol = clampVal(round2(Number.isFinite(Number(st.tol)) ? Number(st.tol) : 0.30), 0.15, 0.45);
+      const specialOn = !!st.special_on;
+
+      const mu = T_NOM + shift;
+      const LSL = T_NOM - tol;
+      const USL = T_NOM + tol;
+
+      const Cp = (2 * tol) / (6 * procSig);
+      const Cpl = (tol + shift) / (3 * procSig);
+      const Cpu = (tol - shift) / (3 * procSig);
+      const Cpk = Math.min(Cpl, Cpu);
+
+      const pLow = normCdf((-tol - shift) / procSig);
+      const pHigh = 1 - normCdf((tol - shift) / procSig);
+      const pTotal = clampVal(pLow + pHigh, 0, 1);
+      const defectPct = pTotal * 100;
+      const ppm = Math.round(pTotal * 1e6);
+
+      const SE = procSig / Math.sqrt(SUBGROUP_N);
+      const CL = T_NOM + shift;
+      const UCL = CL + 3 * SE;
+      const LCL = CL - 3 * SE;
+
+      const subgroups = Z_SUBGROUPS.map((z, idx) => {
+        const zEff = (specialOn && idx >= 16) ? SPECIAL_OFFSETS[idx - 16] : z;
+        const mean = CL + zEff * SE;
+        const outOfControl = mean > UCL + 1e-9 || mean < LCL - 1e-9;
+        return {
+          idx: idx + 1,
+          z: zEff,
+          mean,
+          outOfControl
+        };
+      });
+
+      const oocCount = subgroups.filter(g => g.outOfControl).length;
+      const rejectMode = ppm > 2000 || specialOn;
+      const capable = !specialOn && Cpk >= 1.33 - 1e-6;
+
+      let statusText = 'CONTROL';
+      let statusTone = 'ok';
+      if (specialOn || oocCount > 0) {
+        statusText = 'FUERA CTRL';
+        statusTone = 'bad';
+      } else if (Cpk < 1.00) {
+        statusText = 'INCAPAZ';
+        statusTone = 'bad';
+      } else if (Cpk < 1.33 - 1e-6) {
+        statusText = 'MARGINAL';
+        statusTone = 'warn';
+      }
+
+      return {
+        shift,
+        procSig,
+        tol,
+        specialOn,
+        mu,
+        LSL,
+        USL,
+        Cp,
+        Cpl,
+        Cpu,
+        Cpk,
+        pLow,
+        pHigh,
+        defectPct,
+        ppm,
+        SE,
+        CL,
+        UCL,
+        LCL,
+        subgroups,
+        oocCount,
+        rejectMode,
+        capable,
+        statusText,
+        statusTone
+      };
+    }
+
+    function formatPpm(n) {
+      return n >= 1000 ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : String(n);
+    }
+
+    /* ---------- Animación breve de inspección (~600 ms, sin bucle al cargar) ---------- */
+    let pulseAnimId = 0;
+    function triggerInspectPulse(st, uiRef) {
+      if (!uiRef) return;
+      const id = ++pulseAnimId;
+      st.pulseT = 0.001;
+      uiRef.animate(dt => {
+        if (id !== pulseAnimId) return false;
+        st.pulseT += dt / 0.60;
+        st.beltPhase = (st.beltPhase + dt * 1.65) % 1;
+        if (st.pulseT >= 1) {
+          st.pulseT = 0;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades 3D ---------- */
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ghostBox(x0, y0, z0, x1, y1, z1, m, k, innerSvg, outerDetails = '', inkW = 1.6, detMinAlpha = 0.22) {
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, m, tone, 1.0) + outerDetails + hullInk(pts8, inkW);
+      }
+      const nearA = 1 - 0.78 * k;
+      const detA = Math.max(detMinAlpha, nearA);
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, m, 0.44 * k)
+        + `<g opacity="${f(k)}">${innerSvg}</g>`
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, m, tone, 0.9)}</g>`
+        + (outerDetails ? `<g opacity="${f(detA)}">${outerDetails}</g>` : '')
+        + hullInk(pts8, inkW);
+    }
+
+    function openCrate(x0, y0, z0, x1, y1, z1, wallT, m, contentsFn) {
+      const A = on(PZ(z0), rectUV(x0, y0, x1, y1));
+      const B = on(PZ(z1), rectUV(x0, y0, x1, y1));
+      const rimOut = B;
+      const rimIn = on(PZ(z1), rectUV(x0 + wallT, y0 + wallT, x1 - wallT, y1 - wallT));
+      const floorPts = on(PZ(z0 + 0.6), rectUV(x0 + wallT, y0 + wallT, x1 - wallT, y1 - wallT));
+      const floorSvg = vis([0, 0, 1]) ? fill(pd(floorPts), m.d) + ink(pd(floorPts), 0.6) : '';
+      const shell = openShell(
+        A,
+        B,
+        nr => tone(nr, m),
+        floorSvg + (contentsFn ? contentsFn() : '')
+      );
+      const rim = `<path d="${pd(rimOut)}${pd(rimIn)}" fill="${m.l}" fill-rule="evenodd"/>`
+        + ink(pd(rimOut), 1.0) + ink(pd(rimIn), 0.85);
+      return shell + rim + hullInk([...A, ...B], 1.7);
+    }
+
+    // Cilindro mecanizado vertical con chaflán y marca superior de cota
+    function renderPartCyl(cx, cy, z0, rad, h, bodyMat, ringCol = null) {
+      let s = cyl(cx, cy, z0, z0 + h, rad, bodyMat, toneI, 1.0, 20);
+      if (vis([0, 0, 1])) {
+        const bore = on(PZ(z0 + h + 0.05), ellUV(cx, cy, rad * 0.48, rad * 0.48, 14));
+        s += fill(pd(bore), bodyMat.m) + ink(pd(bore), 0.65);
+        if (ringCol) {
+          const halo = on(PZ(z0 + h + 0.08), ellUV(cx, cy, rad * 0.78, rad * 0.78, 16));
+          s += `<path d="${pd(halo)}" fill="none" stroke="${ringCol}" stroke-width="1.3"/>`;
+        }
+      }
+      return s;
+    }
+
+    // Regla interna comparadora de LSL / μ / USL (colocada en el puente y frente del arco)
+    function renderComparatorRule(spc, xCenter, y0, y1, z0, z1) {
+      const yMid = (y0 + y1) / 2;
+      const halfSpan = (y1 - y0) * 0.44;
+      const mapSpecY = val => yMid + clampVal((val - T_NOM) / 0.55, -1, 1) * halfSpan;
+      const yLsl = mapSpecY(spc.LSL);
+      const yUsl = mapSpecY(spc.USL);
+      const yMu  = mapSpecY(spc.mu);
+      const inSpec = Math.abs(spc.shift) <= spc.tol + 1e-6;
+
+      let s = '';
+      // Cuerpo de la regla graduada
+      s += box(xCenter - 1.4, y0, z0, xCenter + 1.4, y1, z1, CERAMIC, toneI, 0.75);
+      // Zona verde aceptable [LSL, USL] en la cara superior y delantera
+      s += box(xCenter - 1.48, Math.min(yLsl, yUsl), z0 + 0.6, xCenter + 1.48, Math.max(yLsl, yUsl), z1 + 0.12, M_PCB, toneI, 0.5);
+      // Tope rojo LSL y tope rojo USL
+      s += box(xCenter - 1.75, yLsl - 0.75, z0 - 0.3, xCenter + 1.75, yLsl + 0.75, z1 + 0.6, M_REJECT, toneI, 0.7);
+      s += box(xCenter - 1.75, yUsl - 0.75, z0 - 0.3, xCenter + 1.75, yUsl + 0.75, z1 + 0.6, M_REJECT, toneI, 0.7);
+      // Indicador móvil de la media actual μ = 50 + shift
+      const ptrMat = inSpec ? M_AMBER : M_LED_BAD;
+      s += box(xCenter - 2.0, yMu - 0.9, z0 - 0.5, xCenter + 2.0, yMu + 0.9, z1 + 1.1, ptrMat, toneI, 0.8);
+      return s;
+    }
+
+    /* ---------- Constructores Modulares de la Escena 3D ---------- */
+
+    function renderConveyorBed(st, spc, palMat, k) {
+      const x0 = 10, x1 = 86, y0 = 24, y1 = 40, z0 = 10.5, z1 = 14;
+      const beltPhase = st.beltPhase || 0;
+
+      const renderInternalMech = () => {
+        let ins = '';
+        // Motor reductor a la entrada (x=11..19, y=27..37, z=11..13.5)
+        ins += box(11.5, 27, 11.0, 19, 37, 13.5, M_REJECT, toneI, 0.7);
+        ins += cylX(11.5, 19.5, 32, 12.2, 1.4, M_STEEL, toneI, 0.65, 12);
+        // Ejes de transmisión y rodillos
+        for (const rx of [12.5, 32, 62, 83.5]) {
+          ins += rod([rx, 25, 12.2], [rx, 39, 12.2], 0.95, M_STEEL, toneI, 0.65, 0.95, 12);
+        }
+        // PCB y sensor óptico de subgrupos n=5 justo debajo del arco láser (x=40..54)
+        ins += box(39, 26.5, 11.0, 55, 37.5, 12.2, M_PCB, toneI, 0.75);
+        for (let i = 0; i < 5; i++) {
+          const sx = 41.2 + i * 2.9;
+          const lit = st.pulseT > 0 || (i === 4 && spc.specialOn);
+          const ledMat = (spc.specialOn && i >= 2) ? M_LED_BAD : (lit ? M_LED_OK : M_BRASS);
+          ins += box(sx - 0.85, 30.2, 12.2, sx + 0.85, 33.8, 13.6, ledMat, toneI, 0.55);
+        }
+        // Bus de señal desde sensor n=5 hacia el borde trasero de la banda
+        ins += rod([47, 26.5, 11.6], [47, 24, 11.6], 0.7, M_COPPER, toneI, 0.6, 0.7, 10);
+        return ins;
+      };
+
+      const renderTopAndSides = () => {
+        let det = '';
+        // Superficie de cinta oscura + listones que avanzan con beltPhase
+        if (vis([0, 0, 1])) {
+          det += shape(on(PZ(z1 + 0.04), rectUV(x0 + 1, y0 + 2, x1 - 1, y1 - 2)), DARK.m, 0.7);
+          const step = 6;
+          const off = (beltPhase * step) % step;
+          for (let bx = x0 + 2 + off; bx <= x1 - 2; bx += step) {
+            det += line([[bx, y0 + 2.4, z1 + 0.07], [bx, y1 - 2.4, z1 + 0.07]], 0.65);
+          }
+          // Rieles laterales guía de acero
+          det += box(x0, y0, z1, x1, y0 + 1.6, z1 + 0.9, M_STEEL, toneI, 0.7);
+          det += box(x0, y1 - 1.6, z1, x1, y1, z1 + 0.9, M_STEEL, toneI, 0.7);
+        }
+        // Frente de la banda (+y = 40): rodillos visibles y marca de dirección
+        if (vis([0, 1, 0])) {
+          for (const rx of [15, 27, 59, 79]) {
+            const cap = on(PY(y1 + 0.12), ellUV(rx, 12.2, 1.0, 1.0, 12));
+            det += fill(pd(cap), M_STEEL.l) + ink(pd(cap), 0.65);
+          }
+          det += txY(27, y1 + 0.25, 11.4, 'FLUJO →', 2.2, '#f4efe0', 800);
+        }
+        // Rodillo motriz de salida (+x = 86) y entrada (-x = 10)
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.1, y0 + 2, 11.2], [x1 + 0.1, y1 - 2, 11.2], [x1 + 0.1, y1 - 2, 13.4], [x1 + 0.1, y0 + 2, 13.4]], DARK.d, 0.7);
+        }
+        return det;
+      };
+
+      const outer = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0) + renderTopAndSides();
+      if (k <= 0.02) {
+        return outer + hullInk(ptsOfBox(x0, y0, z0, x1, y1, z1), 1.8);
+      }
+      const nearA = 1 - 0.76 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.44 * k)
+        + `<g opacity="${f(k)}">${renderInternalMech()}</g>`
+        + `<g opacity="${f(nearA)}">${outer}</g>`
+        + hullInk(ptsOfBox(x0, y0, z0, x1, y1, z1), 1.8);
+    }
+
+    function renderArchBackCol(spc, palMat, k) {
+      const x0 = 40, x1 = 54, y0 = 19, y1 = 24, z0 = 4, z1 = 36;
+      const inner = (() => {
+        let s = '';
+        // Fuente óptica + diodo láser horizontal emitiendo hacia +y = 24
+        s += box(43, 19.6, 15, 51, 23.6, 22, M_REJECT, toneI, 0.75);
+        s += rod([47, 23.6, 18.2], [47, 24.1, 18.2], 1.1, M_BRASS, toneI, 0.65, 1.1, 12);
+        // Bus vertical desde el conducto inferior hasta el puente superior
+        s += rod([47, 21.5, 5.5], [47, 21.5, 36], 0.95, M_COPPER, toneI, 0.7, 0.95, 12);
+        return s;
+      })();
+
+      let outerDet = '';
+      // Base de anclaje al piso
+      outerDet += box(x0 - 0.6, y0 - 0.6, z0, x1 + 0.6, y1 + 0.4, z0 + 2.2, DARK, tone, 0.85);
+      // Ventana emisora láser en cara interna (+y = 24)
+      if (vis([0, 1, 0])) {
+        outerDet += shape([[44.5, y1 + 0.1, 16], [49.5, y1 + 0.1, 16], [49.5, y1 + 0.1, 20.5], [44.5, y1 + 0.1, 20.5]], '#1d2a26', 0.8);
+      }
+      // Rejilla trasera de servicio (-y = 19)
+      if (vis([0, -1, 0])) {
+        for (let vz = 12; vz <= 26; vz += 4) {
+          outerDet += shape([[43, y0 - 0.12, vz], [51, y0 - 0.12, vz], [51, y0 - 0.12, vz + 1.5], [43, y0 - 0.12, vz + 1.5]], DARK.m, 0.65);
+        }
+      }
+      return act('arco', ghostBox(x0, y0, z0, x1, y1, z1, palMat, k, inner, outerDet, 1.7));
+    }
+
+    function renderArchFrontCol(spc, palMat, k) {
+      const x0 = 40, x1 = 54, y0 = 40, y1 = 45, z0 = 4, z1 = 36;
+      const inSpec = Math.abs(spc.shift) <= spc.tol + 1e-6 && !spc.specialOn;
+      const inner = (() => {
+        let s = '';
+        // Receptor óptico CCD en cara interna (-y = 40) + placa comparadora vertical
+        s += box(43, 40.4, 15, 51, 44.2, 24, M_PCB, toneI, 0.75);
+        s += box(44.5, 41.2, 24, 49.5, 43.8, 35.5, M_STEEL, toneI, 0.7);
+        s += rod([47, 42.5, 10], [47, 42.5, 15], 0.85, M_COPPER, toneI, 0.65, 0.85, 10);
+        return s;
+      })();
+
+      let outerDet = '';
+      outerDet += box(x0 - 0.6, y0 - 0.4, z0, x1 + 0.6, y1 + 0.6, z0 + 2.2, DARK, tone, 0.85);
+      // Ventana receptora láser en cara interna (-y = 40)
+      if (vis([0, -1, 0])) {
+        outerDet += shape([[44.5, y0 - 0.1, 16], [49.5, y0 - 0.1, 16], [49.5, y0 - 0.1, 20.5], [44.5, y0 - 0.1, 20.5]], '#1d2a26', 0.8);
+      }
+      // Cara frontal (+y = 45): mini visor de cota medida y LED de tolerancia
+      if (vis([0, 1, 0])) {
+        outerDet += shape([[41.8, y1 + 0.14, 18], [52.2, y1 + 0.14, 18], [52.2, y1 + 0.14, 29], [41.8, y1 + 0.14, 29]], '#1d2a26', 0.9);
+        outerDet += txY(47, y1 + 0.28, 25.0, 'Ø MED', 2.0, '#cfe9f0', 700);
+        outerDet += txY(47, y1 + 0.28, 20.6, spc.mu.toFixed(2), 2.5, inSpec ? '#8af0ae' : '#ff9f8e', 800);
+        const led = on(PY(y1 + 0.18), ellUV(47, 32.5, 1.35, 1.35, 14));
+        outerDet += fill(pd(led), inSpec ? '#43c25c' : '#e2483d') + ink(pd(led), 0.7);
+      }
+      return act('arco', ghostBox(x0, y0, z0, x1, y1, z1, palMat, k, inner, outerDet, 1.7));
+    }
+
+    function renderArchBridge(spc, palMat, k) {
+      const x0 = 40, x1 = 54, y0 = 19, y1 = 45, z0 = 36, z1 = 44;
+      const inner = (() => {
+        let s = '';
+        // Regla interna comparadora de LSL / μ / USL dentro del puente superior
+        s += renderComparatorRule(spc, 47, 22, 42, 37.5, 40.5);
+        // Cabezal óptico vertical superior (x=44.5..49.5, y=29.5..34.5, z=36.2..42.5)
+        s += box(44.5, 29.5, 36.2, 49.5, 34.5, 42.5, M_REJECT, toneI, 0.75);
+        s += cyl(47, 32, 35.6, 36.4, 1.4, M_BRASS, toneI, 0.65, 14);
+        // Cableado interno desde la columna trasera al cabezal
+        s += rod([47, 21.5, 39.5], [47, 29.5, 39.5], 0.8, M_COPPER, toneI, 0.65, 0.8, 10);
+        return s;
+      })();
+
+      let outerDet = '';
+      if (vis([0, 1, 0])) {
+        outerDet += shape([[41.5, y1 + 0.14, 37.4], [52.5, y1 + 0.14, 37.4], [52.5, y1 + 0.14, 42.6], [41.5, y1 + 0.14, 42.6]], '#2b2522', 0.85);
+        outerDet += txY(47, y1 + 0.28, 39.0, 'LÁSER', 2.4, '#f4b829', 800);
+      }
+      if (vis([0, -1, 0])) {
+        outerDet += shape([[42, y0 - 0.14, 37.6], [52, y0 - 0.14, 37.6], [52, y0 - 0.14, 42.2], [42, y0 - 0.14, 42.2]], DARK.m, 0.75);
+      }
+      if (vis([0, 0, 1])) {
+        outerDet += shape([[42, 22, z1 + 0.08], [52, 22, z1 + 0.08], [52, 42, z1 + 0.08], [42, 42, z1 + 0.08]], M_STEEL.m, 0.8);
+      }
+      return act('arco', ghostBox(x0, y0, z0, x1, y1, z1, palMat, k, inner, outerDet, 1.8));
+    }
+
+    function renderActuator(spc, palMat, k) {
+      const x0 = 60, x1 = 73, y0 = 15, y1 = 24, z0 = 4, z1 = 21;
+      const active = spc.rejectMode;
+      const inner = (() => {
+        let s = '';
+        // Bobina solenoide de cobre + núcleo y resorte de retorno
+        s += box(62, 16.5, 13, 71, 21.5, 19.5, M_COPPER, toneI, 0.8);
+        s += cylX(62.5, 70.5, 19.0, 16.2, 2.1, active ? M_LED_BAD : M_STEEL, toneI, 0.7, 14);
+        // Vástago neumático vertical/horizontal hacia el pivote de la pala en y=24
+        s += rod([62, 19, 16.5], [62, 24, 16.5], 1.1, M_STEEL, toneI, 0.7, 1.1, 12);
+        // Válvula inferior y racor al conducto
+        s += box(64, 15.6, 5.5, 68, 19.5, 12.5, DARK, toneI, 0.7);
+        return s;
+      })();
+
+      let outerDet = '';
+      // Pedestal de anclaje abajo (z=4..11)
+      outerDet += box(x0 + 1, y0 + 1, z0, x1 - 1, y1 - 0.5, 11, DARK, tone, 0.85);
+      // Manómetro superior
+      outerDet += cyl(69, 19.5, z1, z1 + 1.5, 1.7, M_BRASS, toneI, 0.7, 14);
+      if (vis([0, 0, 1])) {
+        const dial = on(PZ(z1 + 1.55), ellUV(69, 19.5, 1.3, 1.3, 12));
+        outerDet += fill(pd(dial), '#fbf7ea') + ink(pd(dial), 0.5);
+      }
+      // Luz piloto en el lateral derecho (+x = 73)
+      if (vis([1, 0, 0])) {
+        const led = on(PX(x1 + 0.14), ellUV(19.5, 16.5, 1.15, 1.15, 12));
+        outerDet += fill(pd(led), active ? '#e2483d' : '#43c25c') + ink(pd(led), 0.65);
+      }
+      return act('desviador', ghostBox(x0, y0, z0, x1, y1, z1, M_STEEL, k, inner, outerDet, 1.6));
+    }
+
+    function renderDiverterArm(spc) {
+      const active = spc.rejectMode;
+      const mat = active ? M_REJECT : M_BRASS;
+      let s = '';
+      // Eje pivote vertical en x=61, y=24.8, z=14.2..20.2
+      s += cyl(61, 24.8, 14.2, 20.2, 1.25, M_STEEL, toneI, 0.85, 14);
+
+      // Pala girada según estado: retraída (2°) vs extendida (42° hacia +y)
+      const deg = active ? 46 : 3;
+      const rad = (deg * Math.PI) / 180;
+      const ca = Math.cos(rad);
+      const sa = Math.sin(rad);
+      const len = 10.2;
+      const thk = 0.85;
+      const pt = (u, v, z) => [61 + u * ca - v * sa, 24.8 + u * sa + v * ca, z];
+      const A = [pt(0, -thk, 14.8), pt(len, -thk, 14.8), pt(len, thk, 14.8), pt(0, thk, 14.8)];
+      const B = [pt(0, -thk, 19.2), pt(len, -thk, 19.2), pt(len, thk, 19.2), pt(0, thk, 19.2)];
+      s += loft(A, B, nr => toneI(nr, mat));
+      if (vis([0, 0, 1])) s += shape(B, toneI([0, 0, 1], mat), 0.8);
+      s += hullInk([...A, ...B], 1.3);
+      return act('desviador', s);
+    }
+
+    function renderRejectChute(palMat) {
+      let s = '';
+      // Soportes debajo de la rampa (x=65..77, y=40..47, z=4..12)
+      s += box(65, 40.5, 4, 67.5, 46.5, 11.5, DARK, tone, 0.85);
+      s += box(74.5, 40.5, 4, 77, 46.5, 11.5, DARK, tone, 0.85);
+      // Plano inclinado de caída desde banda (y=40, z=13.5) hacia caneca (y=47, z=11.8)
+      const A = [[64.5, 40, 11.5], [77.5, 40, 11.5], [77.5, 47, 10.2], [64.5, 47, 10.2]];
+      const B = [[64.5, 40, 13.5], [77.5, 40, 13.5], [77.5, 47, 11.8], [64.5, 47, 11.8]];
+      s += loft(A, B, nr => toneI(nr, M_STEEL));
+      if (vis([0, 0, 1])) s += shape(B, M_STEEL.l, 0.8);
+      s += hullInk([...A, ...B], 1.4);
+      return s;
+    }
+
+    function renderRejectBin(spc) {
+      const x0 = 62, x1 = 80, y0 = 47, y1 = 65, z0 = 4, z1 = 19;
+      const contents = () => {
+        let ins = '';
+        // Piezas rechazadas acumuladas en la caneca
+        const spots = [[67, 52, 4.8], [74, 53, 4.8], [70, 59, 4.8]];
+        if (spc.rejectMode) spots.push([71, 55, 11.6]);
+        for (const [px, py, pz] of spots) {
+          ins += renderPartCyl(px, py, pz, 2.5, 6.2, M_BRASS, '#e2483d');
+        }
+        return ins;
+      };
+      let s = openCrate(x0, y0, z0, x1, y1, z1, 1.3, M_REJECT, contents);
+      if (vis([0, 1, 0])) {
+        s += shape([[64.5, y1 + 0.14, 9], [77.5, y1 + 0.14, 9], [77.5, y1 + 0.14, 15], [64.5, y1 + 0.14, 15]], '#fbf7ea', 0.8);
+        s += txY(71, y1 + 0.28, 11.2, 'RECHAZO', 2.25, '#8c2a19', 800);
+      }
+      return act('rechazo', s);
+    }
+
+    function renderApprovedCrate(spc) {
+      const x0 = 86, x1 = 106, y0 = 23, y1 = 41, z0 = 4, z1 = 19;
+      const contents = () => {
+        let ins = '';
+        const spots = [[91, 28, 4.8], [99, 28, 4.8], [91, 35, 4.8], [99, 35, 4.8]];
+        if (!spc.rejectMode) spots.push([95, 31.5, 11.6]);
+        for (const [px, py, pz] of spots) {
+          ins += renderPartCyl(px, py, pz, 2.5, 6.2, M_STEEL, '#43c25c');
+        }
+        return ins;
+      };
+      let s = openCrate(x0, y0, z0, x1, y1, z1, 1.3, M_APPROVE, contents);
+      if (vis([0, 1, 0])) {
+        s += shape([[89.5, y1 + 0.14, 9], [102.5, y1 + 0.14, 9], [102.5, y1 + 0.14, 15], [89.5, y1 + 0.14, 15]], '#fbf7ea', 0.8);
+        s += txY(96, y1 + 0.28, 11.2, 'LOTE OK', 2.25, '#24573e', 800);
+      }
+      return s;
+    }
+
+    function renderTerminalSPC(spc, palMat, k) {
+      const x0 = 88, x1 = 106, y0 = 10, y1 = 21, z0 = 4, z1 = 48;
+      const inner = (() => {
+        let s = '';
+        // Placa PCB principal vertical + transformador inferior + bus al semáforo
+        s += box(91, 13, 14, 103, 18.5, 42, M_PCB, toneI, 0.75);
+        s += box(92, 13.5, 6, 101, 18, 13, DARK, toneI, 0.7);
+        s += rod([88, 13, 5.2], [92, 15.5, 9], 0.8, M_COPPER, toneI, 0.65, 0.8, 10);
+        s += rod([97, 15, 42], [97, 15, 48], 0.9, M_COPPER, toneI, 0.65, 0.9, 10);
+        return s;
+      })();
+
+      let outerDet = '';
+      // Pedestal zócalo inferior (z=4..7)
+      outerDet += box(x0 - 0.5, y0 - 0.5, z0, x1 + 0.5, y1 + 0.5, z0 + 3, DARK, tone, 0.85);
+      // Pantalla OLED en cara frontal (+y = 21)
+      if (vis([0, 1, 0])) {
+        outerDet += shape([[89.5, y1 + 0.15, 23], [104.5, y1 + 0.15, 23], [104.5, y1 + 0.15, 45.5], [89.5, y1 + 0.15, 45.5]], '#1d2a26', 1.1);
+        const stCol = spc.statusTone === 'bad' ? '#ff9f8e' : (spc.statusTone === 'warn' ? '#f4ca5c' : '#8af0ae');
+        outerDet += txY(97, y1 + 0.3, 41.2, spc.statusText, 2.25, stCol, 800);
+        outerDet += txY(97, y1 + 0.3, 35.8, `Cp  ${spc.Cp.toFixed(2)}`, 2.25, '#cfe9f0', 700);
+        outerDet += txY(97, y1 + 0.3, 30.6, `Cpk ${spc.Cpk.toFixed(2)}`, 2.35, '#8af0ae', 800);
+        outerDet += txY(97, y1 + 0.3, 25.4, `PPM ${formatPpm(spc.ppm)}`, 1.95, '#f4b829', 700);
+
+        // Panel inferior con 2 botones físicos
+        outerDet += shape([[90, y1 + 0.15, 11], [104, y1 + 0.15, 11], [104, y1 + 0.15, 20.5], [90, y1 + 0.15, 20.5]], M_STEEL.m, 0.85);
+        for (const [bx, col] of [[94, '#43c25c'], [100, '#e2483d']]) {
+          const A = on(PY(y1 + 0.15), ellUV(bx, 16, 1.35, 1.35, 12));
+          const B = on(PY(y1 + 1.3), ellUV(bx, 16, 1.15, 1.15, 12));
+          const bm = matOf(col);
+          outerDet += loft(A, B, nr => toneI(nr, bm)) + fill(pd(B), bm.l) + ink(pd(B), 0.7);
+        }
+      }
+      // Flanco derecho (+x = 106): selector rotativo + rejillas
+      if (vis([1, 0, 0])) {
+        outerDet += cylX(x1 + 0.12, x1 + 1.6, 15.5, 34, 2.4, DARK, toneI, 0.8, 16);
+        for (let vz = 12; vz <= 24; vz += 4) {
+          outerDet += shape([[x1 + 0.12, 12.5, vz], [x1 + 0.12, 18.5, vz], [x1 + 0.12, 18.5, vz + 1.4], [x1 + 0.12, 12.5, vz + 1.4]], DARK.m, 0.6);
+        }
+      }
+      // Respaldo (-y = 10): puerta trasera de registro para rotación 360°
+      if (vis([0, -1, 0])) {
+        outerDet += shape([[90.5, y0 - 0.14, 12], [103.5, y0 - 0.14, 12], [103.5, y0 - 0.14, 42], [90.5, y0 - 0.14, 42]], DARK.m, 0.85);
+      }
+
+      return act('terminal', ghostBox(x0, y0, z0, x1, y1, z1, palMat, k, inner, outerDet, 1.8, 0.56));
+    }
+
+    function renderTrafficLight(spc) {
+      const cx = 97, cy = 15;
+      const redOn   = spc.statusTone === 'bad';
+      const amberOn = spc.statusTone === 'warn';
+      const greenOn = spc.statusTone === 'ok';
+      let s = '';
+      // Base y mástil de acero (z=48..52)
+      s += cyl(cx, cy, 48, 49.4, 2.6, DARK, toneI, 0.9, 16);
+      s += cyl(cx, cy, 49.4, 52.0, 0.95, M_STEEL, toneI, 0.8, 12);
+      // Tres módulos luminosos apilados: Verde (abajo), Ámbar (centro), Rojo (arriba)
+      s += cyl(cx, cy, 52.0, 54.8, 2.2, greenOn ? M_LED_OK : M_LED_OFF, toneI, 0.9, 18);
+      s += cyl(cx, cy, 54.8, 57.6, 2.2, amberOn ? M_AMBER : M_LED_OFF, toneI, 0.9, 18);
+      s += cyl(cx, cy, 57.6, 60.4, 2.2, redOn ? M_LED_BAD : M_LED_OFF, toneI, 0.9, 18);
+      // Tapa superior negra
+      s += cyl(cx, cy, 60.4, 61.6, 2.35, DARK, toneI, 0.9, 18);
+      return act('terminal', s);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeSpcScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const spc = computeSPC(st);
+      const pt = st.pulseT || 0;
+      const slideX = pt > 0 ? Math.sin(pt * Math.PI) * 2.2 : 0;
+
+      let s = '';
+      // 1. Plataforma de madera
+      s += board(...SPC_BRD, WOOD);
+
+      // 2. Sombras proyectadas sobre el tablero (recortadas a SPC_BTOP)
+      const shadows = [
+        // Banda + arco láser + puente
+        [[10, 24, 4], [86, 40, 14], [40, 19, 4], [54, 45, 44]],
+        // Actuador neumático + rampa
+        [[60, 15, 4], [73, 24, 21], [64, 40, 4], [78, 47, 14]],
+        // Caneca de rechazo
+        [[62, 47, 4], [80, 65, 19]],
+        // Caja de lote aprobado
+        [[86, 23, 4], [106, 41, 19]],
+        // Terminal SPC + semáforo
+        [[88, 10, 4], [106, 21, 61]],
+      ];
+      s += clipTo(SPC_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Piezas 3D estrictamente ordenadas con byDepth (cajas disjuntas para 360° limpio)
+      const parts = [];
+
+      // Canalizaciones de señal en piso (z=4..5.5)
+      parts.push({
+        box: [[46, 12, 4], [88, 14, 5.5]],
+        svg: rod([47, 13, 4.7], [88, 13, 4.7], 0.65, M_COPPER, toneI, 0.7, 0.65, 10)
+      });
+      parts.push({
+        box: [[46, 14, 4], [48, 19, 5.5]],
+        svg: rod([47, 13, 4.7], [47, 19, 4.7], 0.65, M_COPPER, toneI, 0.7, 0.65, 10)
+      });
+      parts.push({
+        box: [[65, 14, 4], [67, 15, 5.5]],
+        svg: rod([66, 13, 4.7], [66, 15, 4.7], 0.65, M_PCB, toneI, 0.7, 0.65, 10)
+      });
+
+      // 4 patas de la banda transportadora (z=4..10.5)
+      for (const [lx, ly] of [[13, 24.5], [13, 37], [80, 24.5], [80, 37]]) {
+        parts.push({
+          box: [[lx, ly, 4], [lx + 3, ly + 2.5, 10.5]],
+          svg: box(lx, ly, 4, lx + 3, ly + 2.5, 10.5, DARK, tone, 0.9)
+        });
+      }
+
+      // Cama de la banda transportadora (x=10..86, y=24..40, z=10.5..14)
+      parts.push({
+        box: [[10, 24, 10.5], [86, 40, 14]],
+        svg: renderConveyorBed(st, spc, palMat, k)
+      });
+
+      // Arco Micrómetro Láser en 3 bloques disjuntos: columna trasera, columna delantera y puente superior
+      parts.push({
+        box: [[40, 19, 4], [54, 24, 36]],
+        svg: renderArchBackCol(spc, palMat, k)
+      });
+      parts.push({
+        box: [[40, 40, 4], [54, 45, 36]],
+        svg: renderArchFrontCol(spc, palMat, k)
+      });
+      parts.push({
+        box: [[40, 19, 36], [54, 45, 44]],
+        svg: renderArchBridge(spc, palMat, k)
+      });
+
+      // Doble haz láser dentro del arco (dividido para no traslapar con la pieza #3 bajo medición)
+      const beamCol = spc.rejectMode ? '#e2483d' : '#43c25c';
+      const beamAlpha = 0.35 + 0.55 * k;
+      const beamStroke = 1.2 + 0.9 * k;
+      parts.push({
+        box: [[46.4, 24.1, 17.5], [47.6, 28.3, 19.0]],
+        svg: `<g opacity="${f(beamAlpha)}"><path d="${pd([[47, 24.1, 18.2], [47, 28.3, 18.2]], false)}" stroke="${beamCol}" stroke-width="${f(beamStroke)}" stroke-linecap="round"/></g>`
+      });
+      parts.push({
+        box: [[46.4, 35.7, 17.5], [47.6, 39.9, 19.0]],
+        svg: `<g opacity="${f(beamAlpha)}"><path d="${pd([[47, 35.7, 18.2], [47, 39.9, 18.2]], false)}" stroke="${beamCol}" stroke-width="${f(beamStroke)}" stroke-linecap="round"/></g>`
+      });
+      parts.push({
+        box: [[46.4, 31.4, 23.4], [47.6, 32.6, 35.8]],
+        svg: `<g opacity="${f(beamAlpha)}"><path d="${pd([[47, 32, 35.8], [47, 32, 23.4]], false)}" stroke="${beamCol}" stroke-width="${f(beamStroke)}" stroke-linecap="round"/></g>`
+      });
+
+      // Cilindros mecanizados n=5 en tránsito (tamaño refleja levemente shift)
+      const cylR = clampVal(2.85 + spc.shift * 1.4, 2.5, 3.2);
+      const cylRing = spc.rejectMode ? '#e2483d' : '#43c25c';
+
+      // Pieza #1 entrando por izquierda
+      const c1x = 16 + slideX;
+      parts.push({
+        box: [[c1x - 3.2, 28.6, 14], [c1x + 3.2, 35.4, 22]],
+        svg: renderPartCyl(c1x, 32, 14, cylR, 7.2, M_STEEL)
+      });
+
+      // Pieza #2 aproximándose al arco
+      const c2x = 30 + slideX;
+      parts.push({
+        box: [[c2x - 3.2, 28.6, 14], [c2x + 3.2, 35.4, 22]],
+        svg: renderPartCyl(c2x, 32, 14, cylR, 7.2, M_STEEL)
+      });
+
+      // Pieza #3 justo bajo el Arco Micrómetro Láser (medida 50 + shift)
+      parts.push({
+        box: [[43.6, 28.6, 14], [50.4, 35.4, 22.8]],
+        svg: renderPartCyl(47, 32, 14, cylR, 7.8, M_BRASS, cylRing)
+      });
+
+      // Actuador neumático detrás de la banda (x=60..73, y=15..24)
+      parts.push({
+        box: [[60, 15, 4], [73, 24, 21]],
+        svg: renderActuator(spc, palMat, k)
+      });
+
+      // Brazo desviador neumático (x=60..69.2, z=14.2..19.8)
+      parts.push({
+        box: [[60, 24, 14.2], [69.2, spc.rejectMode ? 36.8 : 26.2, 19.8]],
+        svg: renderDiverterArm(spc)
+      });
+
+      // Pieza #4 después del desviador (disjunta de la pala en ambos modos)
+      if (spc.rejectMode) {
+        parts.push({
+          box: [[69.6, 34.4, 14], [75.8, 39.8, 22]],
+          svg: renderPartCyl(72.7, 37.1, 14, cylR, 7.2, M_BRASS, '#e2483d')
+        });
+      } else {
+        const c4x = 72 + slideX * 0.6;
+        parts.push({
+          box: [[c4x - 3.2, 28.6, 14], [c4x + 3.2, 35.4, 22]],
+          svg: renderPartCyl(c4x, 32, 14, cylR, 7.2, M_STEEL, '#43c25c')
+        });
+      }
+
+      // Pieza #5 saliendo hacia lote aprobado o cayendo por la rampa de rechazo
+      if (spc.rejectMode) {
+        parts.push({
+          box: [[68, 40.3, 13.0], [74.2, 46.5, 20.6]],
+          svg: renderPartCyl(71.1, 43.4, 13.0, cylR * 0.92, 6.8, M_BRASS, '#e2483d')
+        });
+      } else {
+        parts.push({
+          box: [[78.5, 28.6, 14], [85.2, 35.4, 22]],
+          svg: renderPartCyl(81.8, 32, 14, cylR, 7.2, M_STEEL, '#43c25c')
+        });
+      }
+
+      // Rampa inclinada de rechazo (x=64..78, y=40..47, z=4..12.8) + guardas laterales disjuntas
+      parts.push({
+        box: [[64.5, 40, 4], [77.5, 47, 12.8]],
+        svg: renderRejectChute(palMat)
+      });
+      parts.push({
+        box: [[64.5, 40, 12.8], [65.4, 47, 15.4]],
+        svg: box(64.5, 40, 12.6, 65.4, 47, 15.4, M_REJECT, toneI, 0.75)
+      });
+      parts.push({
+        box: [[76.6, 40, 12.8], [77.5, 47, 15.4]],
+        svg: box(76.6, 40, 12.6, 77.5, 47, 15.4, M_REJECT, toneI, 0.75)
+      });
+
+      // Caneca roja de rechazo al frente (x=62..80, y=47..65, z=4..19)
+      parts.push({
+        box: [[62, 47, 4], [80, 65, 19]],
+        svg: renderRejectBin(spc)
+      });
+
+      // Caja verde de lote aprobado al final de la banda (x=86..106, y=23..41, z=4..19)
+      parts.push({
+        box: [[86, 23, 4], [106, 41, 19]],
+        svg: renderApprovedCrate(spc)
+      });
+
+      // Terminal SPC vertical (x=88..106, y=10..21, z=4..48)
+      parts.push({
+        box: [[88, 10, 4], [106, 21, 48]],
+        svg: renderTerminalSPC(spc, palMat, k)
+      });
+
+      // Semáforo tricolor arriba del terminal (x=94..100, y=12..18, z=48..62)
+      parts.push({
+        box: [[94, 12, 48], [100, 18, 62]],
+        svg: renderTrafficLight(spc)
+      });
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Gráficos Vivos SVG: Carta X̄ vs. Voz del Proceso ---------- */
+    function buildLiveDiagrams(st) {
+      const spc = computeSPC(st);
+      const {
+        shift, procSig, tol, specialOn,
+        mu, LSL, USL, Cp, Cpk, defectPct, ppm,
+        SE, CL, UCL, LCL, subgroups, oocCount
+      } = spc;
+
+      /* ----- Panel Izquierdo (x: 12..366): Carta de Control X̄ ----- */
+      const lx0 = 54, lx1 = 310, lyTop = 58, lyBot = 204;
+      const lyMid = (lyTop + lyBot) / 2; // 131
+      const yHalfSpan = Math.max(4.8 * SE, ...subgroups.map(g => Math.abs(g.mean - CL) + 0.45 * SE));
+      const mapYL = val => lyMid - ((val - CL) / yHalfSpan) * ((lyBot - lyTop) / 2);
+      const mapXL = i0 => lx0 + 8 + (i0 / 19) * (lx1 - lx0 - 16);
+
+      const yUCL = mapYL(UCL);
+      const yCL  = mapYL(CL);
+      const yLCL = mapYL(LCL);
+
+      const polyPts = subgroups.map((g, i) => `${mapXL(i).toFixed(1)},${mapYL(g.mean).toFixed(1)}`).join(' ');
+      let dotsSvg = '';
+      subgroups.forEach((g, i) => {
+        const px = mapXL(i);
+        const py = mapYL(g.mean);
+        if (g.outOfControl) {
+          dotsSvg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5.2" fill="#e2483d" fill-opacity="0.24" stroke="#8c2a19" stroke-width="1.3"/>`;
+          dotsSvg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="#e2483d" stroke="#231e16" stroke-width="0.8"/>`;
+        } else {
+          dotsSvg += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.4" fill="#231e16" stroke="#fbf9f3" stroke-width="0.7"/>`;
+        }
+      });
+
+      const xTicksL = [1, 5, 10, 15, 20];
+      let xAxisL = `<line x1="${lx0}" y1="${lyBot}" x2="${lx1}" y2="${lyBot}" stroke="#231e16" stroke-width="1.1"/>`;
+      for (const tk of xTicksL) {
+        const xp = mapXL(tk - 1);
+        xAxisL += `<line x1="${xp.toFixed(1)}" y1="${lyBot}" x2="${xp.toFixed(1)}" y2="${lyBot + 4.5}" stroke="#231e16" stroke-width="1"/>`;
+        xAxisL += `<text x="${xp.toFixed(1)}" y="${lyBot + 15}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">${tk}</text>`;
+      }
+
+      /* ----- Panel Derecho (x: 382..728): Voz del Proceso vs. Especificación ----- */
+      const xMinR = 49.40, xMaxR = 50.60;
+      const rx0 = 398, rx1 = 712, ryTop = 76, ryBot = 204;
+      const mapXR = v => rx0 + ((clampVal(v, xMinR, xMaxR) - xMinR) / (xMaxR - xMinR)) * (rx1 - rx0);
+
+      // Escala vertical fija al pico máximo posible (σ = 0.04 -> ~9.97) para mostrar el achatamiento de σ
+      const yMaxDens = 10.6;
+      const mapYR = d => ryBot - clampVal(d / yMaxDens, 0, 1) * (ryBot - ryTop);
+
+      const xLSL = mapXR(LSL);
+      const xUSL = mapXR(USL);
+      const xT50 = mapXR(T_NOM);
+      const xMu  = mapXR(mu);
+      const peakY = mapYR(normPdf(mu, mu, procSig));
+
+      const buildBandPath = (vA, vB, steps = 80) => {
+        if (vB <= vA + 1e-6) return '';
+        let d = `M ${mapXR(vA).toFixed(1)} ${ryBot}`;
+        for (let i = 0; i <= steps; i++) {
+          const xv = vA + (vB - vA) * (i / steps);
+          d += ` L ${mapXR(xv).toFixed(1)} ${mapYR(normPdf(xv, mu, procSig)).toFixed(1)}`;
+        }
+        d += ` L ${mapXR(vB).toFixed(1)} ${ryBot} Z`;
+        return d;
+      };
+
+      const areaLowBad  = buildBandPath(xMinR, Math.max(xMinR, LSL), 45);
+      const areaOk      = buildBandPath(Math.max(xMinR, LSL), Math.min(xMaxR, USL), 70);
+      const areaHighBad = buildBandPath(Math.min(xMaxR, USL), xMaxR, 45);
+
+      let curvePath = '';
+      for (let i = 0; i <= 120; i++) {
+        const xv = xMinR + (xMaxR - xMinR) * (i / 120);
+        curvePath += (i === 0 ? 'M ' : ' L ') + `${mapXR(xv).toFixed(1)} ${mapYR(normPdf(xv, mu, procSig)).toFixed(1)}`;
+      }
+
+      const xTicksR = [49.40, 49.70, 50.00, 50.30, 50.60];
+      let xAxisR = `<line x1="${rx0}" y1="${ryBot}" x2="${rx1}" y2="${ryBot}" stroke="#231e16" stroke-width="1.1"/>`;
+      for (const tv of xTicksR) {
+        const xp = mapXR(tv);
+        const isNom = Math.abs(tv - 50.0) < 1e-4;
+        xAxisR += `<line x1="${xp.toFixed(1)}" y1="${ryBot}" x2="${xp.toFixed(1)}" y2="${ryBot + 4.5}" stroke="#231e16" stroke-width="1"/>`;
+        xAxisR += `<text x="${xp.toFixed(1)}" y="${ryBot + 15}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="${isNom ? '800' : '600'}" fill="${isNom ? '#231e16' : '#6c6558'}">${tv.toFixed(2)}</text>`;
+      }
+
+      const badgeText = specialOn
+        ? `Causa especial en #17..#20 · ${oocCount} fuera de UCL`
+        : (Cpk >= 1.33 - 1e-6
+          ? `En control estadístico · Proceso capaz (Cpk = ${Cpk.toFixed(2)})`
+          : `En control estadístico · Capacidad insuficiente (Cpk = ${Cpk.toFixed(2)})`);
+      const badgeCls = specialOn ? 'bad' : (Cpk >= 1.33 - 1e-6 ? '' : 'warn');
+
+      return `
+        <div class="spc-extra-head">
+          <span class="spc-extra-title">Carta X̄ (Voz del Proceso) vs. Capacidad (LSL / USL)</span>
+          <span class="spc-extra-badge ${badgeCls}">${badgeText}</span>
+        </div>
+
+        <svg class="spc-svg" viewBox="0 0 740 250" role="img" aria-label="Carta de control X barra de 20 subgrupos y distribución del proceso frente a LSL y USL">
+          <!-- Panel Izquierdo: Carta X̄ -->
+          <rect x="12" y="8" width="354" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="22" y="24" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">CARTA DE CONTROL X̄ (n = 5)</text>
+          <text x="356" y="24" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${oocCount > 0 ? '#8c2a19' : '#24573e'}">${oocCount > 0 ? `FUERA CONTROL (${oocCount})` : 'EN CONTROL'}</text>
+          <text x="22" y="38" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#6c6558">3·SE = ±${(3 * SE).toFixed(3)} mm · CL = ${CL.toFixed(2)} mm</text>
+
+          <!-- Banda de control [LCL, UCL] -->
+          <rect x="${lx0}" y="${yUCL.toFixed(1)}" width="${lx1 - lx0}" height="${Math.max(1, yLCL - yUCL).toFixed(1)}" fill="#24573e" fill-opacity="0.06"/>
+
+          <!-- Eje Y izquierdo y líneas horizontales UCL / CL / LCL -->
+          <line x1="${lx0}" y1="${lyTop}" x2="${lx0}" y2="${lyBot}" stroke="#231e16" stroke-width="1"/>
+          <line x1="${lx0}" y1="${yUCL.toFixed(1)}" x2="${lx1}" y2="${yUCL.toFixed(1)}" stroke="#c23b2b" stroke-width="1.3" stroke-dasharray="5 3"/>
+          <line x1="${lx0}" y1="${yCL.toFixed(1)}" x2="${lx1}" y2="${yCL.toFixed(1)}" stroke="#231e16" stroke-width="1.15"/>
+          <line x1="${lx0}" y1="${yLCL.toFixed(1)}" x2="${lx1}" y2="${yLCL.toFixed(1)}" stroke="#c23b2b" stroke-width="1.3" stroke-dasharray="5 3"/>
+
+          <!-- Valores numéricos a la izquierda del eje Y -->
+          <text x="${lx0 - 5}" y="${(yUCL + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#8c2a19">${UCL.toFixed(2)}</text>
+          <text x="${lx0 - 5}" y="${(yCL + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">${CL.toFixed(2)}</text>
+          <text x="${lx0 - 5}" y="${(yLCL + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#8c2a19">${LCL.toFixed(2)}</text>
+
+          <!-- Columna derecha reservada fuera de la línea para UCL / CL / LCL -->
+          <text x="318" y="${(yUCL + 3).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#8c2a19">UCL</text>
+          <text x="318" y="${(yCL + 3).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#231e16">CL</text>
+          <text x="318" y="${(yLCL + 3).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#8c2a19">LCL</text>
+
+          <!-- Serie de 20 subgrupos -->
+          <polyline points="${polyPts}" fill="none" stroke="#231e16" stroke-width="1.5" stroke-linejoin="round"/>
+          ${dotsSvg}
+          ${xAxisL}
+          <text x="182" y="233" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">Subgrupo (#1..#20 · muestra n = 5)</text>
+
+          <!-- Panel Derecho: Voz del Proceso vs. Especificación (LSL / USL) -->
+          <rect x="382" y="8" width="346" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="392" y="24" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">PROCESO vs. ESPECIFICACIÓN</text>
+          <text x="392" y="38" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#6c6558">μ = ${mu.toFixed(2)} · σ = ${procSig.toFixed(2)} mm</text>
+
+          <!-- Bloque compacto de métricas arriba a la derecha (no tapa la campana) -->
+          <rect x="570" y="13" width="148" height="31" rx="3" fill="${Cpk >= 1.33 - 1e-6 ? '#eef4ef' : '#f8ece9'}" stroke="${Cpk >= 1.33 - 1e-6 ? '#24573e' : '#8c2a19'}" stroke-width="1"/>
+          <text x="644" y="25" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="${Cpk >= 1.33 - 1e-6 ? '#24573e' : '#8c2a19'}">Cp ${Cp.toFixed(2)} · Cpk ${Cpk.toFixed(2)}</text>
+          <text x="644" y="38" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#231e16">PPM ${formatPpm(ppm)} (${defectPct.toFixed(2)}%)</text>
+
+          <!-- Colas fuera de especificación en rojo ladrillo y zona conforme -->
+          ${areaOk ? `<path d="${areaOk}" fill="#71b693" fill-opacity="0.28"/>` : ''}
+          ${areaLowBad ? `<path d="${areaLowBad}" fill="#cf5038" fill-opacity="0.48"/>` : ''}
+          ${areaHighBad ? `<path d="${areaHighBad}" fill="#cf5038" fill-opacity="0.48"/>` : ''}
+
+          <!-- Campana Normal del proceso -->
+          <path d="${curvePath}" fill="none" stroke="#231e16" stroke-width="1.9" stroke-linejoin="round"/>
+          <line x1="${xMu.toFixed(1)}" y1="${peakY.toFixed(1)}" x2="${xMu.toFixed(1)}" y2="${ryBot}" stroke="#231e16" stroke-width="1" stroke-opacity="0.45" stroke-dasharray="2 2"/>
+          <circle cx="${xMu.toFixed(1)}" cy="${peakY.toFixed(1)}" r="2.7" fill="#231e16"/>
+
+          <!-- Muros verticales LSL / USL y línea punteada T=50 -->
+          <line x1="${xT50.toFixed(1)}" y1="68" x2="${xT50.toFixed(1)}" y2="${ryBot}" stroke="#231e16" stroke-width="1.1" stroke-dasharray="4 3"/>
+          <text x="${xT50.toFixed(1)}" y="62" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#231e16">T=50</text>
+
+          <line x1="${xLSL.toFixed(1)}" y1="56" x2="${xLSL.toFixed(1)}" y2="${ryBot}" stroke="#c23b2b" stroke-width="1.6"/>
+          <text x="${(xLSL - 3).toFixed(1)}" y="56" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="800" fill="#8c2a19">LSL</text>
+          <text x="${(xLSL - 3).toFixed(1)}" y="66" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#8c2a19">${LSL.toFixed(2)}</text>
+
+          <line x1="${xUSL.toFixed(1)}" y1="56" x2="${xUSL.toFixed(1)}" y2="${ryBot}" stroke="#c23b2b" stroke-width="1.6"/>
+          <text x="${(xUSL + 3).toFixed(1)}" y="56" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="800" fill="#8c2a19">USL</text>
+          <text x="${(xUSL + 3).toFixed(1)}" y="66" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#8c2a19">${USL.toFixed(2)}</text>
+
+          ${xAxisR}
+          <text x="555" y="233" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">Diámetro individual X (mm · T = 50.00 ± ${tol.toFixed(2)})</text>
+        </svg>
+
+        <div class="spc-check-strip">
+          <div class="spc-check-pill ${specialOn ? 'bad' : 'ok'}">
+            <strong>Estabilidad estadística (Carta X̄)</strong>
+            ${specialOn
+              ? `Inestable: #17..#20 derivan hasta +4.3·SE y rompen UCL = ${UCL.toFixed(2)} mm`
+              : `Estable: 20/20 subgrupos dentro de [${LCL.toFixed(2)}, ${UCL.toFixed(2)}] mm`}
+          </div>
+          <div class="spc-check-pill ${Cpk >= 1.33 - 1e-6 ? 'ok' : (Cpk >= 1.00 ? '' : 'bad')}">
+            <strong>Capacidad real (<span class="sym">Cpk</span> vs. potencial <span class="sym">Cp</span>)</strong>
+            Cp = ${Cp.toFixed(2)} · Cpk = ${Cpk.toFixed(2)} (${Math.abs(shift) <= 0.01 ? 'centrado' : `desfase ${shift >= 0 ? '+' : ''}${shift.toFixed(2)} mm`})
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado inicial ---------- */
+    const initState = {
+      pal: 'mint',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      shift: 0.08,
+      proc_sig: 0.07,
+      tol: 0.30,
+      special_on: false,
+      pulseT: 0,
+      beltPhase: 0
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's6_02_spc',
+      semester: 'Semestre 6 · IO II y Control de Calidad',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Control Estadístico de Procesos (SPC, Cp y Cpk)',
+      subtitle: 'Distingue límites de control vs. límites de especificación, detecta causas especiales y entiende por qué centrar el proceso eleva Cpk.',
+      intuition: 'Los límites de control (UCL/LCL) los dicta la voz del proceso; las especificaciones (USL/LSL) las dicta el cliente. Una máquina con buen Cp puede fabricar chatarra si su media está descentrada (Cpk bajo).',
+      prev: { label: 'Pieza 10 · Teoría de Colas', href: '01-teoria-colas.html' },
+      next: { label: 'Pieza 12 · Muestreo y Curva OC', href: '03-muestreo-curva-oc.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'shift',
+          label: 'Desplazamiento de la media (μ − 50)',
+          min: -0.20, max: 0.20, step: 0.02, unit: 'mm',
+          format: v => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} mm`,
+          onChange: (st, _u, v) => { st.shift = round2(v); }
+        },
+        {
+          key: 'proc_sig',
+          label: 'Desviación del proceso (σ)',
+          min: 0.04, max: 0.16, step: 0.01, unit: 'mm',
+          format: v => `${Number(v).toFixed(2)} mm`,
+          onChange: (st, _u, v) => { st.proc_sig = round2(v); }
+        },
+        {
+          key: 'tol',
+          label: 'Tolerancia bilateral (±tol)',
+          min: 0.15, max: 0.45, step: 0.05, unit: 'mm',
+          format: v => `±${Number(v).toFixed(2)} mm`,
+          onChange: (st, _u, v) => { st.tol = round2(v); }
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_descentrado',
+          title: 'Descentrado (Cp alto, Cpk bajo)',
+          summary: 'Con Cp = 1.43 el torno tiene precisión suficiente, pero el desfase +0.08 mm hunde Cpk a 1.05.',
+          body: `
+            <p>El índice potencial <code>Cp = (USL − LSL)/(6σ)</code> solo compara el ancho de la tolerancia contra la dispersión natural de la máquina: ignora dónde está centrada la media <code>μ</code>.</p>
+            <p>En el escenario inicial (<code>μ = 50.08 mm</code>, <code>σ = 0.07 mm</code>, <code>±0.30 mm</code>), la capacidad potencial es buena (<code>Cp = 1.43</code>), pero la cola derecha se acerca a <code>USL = 50.30 mm</code> y deja <code>Cpk = 1.05</code> (<strong>837 PPM</strong> de rechazo). Basta ajustar el offset de herramienta sin cambiar la máquina.</p>
+          `,
+          buttonLabel: 'Cargar caso base descentrado (Cp = 1.43, Cpk = 1.05)',
+          apply: (st, uiRef) => {
+            st.shift = 0.08;
+            st.proc_sig = 0.07;
+            st.tol = 0.30;
+            st.special_on = false;
+            triggerInspectPulse(st, uiRef);
+          },
+          challengeTitle: 'Reto 1 · Centra el proceso',
+          challengeText: 'Elimina el descentrado llevando el desplazamiento a <code>|μ − 50| ≤ 0.02 mm</code> (puedes usar el deslizador o el botón <strong>Centrar proceso</strong>) hasta alcanzar <strong><code>Cpk ≥ 1.33</code></strong>.',
+          check: st => {
+            const spc = computeSPC(st);
+            return Math.abs(spc.shift) <= 0.0205 && spc.Cpk >= 1.33 - 1e-6;
+          },
+          feedback: st => {
+            const spc = computeSPC(st);
+            return `Desfase = ${spc.shift >= 0 ? '+' : ''}${spc.shift.toFixed(2)} mm (req. ≤ ±0.02) · Cp = ${spc.Cp.toFixed(2)} · Cpk = ${spc.Cpk.toFixed(2)} (meta ≥ 1.33)`;
+          }
+        },
+        {
+          id: 'l2_causa_especial',
+          title: 'Detectar causa especial en Carta X̄',
+          summary: 'Cuando un factor externo irrumpe, la carta X̄ rompe UCL antes de inundar de chatarra el lote.',
+          body: `
+            <p>Las <strong>causas comunes</strong> forman el ruido aleatorio estable dentro de <code>[LCL, UCL]</code>. Una <strong>causa especial</strong> (desgaste súbito, lote de material distinto, desajuste térmico) desplaza los promedios de subgrupo fuera de los límites de control.</p>
+            <p>Al activarse una causa especial, los subgrupos <code>#17..#20</code> escalan hasta <code>+4.3·SE</code> rompiendo <code>UCL</code>, el semáforo vira a rojo y el desviador neumático separa las piezas sospechosas.</p>
+          `,
+          buttonLabel: 'Restaurar carta limpia antes de inyectar falla',
+          apply: (st, uiRef) => {
+            st.shift = 0.00;
+            st.proc_sig = 0.07;
+            st.tol = 0.30;
+            st.special_on = false;
+            if (uiRef && uiRef.setXR) uiRef.setXR(false, true);
+            triggerInspectPulse(st, uiRef);
+          },
+          challengeTitle: 'Reto 2 · Inyecta la causa especial e inspecciona por Rayos X',
+          challengeText: 'Pulsa <strong>Inyectar / Quitar causa especial</strong> para ver los subgrupos <code>#17..#20</code> romper <code>UCL</code> y activa <strong>Rayos X</strong> para inspeccionar el doble haz láser, el solenoide del desviador y el sensor <code>n=5</code>.',
+          check: st => !!st.special_on && (st.xr || 0) >= 0.6,
+          feedback: st => {
+            const spc = computeSPC(st);
+            const xrPct = Math.round((st.xr || 0) * 100);
+            return `Causa especial: ${spc.specialOn ? `Activa (${spc.oocCount} pts > UCL)` : 'Inactiva'} · Rayos X: ${xrPct}% (req. ≥ 60%)`;
+          }
+        },
+        {
+          id: 'l3_dispersion',
+          title: 'Reducir dispersión del proceso (σ)',
+          summary: 'Cuando la variabilidad σ crece por desgaste, ni siquiera centrando la media se logra capacidad.',
+          body: `
+            <p>Si el desgaste mecánico sube la desviación a <code>σ = 0.12 mm</code>, la dispersión total <code>6σ = 0.72 mm</code> supera toda la tolerancia de <code>0.60 mm</code> (<code>Cp = 0.83</code>). En ese caso el proceso fabricará defectos en ambos extremos aunque esté perfectamente centrado.</p>
+            <p>Primero hay que estabilizar (quitar causas especiales), luego centrar la media y finalmente <strong>reducir σ</strong> mediante mantenimiento o mejora de utillaje.</p>
+          `,
+          buttonLabel: 'Cargar máquina desgastada (σ = 0.12, falla activa)',
+          apply: (st, uiRef) => {
+            st.proc_sig = 0.12;
+            st.shift = 0.06;
+            st.tol = 0.30;
+            st.special_on = true;
+            triggerInspectPulse(st, uiRef);
+          },
+          challengeTitle: 'Reto 3 · Recupera control y capacidad',
+          challengeText: 'Elimina la causa especial, centra la media (<code>|μ − 50| ≤ 0.02 mm</code>) y reduce la desviación a <strong><code>σ ≤ 0.07 mm</code></strong> hasta restaurar <strong><code>Cp ≥ 1.33</code></strong> y <strong><code>Cpk ≥ 1.33</code></strong>.',
+          check: st => {
+            const spc = computeSPC(st);
+            return !spc.specialOn && Math.abs(spc.shift) <= 0.0205 && spc.procSig <= 0.0705 && spc.Cp >= 1.33 - 1e-6 && spc.Cpk >= 1.33 - 1e-6;
+          },
+          feedback: st => {
+            const spc = computeSPC(st);
+            return `Causa esp.: ${spc.specialOn ? 'Activa (quitar)' : 'OK'} · σ = ${spc.procSig.toFixed(2)} (req. ≤ 0.07) · Cp = ${spc.Cp.toFixed(2)} · Cpk = ${spc.Cpk.toFixed(2)} (meta ≥ 1.33)`;
+          }
+        },
+        {
+          id: 'l4_seis_sigma',
+          title: 'Reto Seis Sigma / Cliente exigente',
+          summary: 'Un cliente aeroespacial cierra la tolerancia a ±0.25 mm o menos y exige Cpk ≥ 1.50.',
+          body: `
+            <p>Los límites <code>USL / LSL</code> no los elige producción sino las exigencias funcionales del cliente. Si el cliente reduce la banda de tolerancia a <code>±0.25 mm</code> (o menos), el proceso anterior (<code>σ = 0.07 mm</code>) solo alcanza <code>Cp = 1.19</code>.</p>
+            <p>Combina centrado estricto y reducción de variabilidad para cumplir sin causas especiales.</p>
+          `,
+          buttonLabel: 'Cargar especificación estricta (±0.25 mm)',
+          apply: (st, uiRef) => {
+            st.tol = 0.25;
+            st.shift = 0.08;
+            st.proc_sig = 0.09;
+            st.special_on = false;
+            triggerInspectPulse(st, uiRef);
+          },
+          challengeTitle: 'Reto 4 · Cliente exigente (Cpk ≥ 1.50)',
+          challengeText: 'Manteniendo una tolerancia estricta (<strong><code>tol ≤ ±0.25 mm</code></strong>) y sin causas especiales, optimiza centrado y dispersión <code>σ</code> hasta lograr <strong><code>Cpk ≥ 1.50</code></strong>.',
+          check: st => {
+            const spc = computeSPC(st);
+            return !spc.specialOn && spc.tol <= 0.2505 && spc.Cpk >= 1.50 - 1e-6;
+          },
+          feedback: st => {
+            const spc = computeSPC(st);
+            return `Tol = ±${spc.tol.toFixed(2)} mm (req. ≤ ±0.25) · Causa esp.: ${spc.specialOn ? 'Activa' : 'No'} · Cpk = ${spc.Cpk.toFixed(2)} (meta ≥ 1.50)`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const spc = computeSPC(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Capacidad del Proceso vs. Control X̄</div>
+            <div>Cota nominal <code>T = 50.00 mm</code> · Especificaciones <code>[${spc.LSL.toFixed(2)}, ${spc.USL.toFixed(2)}] mm</code></div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Capacidad potencial (ignora centrado):</strong><br>
+              <code>Cp = (USL − LSL) / (6·σ)</code> = ${(2 * spc.tol).toFixed(2)} / (6 · ${spc.procSig.toFixed(2)}) = <strong>${spc.Cp.toFixed(2)}</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Capacidad real (penaliza el descentrado):</strong><br>
+              <code>Cpl = (μ − LSL)/(3σ) = ${spc.Cpl.toFixed(2)}</code> · <code>Cpu = (USL − μ)/(3σ) = ${spc.Cpu.toFixed(2)}</code><br>
+              <code>Cpk = min(Cpl, Cpu) = <strong>${spc.Cpk.toFixed(2)}</strong></code>
+            </div>
+            <div class="formula-var">
+              <strong>3. Límites de control Carta X̄ (subgrupos n = 5):</strong><br>
+              <code>SE = σ/√5 = ${spc.SE.toFixed(3)} mm</code> · <code>CL = ${spc.CL.toFixed(2)} mm</code><br>
+              <code>UCL = ${spc.UCL.toFixed(2)} mm</code> · <code>LCL = ${spc.LCL.toFixed(2)} mm</code>
+            </div>
+            <div class="formula-var">
+              <strong>4. Tasa esperada de piezas fuera de tolerancia:</strong><br>
+              <code>p = Φ((LSL−μ)/σ) + [1 − Φ((USL−μ)/σ)]</code> = <strong>${spc.defectPct.toFixed(3)}%</strong> (${formatPpm(spc.ppm)} PPM)
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Capacidad real <span class="sym">Cpk</span></div>
+              <div class="v">${spc.Cpk.toFixed(2)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Potencial <span class="sym">Cp</span></div>
+              <div class="v">${spc.Cp.toFixed(2)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Error estándar <span class="sym">SE</span></div>
+              <div class="v">${spc.SE.toFixed(3)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Defectos est.</div>
+              <div class="v">${formatPpm(spc.ppm)} PPM</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const spc = computeSPC(st);
+        if (spc.specialOn) {
+          return `<strong>Alerta de causa especial (${spc.oocCount} subgrupos rompen UCL):</strong> los promedios <code>#17..#20</code> derivan hasta <code>+4.3·SE</code> por encima de <code>UCL = ${spc.UCL.toFixed(2)} mm</code>. El semáforo marca rojo y el desviador neumático envía el flujo a rechazo; antes de interpretar <code>Cp/Cpk</code> hay que eliminar la causa asignable.`;
+        }
+        if (spc.Cp >= 1.33 - 1e-6 && spc.Cpk < 1.33 - 1e-6) {
+          return `<strong>Máquina capaz pero descentrada (<code>Cp = ${spc.Cp.toFixed(2)}</code> vs. <code>Cpk = ${spc.Cpk.toFixed(2)}</code>):</strong> la carta X̄ está en control estadístico, pero el desfase <code>${spc.shift >= 0 ? '+' : ''}${spc.shift.toFixed(2)} mm</code> empuja la campana contra <code>${spc.shift >= 0 ? 'USL' : 'LSL'}</code> y genera <strong>${formatPpm(spc.ppm)} PPM</strong> de chatarra. Centrar la media recupera <code>Cpk = Cp</code> sin reducir <code>σ</code>.`;
+        }
+        if (spc.Cp < 1.33 - 1e-6) {
+          if (Math.abs(spc.shift) > 0.02) {
+            return `<strong>Dispersión excesiva y descentrado (<code>σ = ${spc.procSig.toFixed(2)} mm</code> · <code>Cp = ${spc.Cp.toFixed(2)}</code> · <code>Cpk = ${spc.Cpk.toFixed(2)}</code>):</strong> la banda natural <code>6σ = ${(6 * spc.procSig).toFixed(2)} mm</code> ya es muy ancha frente a la tolerancia y el desfase <code>${spc.shift >= 0 ? '+' : ''}${spc.shift.toFixed(2)} mm</code> dispara el rechazo a <strong>${formatPpm(spc.ppm)} PPM</strong>. Primero centra y luego reduce <code>σ</code>.`;
+          }
+          return `<strong>Dispersión excesiva (<code>σ = ${spc.procSig.toFixed(2)} mm</code> · <code>Cp = ${spc.Cp.toFixed(2)}</code>):</strong> aunque la media está centrada en <code>50.00 mm</code>, el ancho natural <code>6σ = ${(6 * spc.procSig).toFixed(2)} mm</code> invade las especificaciones (<strong>${formatPpm(spc.ppm)} PPM</strong>). Para subir capacidad hay que reducir la variabilidad intrínseca <code>σ</code>.`;
+        }
+        return `<strong>Proceso en control y capaz (<code>Cp = ${spc.Cp.toFixed(2)}</code> · <code>Cpk = ${spc.Cpk.toFixed(2)}</code>):</strong> los 20 subgrupos permanecen dentro de <code>[LCL, UCL]</code>, la campana centrada cabe holgada dentro de <code>[${spc.LSL.toFixed(2)}, ${spc.USL.toFixed(2)}] mm</code> (apenas <strong>${formatPpm(spc.ppm)} PPM</strong>) y las piezas pasan al lote aprobado.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_cp_cpk',
+          q: 'Un proceso de rectificado está en control estadístico y presenta Cp = 1.60 y Cpk = 0.75. ¿Qué diagnóstico es el correcto?',
+          options: [
+            'La máquina tiene muy poca variabilidad (dispersión sobrada frente a la tolerancia), pero su media está fuertemente descentrada hacia un límite de especificación.',
+            'La media está perfectamente centrada en el valor nominal, pero la variabilidad σ es demasiado grande.',
+            'La carta de control X̄ tiene múltiples puntos por encima de UCL y por debajo de LCL.'
+          ],
+          answer: 0,
+          explain: 'Cp = 1.60 confirma que 6σ es mucho menor que (USL − LSL), mientras Cpk = 0.75 << Cp delata que la media μ está desplazada hacia LSL o USL; basta re-centrar la herramienta.'
+        },
+        {
+          id: 'q2_ucl_vs_usl',
+          q: '¿Cuál es la diferencia fundamental entre los límites de control (UCL/LCL) y los límites de especificación (USL/LSL)?',
+          options: [
+            'UCL/LCL los fija el cliente en el plano de ingeniería; USL/LSL se calculan con la desviación de los subgrupos.',
+            'UCL/LCL reflejan la voz del proceso (μ ± 3·σ/√n para detectar causas especiales); USL/LSL reflejan la voz del cliente (tolerancia admisible de cada pieza).',
+            'Deben coincidir exactamente en todo proceso para garantizar cero defectos.'
+          ],
+          answer: 1,
+          explain: 'Los límites de control provienen de la variabilidad natural del proceso (voz del proceso) y evalúan estabilidad de subgrupos; las especificaciones provienen del cliente (voz del cliente) y evalúan piezas individuales.'
+        },
+        {
+          id: 'q3_causas',
+          q: 'Un operario observa un punto dentro de [LCL, UCL] ligeramente por encima de CL y reajusta el cero de la máquina en cada subgrupo. ¿Qué logra según Deming y el SPC?',
+          options: [
+            'Reduce el error estándar SE a la mitad inmediatamente.',
+            'Sobrecontrola ("tampering") ruido de causa común, aumentando en realidad la variabilidad total del proceso.',
+            'Elimina automáticamente cualquier causa especial futura.'
+          ],
+          answer: 1,
+          explain: 'Ajustar el proceso ante variaciones aleatorias dentro de control (causas comunes) introduce un nuevo desplazamiento aleatorio y duplica la varianza efectiva (sobrecontrol o "tampering").'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Arco Micrómetro Láser',
+          role: 'Puente óptico con doble haz láser que mide en línea el diámetro 50 + shift mm de cada cilindro.',
+          focus: (st, uiRef) => {
+            const spc = computeSPC(st);
+            uiRef.camTo(42, 34);
+            uiRef.flash(`Arco Láser: cota medida μ = ${spc.mu.toFixed(2)} mm (LSL ${spc.LSL.toFixed(2)} .. USL ${spc.USL.toFixed(2)})`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Regla LSL / μ / USL y Sensor n=5 (Rayos X)',
+          role: 'Comparador interno en el puente del arco y matriz óptica n=5 bajo la banda transportadora.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(48, 36);
+            if (uiRef.setXR) uiRef.setXR(true);
+            uiRef.flash('Rayos X: doble haz láser, regla comparadora LSL/μ/USL y sensor n=5');
+          }
+        },
+        {
+          badge: '03',
+          name: 'Desviador neumático y solenoide',
+          role: 'Brazo empujador accionado por solenoide que desvía piezas cuando PPM > 2000 o existe causa especial.',
+          focus: (st, uiRef) => {
+            const spc = computeSPC(st);
+            uiRef.camTo(30, 32);
+            uiRef.flash(spc.rejectMode ? 'Desviador ACTIVO: enviando piezas a rechazo' : 'Desviador retraído: paso libre a lote aprobado');
+          }
+        },
+        {
+          badge: '04',
+          name: 'Caneca de rechazo y lote aprobado',
+          role: 'Contenedor rojo frontal para piezas no conformes/sospechosas y caja verde de lote aprobado.',
+          focus: (st, uiRef) => {
+            const spc = computeSPC(st);
+            uiRef.camTo(58, 35);
+            uiRef.flash(`Flujo hacia ${spc.rejectMode ? 'caneca roja de RECHAZO' : 'caja verde LOTE OK'} (${formatPpm(spc.ppm)} PPM)`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Terminal SPC y semáforo tricolor',
+          role: 'Consola OLED con Cp, Cpk, PPM y baliza luminosa verde (capaz), ámbar (marginal) o roja (fuera de control).',
+          focus: (st, uiRef) => {
+            const spc = computeSPC(st);
+            uiRef.camTo(20, 35);
+            uiRef.flash(`Terminal SPC: ${spc.statusText} · Cp=${spc.Cp.toFixed(2)} · Cpk=${spc.Cpk.toFixed(2)}`);
+          }
+        }
+      ]
+    });
+
+    /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeSpcScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: SPC_BOUNDS,
+      inside: st => {
+        const spc = computeSPC(st);
+        return [
+          { at: [47, 32, 39],   text: 'LSL / μ / USL',   on: Math.abs(spc.shift) > 0.02 },
+          { at: [47, 32, 26],   text: 'ARCO LÁSER',      on: true },
+          { at: [47, 32, 12],   text: 'SENSOR n=5',      on: !!(st.pulseT) },
+          { at: [66.5, 19, 16], text: 'SOLENOIDE',     on: spc.rejectMode },
+          { at: [97, 15, 36],   text: 'TERMINAL SPC',    on: spc.specialOn || spc.oocCount > 0 },
+          { at: [71, 56, 13],   text: 'RECHAZO',         on: spc.rejectMode }
+        ];
+      },
+      surface: st => {
+        const spc = computeSPC(st);
+        return [
+          { at: [47, 32, 43], text: 'ARCO LÁSER',   on: true },
+          { at: [65, 30, 18], text: 'DESVIADOR',    on: spc.rejectMode },
+          { at: [97, 15, 48], text: 'TERMINAL SPC', on: spc.specialOn || spc.oocCount > 0 },
+          { at: [71, 56, 18], text: 'RECHAZO',      on: spc.rejectMode }
+        ];
+      }
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '11',
+      turn: 'full',
+      title: 'Estación SPC · Micrómetro Láser y Desviador',
+      credit: false,
+      palette: 'mint',
+      size: [SPC_W, SPC_D, SPC_H],
+      center: [60, 38],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const spc = computeSPC(st);
+        return `μ=${spc.mu.toFixed(2)} mm · σ=${spc.procSig.toFixed(2)} · tol=±${spc.tol.toFixed(2)} · Cp=${spc.Cp.toFixed(2)} · Cpk=${spc.Cpk.toFixed(2)} · ${spc.statusText}`;
+      },
+
+      stats: st => {
+        const spc = computeSPC(st);
+        return [
+          { label: "CAPACIDAD REAL <span style='text-transform:none'>Cpk</span>", value: spc.Cpk.toFixed(2) },
+          { label: "CAPACIDAD POTENCIAL <span style='text-transform:none'>Cp</span>", value: spc.Cp.toFixed(2), small: true },
+          { label: 'DEFECTOS EST. (PPM)', value: formatPpm(spc.ppm), small: true }
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Centrar proceso (μ = 50.00)',
+          onClick: (st, uiRef) => {
+            st.shift = 0;
+            triggerInspectPulse(st, uiRef);
+            const spc = computeSPC(st);
+            uiRef.flash(`Proceso centrado en μ = 50.00 mm (Cpk = Cp = ${spc.Cpk.toFixed(2)})`);
+          }
+        },
+        {
+          label: 'Inyectar / Quitar causa especial',
+          onClick: (st, uiRef) => {
+            st.special_on = !st.special_on;
+            triggerInspectPulse(st, uiRef);
+            uiRef.flash(st.special_on
+              ? 'Causa especial activa: subgrupos #17..#20 rompen UCL'
+              : 'Causa especial eliminada: Carta X̄ estable');
+          }
+        },
+        {
+          label: 'Simular desgaste (↑σ = 0.12)',
+          onClick: (st, uiRef) => {
+            st.proc_sig = 0.12;
+            triggerInspectPulse(st, uiRef);
+            const spc = computeSPC(st);
+            uiRef.flash(`Desgaste de herramienta: σ = 0.12 mm (Cp = ${spc.Cp.toFixed(2)}, Cpk = ${spc.Cpk.toFixed(2)})`);
+          }
+        },
+        {
+          label: 'Reiniciar proceso',
+          onClick: (st, uiRef) => {
+            st.shift = 0.08;
+            st.proc_sig = 0.07;
+            st.tol = 0.30;
+            st.special_on = false;
+            triggerInspectPulse(st, uiRef);
+            uiRef.flash('Proceso base restaurado (μ=50.08, σ=0.07, tol=±0.30)');
+          }
+        }
+      ],
+
+      acts: {
+        arco: (st, _el, uiRef) => {
+          const spc = computeSPC(st);
+          triggerInspectPulse(st, uiRef);
+          uiRef.flash(`Micrómetro Láser: μ=${spc.mu.toFixed(2)} mm vs [${spc.LSL.toFixed(2)}, ${spc.USL.toFixed(2)}]`);
+        },
+        desviador: (st, _el, uiRef) => {
+          const spc = computeSPC(st);
+          uiRef.flash(spc.rejectMode
+            ? `Desviador ACTIVO (${spc.specialOn ? 'causa especial' : `${formatPpm(spc.ppm)} PPM > 2000`})`
+            : `Desviador en reposo (${formatPpm(spc.ppm)} PPM ≤ 2000)`);
+        },
+        terminal: (st, _el, uiRef) => {
+          const spc = computeSPC(st);
+          uiRef.flash(`Terminal SPC: ${spc.statusText} · Cp=${spc.Cp.toFixed(2)} · Cpk=${spc.Cpk.toFixed(2)}`);
+        },
+        rechazo: (st, _el, uiRef) => {
+          const spc = computeSPC(st);
+          uiRef.flash(`Caneca de rechazo: ${formatPpm(spc.ppm)} PPM estimados (${spc.defectPct.toFixed(2)}%)`);
+        }
+      },
+
+      params: (st, q) => {
+        if (q.has('shift')) {
+          const v = parseFloat(q.get('shift'));
+          if (Number.isFinite(v)) st.shift = clampVal(round2(Math.round(v / 0.02) * 0.02), -0.20, 0.20);
+        }
+        if (q.has('sig')) {
+          const v = parseFloat(q.get('sig'));
+          if (Number.isFinite(v)) st.proc_sig = clampVal(round2(v), 0.04, 0.16);
+        }
+        if (q.has('tol')) {
+          const v = parseFloat(q.get('tol'));
+          if (Number.isFinite(v)) st.tol = clampVal(round2(Math.round(v / 0.05) * 0.05), 0.15, 0.45);
+        }
+        if (q.has('special')) {
+          st.special_on = q.get('special') === '1' || q.get('special') === 'true';
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync()
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const spc = computeSPC(st);
+      return `Rayos X activo: doble haz láser dentro del arco, regla comparadora LSL/μ/USL (${spc.LSL.toFixed(2)} / ${spc.mu.toFixed(2)} / ${spc.USL.toFixed(2)}), sensor óptico n=5 bajo la banda, solenoide del desviador (${spc.rejectMode ? 'activo' : 'reposo'}) y controlador del terminal SPC.`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
