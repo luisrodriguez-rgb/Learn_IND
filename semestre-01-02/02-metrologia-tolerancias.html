@@ -1,0 +1,1751 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pieza 2 · Metrología, Pie de Rey y Ajustes ISO</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .vernier-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .vernier-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px 14px;
+    }
+    .vernier-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .vernier-readouts {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .vernier-readouts .v-item {
+      white-space: nowrap;
+    }
+    .vernier-readouts .v-item strong {
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .vernier-readouts .v-sep {
+      color: var(--rule);
+      font-weight: 400;
+      user-select: none;
+    }
+    .vernier-readouts .v-item.ok,
+    .vernier-readouts .v-item.ok strong {
+      color: var(--ok-ink);
+    }
+    .vernier-readouts .v-item.warn,
+    .vernier-readouts .v-item.warn strong {
+      color: var(--warn-ink);
+    }
+    .vernier-svg {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      background: #fbf9f3;
+    }
+    .tol-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px 12px;
+      padding-top: 7px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .tol-foot strong {
+      color: var(--ink);
+    }
+    .vernier-steps {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 10px;
+      padding: 8px 0 2px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .vstep {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 4px;
+      font-weight: 600;
+    }
+    .v-mark-int,
+    .v-val-int {
+      color: #1d4f91;
+      font-weight: 800;
+    }
+    .v-val-int {
+      border-bottom: 1.5px solid #1d4f91;
+      padding-bottom: 1px;
+    }
+    .v-mark-dec,
+    .v-val-dec {
+      color: #b83a24;
+      font-weight: 800;
+    }
+    .v-val-dec {
+      border-bottom: 1.5px solid #b83a24;
+      padding-bottom: 1px;
+    }
+    .vstep-tot {
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .vstep-tot strong {
+      font-weight: 800;
+      color: var(--ink);
+      border-bottom: 1.5px solid var(--ink);
+      padding-bottom: 1px;
+    }
+    .vop {
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .iso-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px 14px;
+      margin-top: 2px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .iso-status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+    .iso-status.fit-ok {
+      color: var(--ok-ink);
+    }
+    .iso-status.fit-tight {
+      color: var(--ink);
+    }
+    .iso-status.fit-bad {
+      color: var(--warn-ink);
+    }
+    .cf-host .actions {
+      max-width: 215px;
+      gap: 5px;
+    }
+    .cf-host .actions .act {
+      font-size: 11.5px;
+      padding: 4px 11px;
+    }
+    @media (max-width: 980px) {
+      .lab-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .lab-panel, .lab-right, .cf-card, .lab-extra, .lab-params {
+        min-width: 0;
+        max-width: 100%;
+      }
+    }
+    @media (max-width: 600px) {
+      body .cf-host header h1 {
+        font-size: 11.5px;
+        overflow-wrap: anywhere;
+      }
+      body .cf-host .stats {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 10px 16px;
+        text-align: left;
+      }
+      body .cf-host .stat .v {
+        font-size: 22px;
+      }
+      body .cf-host .actions {
+        max-width: 100%;
+        gap: 5px;
+      }
+      body .cf-host .stepwrap {
+        max-width: 100%;
+      }
+      body .cf-host .act {
+        white-space: normal;
+        text-align: left;
+        font-size: 10.5px;
+        padding: 4px 8px;
+      }
+      body .cf-host .controls {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      body .cf-host .mcap {
+        font-size: 11px;
+        overflow-wrap: anywhere;
+      }
+      .vernier-readouts {
+        font-size: 10.5px;
+        gap: 3px 6px;
+      }
+      .vernier-readouts .v-sep-last {
+        display: none;
+      }
+      .vernier-readouts .v-item.v-state {
+        flex-basis: 100%;
+      }
+      .vernier-steps {
+        font-size: 10.5px;
+        padding: 6px 0 2px;
+        gap: 4px 8px;
+      }
+      .iso-status {
+        font-size: 10.5px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       MODELO FÍSICO DE METROLOGÍA 3D (turn: 'full')
+       Partes reales y conexiones:
+       - BANCO: mesa de madera técnica (128 x 96 x 4) sobre papel z=0.
+       - BLOQUE: bloque mecanizado (x: 16..56, y: 14..48, z: 4..44) con
+         placas de anclaje, 4 pernos, biseles de boca y orificio pasante
+         horizontal centrado en (y=31, z=27) con radio visual R_D.
+       - CARRO Y RIELES: placa base (x: 58..118), 4 chumaceras, 2 rieles
+         guía cromados (y=22 y y=40, z=10), carro deslizante con 4 bujes,
+         cuna en V para el eje, perilla de empuje e indicador LED de ajuste.
+       - EJE: cilindro torneado con bisel de entrada (x: 62..106) y tope
+         trasero en la cuna, radio visual R_d. Al probar ensamble avanza
+         por los rieles hacia el agujero.
+       - PIE DE REY (VERNIER): colocado en primer plano (y: 61..91) o
+         acoplado midiendo el diámetro del eje (x=79, y=31, mordazas hacia -Z).
+         Incluye regla fija graduada, mordaza fija (ext+int), carro móvil
+         con escala nonio, tornillo de fijación, rueda de avance, mordaza
+         móvil (ext+int) y varilla de profundidad.
+       ============================================================ */
+
+    const BW = 128, BD = 96, BH = 4, BRAD = 6, BMAXH = 60;
+    const BTOP = boardTop(0, 0, BW, BD, BH, BRAD);
+
+    // Bloque con agujero pasante
+    const BX0 = 16, BX1 = 56, BY0 = 14, BY1 = 48, BZ0 = BH, BZ1 = 44;
+    const CY = 31, CZ = 27;
+    const R_NOM = 9.0, K_RAD = 18.0; // Exageración visual clara: 1 mm = 18 u en radio
+
+    // Rieles y carro
+    const RX0 = 58, RX1 = 118, RY_L = 22, RY_R = 40, RZ = 10;
+    const CAR_X0 = 90, CAR_X1 = 112;
+    const SHAFT_TIP0 = 62, SHAFT_LEN = 44;
+
+    // Materiales adicionales
+    const STEEL_BRIGHT = { l: '#f4f6f6', m: '#cfd5d7', d: '#959ea2' };
+    const STEEL_MATTE  = { l: '#dce0e2', m: '#b5bcbf', d: '#7d8589' };
+    const BLOCK_STEEL  = { l: '#6e839e', m: '#4f647e', d: '#2d3b4e' };
+    const BRASS_MAT    = { l: '#f2c85b', m: '#d4a338', d: '#8a6219' };
+    const RAIL_BASE    = { l: '#615b54', m: '#46413b', d: '#2b2723' };
+
+    // Utilidades numéricas limpias (evita errores flotantes y NaN)
+    const r2 = v => Math.round(v * 100) / 100;
+    const radOf = mm => Math.max(5.5, Math.min(12.2, R_NOM + K_RAD * (mm - 20.0)));
+    const fmtSigned = v => {
+      const n = r2(v);
+      return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n).toFixed(2) + ' mm';
+    };
+    const fitKind = j => (j >= 0.005 ? 'Juego' : j <= -0.005 ? 'Interferencia' : 'Transición');
+    const vernierInfo = dVal => {
+      const steps = Math.round(dVal * 20);
+      const vRead = r2(steps * 0.05);
+      const vInt = Math.floor(vRead + 1e-9);
+      const vIdx = Math.round((vRead - vInt) * 20);
+      return { vRead, vInt, vIdx };
+    };
+
+    // Utilidades vectoriales locales (sin sombrar nombres globales de iso-core)
+    const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const vScale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+    const vNeg = a => [-a[0], -a[1], -a[2]];
+    const aabbPts = pts => [
+      [0, 1, 2].map(idx => Math.min(...pts.map(pt => pt[idx]))),
+      [0, 1, 2].map(idx => Math.max(...pts.map(pt => pt[idx])))
+    ];
+
+    function rotAxisZ(vec, deg) {
+      const a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      return [vec[0] * ca - vec[1] * sa, vec[0] * sa + vec[1] * ca, vec[2]];
+    }
+    function rotAxisY(vec, deg) {
+      const a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      return [vec[0] * ca + vec[2] * sa, vec[1], -vec[0] * sa + vec[2] * ca];
+    }
+
+    // Cilindro horizontal segmentable sin tapas internas en uniones
+    function cylXSeg(x0, x1, y, z, r, mat, capLeft = true, capRight = true, sw = 1.0, n = 24) {
+      if (x1 - x0 <= 0.05) return '';
+      const rA = on(PX(x0), ellUV(y, z, r, r, n));
+      const rB = on(PX(x1), ellUV(y, z, r, r, n));
+      let sOut = loft(rA, rB, nr => toneI(nr, mat));
+      if (capRight && vis([1, 0, 0])) sOut += fill(pd(rB), toneI([1, 0, 0], mat)) + ink(pd(rB), sw * 0.8);
+      if (capLeft && vis([-1, 0, 0])) sOut += fill(pd(rA), toneI([-1, 0, 0], mat)) + ink(pd(rA), sw * 0.8);
+      // Siluetas laterales a lo largo del eje X (solo las dos aristas tangentes visibles)
+      let silPts = [];
+      for (let i = 0; i < n; i++) {
+        const ang = (i / n) * 2 * Math.PI;
+        const nr = [0, Math.cos(ang), Math.sin(ang)];
+        const prevAng = ((i - 1 + n) / n) * 2 * Math.PI;
+        const nextAng = ((i + 1) / n) * 2 * Math.PI;
+        const vCur = vis(nr);
+        const vPrev = vis([0, Math.cos(prevAng), Math.sin(prevAng)]);
+        const vNext = vis([0, Math.cos(nextAng), Math.sin(nextAng)]);
+        if (vCur && (!vPrev || !vNext)) {
+          silPts.push([x0, y + r * Math.cos(ang), z + r * Math.sin(ang)], [x1, y + r * Math.cos(ang), z + r * Math.sin(ang)]);
+          sOut += ink(pd([[x0, y + r * Math.cos(ang), z + r * Math.sin(ang)], [x1, y + r * Math.cos(ang), z + r * Math.sin(ang)]], false), sw);
+        }
+      }
+      if (capLeft && vis([-1, 0, 0]) && !capRight) sOut += ink(pd(rA), sw * 0.8);
+      if (capRight && vis([1, 0, 0]) && !capLeft) sOut += ink(pd(rB), sw * 0.8);
+      return sOut;
+    }
+
+    // Dibuja cara de caja completa incluyendo cara inferior cuando gira o se inclina
+    function fullBox(x0, y0, z0, x1, y1, z1, mat, shadeFn = toneI, sw = 0.9) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, 1],  [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]]
+      ];
+      return faces.filter(([nr]) => vis(nr)).map(([nr, q]) => shape(q, shadeFn(nr, mat), sw)).join('');
+    }
+
+    // Bloque con agujero pasante horizontal (X)
+    function drawBoreBlock(st, palMat, kXR, slideOffset, impactPulse) {
+      const rd = radOf(st.d), rD = radOf(st.D);
+      const rTolHi = radOf(20.0 + st.tol), rTolLo = radOf(20.0 - st.tol);
+      const jVal = r2(st.D - st.d);
+      const xTip = SHAFT_TIP0 - slideOffset;
+      const hasShaftInside = xTip < BX1 - 0.15;
+
+      const boreMat = { l: '#8ca1b8', m: '#5d738d', d: '#354557' };
+      const ringA = on(PX(BX0), ellUV(CY, CZ, rD, rD, 32));
+      const ringB = on(PX(BX1), ellUV(CY, CZ, rD, rD, 32));
+      const innerBoreWall = loft(ringA, ringB, nr => mix(toneI(nr, boreMat), '#1b232e', 0.28), true);
+
+      // Chaflanes de entrada/salida del agujero
+      const chfR = rD + 0.9;
+      const chfInA = on(PX(BX0), ellUV(CY, CZ, chfR, chfR, 32));
+      const chfInB = on(PX(BX0 + 1.0), ellUV(CY, CZ, rD, rD, 32));
+      const chfOutA = on(PX(BX1 - 1.0), ellUV(CY, CZ, rD, rD, 32));
+      const chfOutB = on(PX(BX1), ellUV(CY, CZ, chfR, chfR, 32));
+
+      // Segmento de eje que está dentro del bloque (sin tapa en BX1 para unir limpio con el tramo exterior)
+      let shaftInsideSvg = '';
+      if (hasShaftInside) {
+        const tipEnd = Math.min(BX1, xTip + 2.0);
+        const noseR = Math.max(2.5, rd - 1.1);
+        const rA = on(PX(xTip), ellUV(CY, CZ, noseR, noseR, 22));
+        const rB = on(PX(tipEnd), ellUV(CY, CZ, rd, rd, 22));
+        shaftInsideSvg += loft(rA, rB, nr => toneI(nr, STEEL_BRIGHT));
+        if (vis([-1, 0, 0])) shaftInsideSvg += fill(pd(rA), toneI([-1, 0, 0], STEEL_BRIGHT)) + ink(pd(rA), 0.85);
+        shaftInsideSvg += ink(pd(rA), 0.75);
+        if (tipEnd < BX1 - 0.1) {
+          shaftInsideSvg += cylXSeg(tipEnd, BX1, CY, CZ, rd, STEEL_BRIGHT, false, false, 1.0, 24);
+        }
+      }
+
+      // Caras exteriores del bloque (el bloque tiene placas de montaje en la base)
+      const flL = fullBox(BX0 - 2, BY0 - 2, BZ0, BX1 + 2, BY0 + 2.5, BZ0 + 3, RAIL_BASE, toneI, 0.9);
+      const flR = fullBox(BX0 - 2, BY1 - 2.5, BZ0, BX1 + 2, BY1 + 2, BZ0 + 3, RAIL_BASE, toneI, 0.9);
+      const boltHead = (bx, by) => cyl(bx, by, BZ0 + 3, BZ0 + 4.1, 1.1, METAL, toneI, 0.7, 6);
+      const boltsSvg = boltHead(BX0 + 3, BY0 + 0.2) + boltHead(BX1 - 3, BY0 + 0.2)
+                     + boltHead(BX0 + 3, BY1 - 0.2) + boltHead(BX1 - 3, BY1 - 0.2);
+
+      // Caras del cuerpo del bloque usando palMat (o BLOCK_STEEL combinado)
+      const blkMat = {
+        l: mix(palMat.l, BLOCK_STEEL.l, 0.32),
+        m: mix(palMat.m, BLOCK_STEEL.m, 0.35),
+        d: mix(palMat.d, BLOCK_STEEL.d, 0.38)
+      };
+
+      const buildOuterFaces = (isBackOnly = false) => {
+        let sOut = '';
+        const xEndFaces = [
+          [1, 0, 0, BX1],
+          [-1, 0, 0, BX0]
+        ];
+        const sideFaces = [
+          [[0, 1, 0],  [[BX0, BY1, BZ0], [BX1, BY1, BZ0], [BX1, BY1, BZ1], [BX0, BY1, BZ1]]],
+          [[0, -1, 0], [[BX0, BY0, BZ0], [BX1, BY0, BZ0], [BX1, BY0, BZ1], [BX0, BY0, BZ1]]],
+          [[0, 0, 1],  [[BX0, BY0, BZ1], [BX1, BY0, BZ1], [BX1, BY1, BZ1], [BX0, BY1, BZ1]]],
+          [[0, 0, -1], [[BX0, BY0, BZ0], [BX1, BY0, BZ0], [BX1, BY1, BZ0], [BX0, BY1, BZ0]]]
+        ];
+
+        for (const [nr, pts] of sideFaces) {
+          const show = isBackOnly ? !vis(nr) : vis(nr);
+          if (!show) continue;
+          const col = isBackOnly ? mix(toneI(vNeg(nr), blkMat), '#f2efe7', 0.56) : tone(nr, blkMat);
+          sOut += isBackOnly ? fill(pd(pts), col) + ink(pd(pts), 0.7) : shape(pts, col, 1.0);
+        }
+
+        for (const [nx, ny, nz, fx] of xEndFaces) {
+          const nr = [nx, ny, nz];
+          const show = isBackOnly ? !vis(nr) : vis(nr);
+          if (!show) continue;
+          const col = isBackOnly ? mix(toneI(vNeg(nr), blkMat), '#f2efe7', 0.56) : tone(nr, blkMat);
+          const rectFace = on(PX(fx), rectUV(BY0, BZ0, BY1, BZ1));
+          const holeLoop = on(PX(fx), ellUV(CY, CZ, chfR, chfR, 32));
+          const dPath = pd(rectFace) + ' ' + pd(holeLoop);
+          sOut += `<path d="${dPath}" fill="${col}" fill-rule="evenodd"/>`;
+          if (!isBackOnly) {
+            sOut += ink(pd(rectFace), 1.0);
+            const boreLoop = on(PX(fx + (nx > 0 ? -1.0 : 1.0)), ellUV(CY, CZ, rD, rD, 32));
+            const chamferRing = fx === BX1 ? loft(chfOutA, chfOutB, cnr => toneI(cnr, METAL), true) : loft(chfInA, chfInB, cnr => toneI(cnr, METAL), true);
+            sOut += chamferRing + ink(pd(holeLoop), 1.3) + ink(pd(boreLoop), 0.8);
+          } else {
+            sOut += ink(pd(rectFace), 0.7) + ink(pd(holeLoop), 0.7);
+          }
+        }
+
+        // Texto grabado en el bloque (solo en cara frontal/trasera visible en modo normal)
+        if (!isBackOnly) {
+          const txtLabel = `ØD ${st.D.toFixed(2)}`;
+          if (vis([0, 1, 0])) {
+            sOut += txY((BX0 + BX1) / 2, BY1 + 0.25, BZ1 - 5.2, txtLabel, 4.6, '#fff8e6', 800);
+          }
+          if (vis([0, -1, 0])) {
+            const oTxt = P((BX0 + BX1) / 2, BY0 - 0.25, BZ1 - 5.2);
+            sOut += `<text transform="${txM(oTxt, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="4.6" fill="#fff8e6" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em">${txtLabel}</text>`;
+          }
+        }
+        return sOut;
+      };
+
+      const blkCorners = [];
+      for (const cx of [BX0, BX1]) for (const cy of [BY0, BY1]) for (const cz of [BZ0, BZ1]) blkCorners.push([cx, cy, cz]);
+
+      // Modo normal sin Rayos X
+      if (kXR <= 0.005) {
+        let normSvg = flL + flR + boltsSvg;
+        normSvg += innerBoreWall + shaftInsideSvg + buildOuterFaces(false);
+        normSvg += hullInk(blkCorners, 2.3);
+        if (impactPulse > 0.02) {
+          const impRing = on(PX(BX1 + 0.2), ellUV(CY, CZ, Math.max(rD, rd) + 1.4, Math.max(rD, rd) + 1.4, 28));
+          const impInner = on(PX(BX1 + 0.2), ellUV(CY, CZ, rD, rD, 28));
+          normSvg += `<path d="${pd(impRing)} ${pd(impInner)}" fill="#ef6a4c" fill-rule="evenodd" opacity="${f(0.85 * impactPulse)}"/>`;
+          normSvg += ink(pd(impRing), 1.8).replace(INK, '#ef6a4c');
+        }
+        return act('block', normSvg);
+      }
+
+      // Modo Rayos X: corte longitudinal interno visible a través de carcasa fantasma
+      const farBlock = `<g opacity="${f(0.45 * kXR)}">${buildOuterFaces(true)}</g>`;
+      const nearBlock = `<g opacity="${f(1 - 0.84 * kXR)}">${flL + flR + boltsSvg + buildOuterFaces(false)}</g>`;
+
+      // Mecanismo interno en Rayos X
+      let xrInside = '';
+      // 1) Banda de tolerancia [20.00 - tol, 20.00 + tol]
+      const tolCol = '#d49c1f';
+      const tolFill = '#f4b829';
+      for (const txPos of [BX0 + 2, (BX0 + BX1) / 2, BX1 - 2]) {
+        const tHi = pd(on(PX(txPos), ellUV(CY, CZ, rTolHi, rTolHi, 28)));
+        const tLo = pd(on(PX(txPos), ellUV(CY, CZ, rTolLo, rTolLo, 28)));
+        xrInside += `<path d="${tHi} ${tLo}" fill="${tolFill}" fill-rule="evenodd" opacity="${f(0.24 * kXR)}"/>`;
+        xrInside += `<path d="${tHi}" fill="none" stroke="${tolCol}" stroke-width="0.9" stroke-dasharray="2.5 1.8" opacity="${f(0.85 * kXR)}"/>`;
+        xrInside += `<path d="${tLo}" fill="none" stroke="${tolCol}" stroke-width="0.9" stroke-dasharray="2.5 1.8" opacity="${f(0.85 * kXR)}"/>`;
+      }
+      // Bandas longitudinales de tolerancia arriba/abajo en plano central y=CY
+      const topTolStrip = [[BX0, CY, CZ + rTolLo], [BX1, CY, CZ + rTolLo], [BX1, CY, CZ + rTolHi], [BX0, CY, CZ + rTolHi]];
+      const botTolStrip = [[BX0, CY, CZ - rTolHi], [BX1, CY, CZ - rTolHi], [BX1, CY, CZ - rTolLo], [BX0, CY, CZ - rTolLo]];
+      xrInside += fill(pd(topTolStrip), tolFill, `opacity="${f(0.32 * kXR)}"`);
+      xrInside += fill(pd(botTolStrip), tolFill, `opacity="${f(0.32 * kXR)}"`);
+
+      // 2) Pared interior del agujero D (semicilindro interior + contorno azul cobalto)
+      xrInside += `<g opacity="${f(0.52 * kXR)}">${innerBoreWall}</g>`;
+      xrInside += `<path d="${pd(ringA)}" fill="none" stroke="#2c5ba8" stroke-width="1.3" opacity="${f(kXR)}"/>`;
+      xrInside += `<path d="${pd(ringB)}" fill="none" stroke="#2c5ba8" stroke-width="1.3" opacity="${f(kXR)}"/>`;
+      xrInside += `<path d="${pd([[BX0, CY, CZ + rD], [BX1, CY, CZ + rD]], false)}" fill="none" stroke="#2c5ba8" stroke-width="1.2" opacity="${f(kXR)}"/>`;
+      xrInside += `<path d="${pd([[BX0, CY, CZ - rD], [BX1, CY, CZ - rD]], false)}" fill="none" stroke="#2c5ba8" stroke-width="1.2" opacity="${f(kXR)}"/>`;
+
+      // 3) Zona de Holgura (menta/azul), Transición (ámbar) o Interferencia (tomate rojo)
+      const zoneCol = jVal >= 0.005 ? '#3da676' : jVal <= -0.005 ? '#e2483d' : '#f4b829';
+      if (Math.abs(rD - rd) > 0.12) {
+        const rMin = Math.min(rD, rd), rMax = Math.max(rD, rd);
+        const topZone = [[BX0 + 1, CY, CZ + rMin], [BX1 - 1, CY, CZ + rMin], [BX1 - 1, CY, CZ + rMax], [BX0 + 1, CY, CZ + rMax]];
+        const botZone = [[BX0 + 1, CY, CZ - rMax], [BX1 - 1, CY, CZ - rMax], [BX1 - 1, CY, CZ - rMin], [BX0 + 1, CY, CZ - rMin]];
+        xrInside += fill(pd(topZone), zoneCol, `opacity="${f(0.72 * kXR)}"`);
+        xrInside += fill(pd(botZone), zoneCol, `opacity="${f(0.72 * kXR)}"`);
+        for (const zPos of [BX0 + 8, (BX0 + BX1) / 2, BX1 - 0.8]) {
+          const zOuter = pd(on(PX(zPos), ellUV(CY, CZ, rMax, rMax, 28)));
+          const zInner = pd(on(PX(zPos), ellUV(CY, CZ, rMin, rMin, 28)));
+          xrInside += `<path d="${zOuter} ${zInner}" fill="${zoneCol}" fill-rule="evenodd" opacity="${f((zPos > BX1 - 2 ? 0.58 : 0.34) * kXR)}"/>`;
+        }
+      } else {
+        // Transición exacta: anillo de contacto justo en rD
+        const tBand = pd(on(PX(BX1 - 0.4), ellUV(CY, CZ, rD + 0.5, rD + 0.5, 28))) + ' ' + pd(on(PX(BX1 - 0.4), ellUV(CY, CZ, rD - 0.5, rD - 0.5, 28)));
+        xrInside += `<path d="${tBand}" fill="${zoneCol}" fill-rule="evenodd" opacity="${f(0.65 * kXR)}"/>`;
+      }
+
+      // 4) Eje insertado (real) o proyección guía de diámetro d en el interior
+      if (hasShaftInside) {
+        xrInside += `<g opacity="${f(kXR)}">${shaftInsideSvg}</g>`;
+      }
+      const dProjCol = jVal <= -0.005 ? '#c63024' : '#231e16';
+      for (const pxPos of [BX0 + 6, BX1 - 3]) {
+        xrInside += `<path d="${pd(on(PX(pxPos), ellUV(CY, CZ, rd, rd, 28)))}" fill="none" stroke="${dProjCol}" stroke-width="1.1" stroke-dasharray="3 2" opacity="${f(0.85 * kXR)}"/>`;
+      }
+      xrInside += `<path d="${pd([[BX0 + 2, CY, CZ + rd], [BX1, CY, CZ + rd]], false)}" fill="none" stroke="${dProjCol}" stroke-width="1.0" stroke-dasharray="3 2" opacity="${f(0.8 * kXR)}"/>`;
+      xrInside += `<path d="${pd([[BX0 + 2, CY, CZ - rd], [BX1, CY, CZ - rd]], false)}" fill="none" stroke="${dProjCol}" stroke-width="1.0" stroke-dasharray="3 2" opacity="${f(0.8 * kXR)}"/>`;
+
+      const xrOutline = `<g opacity="${f(0.65 * kXR)}">${hullInk(blkCorners, 2.4)}</g>`;
+      let impactOverlay = '';
+      if (impactPulse > 0.02) {
+        const impR = on(PX(BX1 + 0.3), ellUV(CY, CZ, Math.max(rD, rd) + 1.8, Math.max(rD, rd) + 1.8, 28));
+        impactOverlay = `<path d="${pd(impR)}" fill="none" stroke="#e2483d" stroke-width="2.4" opacity="${f(impactPulse)}"/>`;
+      }
+      return act('block', farBlock + xrInside + nearBlock + xrOutline + impactOverlay);
+    }
+
+    // Carro, guías lineales y eje
+    function drawRailAndCarriageParts(st, palMat, kXR, slideOffset, impactPulse) {
+      const rd = radOf(st.d);
+      const xTip = SHAFT_TIP0 - slideOffset;
+      const carX0 = CAR_X0 - slideOffset;
+      const carX1 = CAR_X1 - slideOffset;
+      const parts = [];
+
+      // 1) Placa base de rieles (fija al banco)
+      parts.push({
+        box: [[RX0, 18, BZ0], [RX1, 44, BZ0 + 2.6]],
+        svg: fullBox(RX0, 18, BZ0, RX1, 44, BZ0 + 2.6, RAIL_BASE, toneI, 0.95)
+      });
+
+      // 2) Chumaceras traseras (x: 113..117.5) y delanteras (x: 58.5..61.5)
+      const ledCol = st.fitState === 'ok' ? '#43c25c'
+                   : st.fitState === 'tight' ? '#f4b829'
+                   : st.fitState === 'blocked' ? '#e2483d'
+                   : '#8b8478';
+      for (const [px0, px1, hasLed] of [[58.5, 61.5, false], [113, 117.5, true]]) {
+        for (const ry of [RY_L, RY_R]) {
+          let svgP = fullBox(px0, ry - 3, BZ0 + 2.6, px1, ry + 3, RZ + 3.2, RAIL_BASE, toneI, 0.9);
+          if (hasLed && ry === RY_R) {
+            const ledPts = on(PZ(RZ + 3.3), ellUV((px0 + px1) / 2, ry, 1.4, 1.4, 14));
+            svgP += fill(pd(ledPts), ledCol) + ink(pd(ledPts), 0.7);
+            if (st.fitState !== 'idle') {
+              svgP += `<path d="${pd(on(PZ(RZ + 3.35), ellUV((px0 + px1) / 2, ry, 2.2, 2.2, 14)))}" fill="none" stroke="${ledCol}" stroke-width="1.2" opacity="0.6"/>`;
+            }
+          }
+          parts.push({ box: [[px0, ry - 3, BZ0 + 2.6], [px1, ry + 3, RZ + 3.4]], svg: svgP });
+        }
+      }
+
+      // 3) Dos rieles cilíndricos divididos por el carro para que byDepth ordene todo exacto 360°
+      for (const ry of [RY_L, RY_R]) {
+        if (carX0 > 61.5) {
+          parts.push({
+            box: [[61.5, ry - 1.2, RZ - 1.2], [carX0, ry + 1.2, RZ + 1.2]],
+            svg: cylX(61.5, carX0, ry, RZ, 1.15, STEEL_BRIGHT, toneI, 0.9, 14)
+          });
+        }
+        if (carX1 < 113) {
+          parts.push({
+            box: [[carX1, ry - 1.2, RZ - 1.2], [113, ry + 1.2, RZ + 1.2]],
+            svg: cylX(carX1, 113, ry, RZ, 1.15, STEEL_BRIGHT, toneI, 0.9, 14)
+          });
+        }
+      }
+
+      // 4) Carro deslizador (bujes, plataforma, cuna en V y perilla)
+      let carSvg = '';
+      for (const ry of [RY_L, RY_R]) {
+        carSvg += cylX(carX0 - 0.5, carX1 + 0.5, ry, RZ, 2.3, STEEL_MATTE, toneI, 0.9, 16);
+      }
+      carSvg += fullBox(carX0, 19.5, RZ + 1.4, carX1, 42.5, RZ + 4.8, palMat, tone, 1.0);
+      // Cuna trasera en V (sostiene la zona trasera del eje x = carX0..carX0+16, dejando libre x=62..88 para medir!)
+      const cradleTop = Math.max(RZ + 5.5, CZ - rd + 0.2);
+      carSvg += fullBox(carX0 + 1, 24.5, RZ + 4.8, carX1 - 2, 37.5, cradleTop, RAIL_BASE, toneI, 0.9);
+      // Tope trasero + perilla
+      carSvg += fullBox(carX1 - 3.5, 25, cradleTop, carX1, 37, CZ + 4, RAIL_BASE, toneI, 0.9);
+      carSvg += cylX(carX1, carX1 + 3.5, CY, RZ + 3.2, 2.1, BRASS_MAT, toneI, 0.9, 14);
+      parts.push({
+        box: [[carX0 - 0.6, 19.5, RZ - 2.4], [carX1 + 3.6, 42.5, CZ + 4]],
+        svg: act('carriage', carSvg)
+      });
+
+      // 5) Eje cilíndrico exterior a x >= BX1, dividido en X alrededor del calibrador (76.5..79.7) cuando mide
+      const extStart = Math.max(BX1, xTip);
+      const shaftEnd = xTip + SHAFT_LEN;
+      if (shaftEnd > extStart + 0.1) {
+        const calActive = (st.calT || 0) > 0.65;
+        const cutPts = calActive ? [extStart, 76.5, 79.7, shaftEnd].filter((v, idx, arr) => v >= extStart - 1e-4 && v <= shaftEnd + 1e-4 && (idx === 0 || v > arr[idx - 1] + 0.1)) : [extStart, shaftEnd];
+        if (cutPts[0] > extStart + 0.05) cutPts.unshift(extStart);
+        if (cutPts[cutPts.length - 1] < shaftEnd - 0.05) cutPts.push(shaftEnd);
+
+        const tipConeEnd = xTip + 2.0;
+        const hasInside = xTip < BX1 - 0.15;
+
+        for (let si = 0; si < cutPts.length - 1; si++) {
+          const sx0 = cutPts[si], sx1 = cutPts[si + 1];
+          let segSvg = '';
+          const isFirst = si === 0;
+          const isLast = si === cutPts.length - 2;
+
+          if (sx0 < tipConeEnd && sx1 > sx0) {
+            const cEnd = Math.min(sx1, tipConeEnd);
+            const rS = sx0 <= xTip + 0.05 ? Math.max(2.5, rd - 1.1) : Math.max(2.5, rd - 1.1) + ((sx0 - xTip) / 2.0) * 1.1;
+            const rE = cEnd >= tipConeEnd - 0.05 ? rd : Math.max(2.5, rd - 1.1) + ((cEnd - xTip) / 2.0) * 1.1;
+            const cA = on(PX(sx0), ellUV(CY, CZ, rS, rS, 22));
+            const cB = on(PX(cEnd), ellUV(CY, CZ, rE, rE, 22));
+            segSvg += loft(cA, cB, nr => toneI(nr, STEEL_BRIGHT));
+            if (isFirst && !hasInside && vis([-1, 0, 0])) segSvg += fill(pd(cA), toneI([-1, 0, 0], STEEL_BRIGHT));
+            if (isFirst && !hasInside) segSvg += ink(pd(cA), 0.8);
+          }
+
+          const bodyS = Math.max(sx0, tipConeEnd);
+          if (sx1 > bodyS + 0.05) {
+            segSvg += cylXSeg(bodyS, sx1, CY, CZ, rd, STEEL_BRIGHT, isFirst && !hasInside && sx0 >= tipConeEnd, isLast, 1.0, 24);
+          }
+          if (isLast) {
+            segSvg += cylXSeg(shaftEnd, shaftEnd + 2.4, CY, CZ, rd + 1.4, RAIL_BASE, true, true, 0.9, 24);
+            const labelX = calActive ? 88.5 : Math.max(bodyS + 7, Math.min(shaftEnd - 7, 74));
+            if (shaftEnd - bodyS > 8) {
+              if (vis([0, 1, 0])) {
+                segSvg += txY(labelX, CY + rd + 0.25, CZ - 1.3, `Ød ${st.d.toFixed(2)}`, 3.4, INK, 800);
+              }
+              if (vis([0, -1, 0])) {
+                const oSt = P(labelX, CY - rd - 0.25, CZ - 1.3);
+                segSvg += `<text transform="${txM(oSt, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="3.4" fill="${INK}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em">Ød ${st.d.toFixed(2)}</text>`;
+              }
+            }
+          }
+          if (isFirst && impactPulse > 0.02 && st.fitState === 'blocked') {
+            const halo = on(PX(extStart), ellUV(CY, CZ, rd + 1.5, rd + 1.5, 24));
+            segSvg += `<path d="${pd(halo)}" fill="none" stroke="#e2483d" stroke-width="2.2" opacity="${f(impactPulse)}"/>`;
+          }
+          parts.push({
+            box: [[sx0, CY - rd - (isLast ? 1.5 : 0.2), CZ - rd - (isLast ? 1.5 : 0.2)], [sx1 + (isLast ? 2.5 : 0), CY + rd + (isLast ? 1.5 : 0.2), CZ + rd + (isLast ? 1.5 : 0.2)]],
+            svg: act('carriage', segSvg)
+          });
+        }
+      }
+
+      return parts;
+    }
+
+    // Calibrador Pie de Rey 3D en marco ortonormal (O, u, v, w)
+    function makeCaliperFrame(calT, dMm) {
+      const rd = radOf(dMm);
+      const tEase = ease(Math.max(0, Math.min(1, calT)));
+      // Pose 0: reposando horizontal en el banco delantero (y=72, x=28..96)
+      const o0 = [28, 71.5, 6.2];
+      // Pose 1: abrazando verticalmente el eje en x=79, y=31-rd..31+rd, v hacia -Z
+      const o1 = [79, CY - rd, 45.5];
+      const arcLift = 20.0 * Math.sin(Math.PI * tEase);
+      const orig = [
+        o0[0] + (o1[0] - o0[0]) * tEase,
+        o0[1] + (o1[1] - o0[1]) * tEase,
+        o0[2] + (o1[2] - o0[2]) * tEase + arcLift
+      ];
+      // Rotación rígida: +90° Z, luego -90° Y
+      const rZ = 90 * tEase, rY = -90 * tEase;
+      const rotFn = vec => rotAxisY(rotAxisZ(vec, rZ), rY);
+      return {
+        o: orig,
+        u: norm(rotFn([1, 0, 0])),
+        v: norm(rotFn([0, 1, 0])),
+        w: norm(rotFn([0, 0, 1]))
+      };
+    }
+
+    function calPt(fr, uu, vv, ww) {
+      return [
+        fr.o[0] + uu * fr.u[0] + vv * fr.v[0] + ww * fr.w[0],
+        fr.o[1] + uu * fr.u[1] + vv * fr.v[1] + ww * fr.w[1],
+        fr.o[2] + uu * fr.u[2] + vv * fr.v[2] + ww * fr.w[2]
+      ];
+    }
+
+    function calBoxPart(fr, u0, v0, w0, u1, v1, w1, mat, sw = 0.85, extraFacesFn = null) {
+      const pts = [];
+      for (const uu of [u0, u1]) for (const vv of [v0, v1]) for (const ww of [w0, w1]) pts.push(calPt(fr, uu, vv, ww));
+      const faces = [
+        [fr.u,       [[u1, v0, w0], [u1, v1, w0], [u1, v1, w1], [u1, v0, w1]]],
+        [vNeg(fr.u), [[u0, v0, w0], [u0, v0, w1], [u0, v1, w1], [u0, v1, w0]]],
+        [fr.v,       [[u0, v1, w0], [u1, v1, w0], [u1, v1, w1], [u0, v1, w1]]],
+        [vNeg(fr.v), [[u0, v0, w0], [u0, v0, w1], [u1, v0, w1], [u1, v0, w0]]],
+        [fr.w,       [[u0, v0, w1], [u1, v0, w1], [u1, v1, w1], [u0, v1, w1]]],
+        [vNeg(fr.w), [[u0, v0, w0], [u0, v1, w0], [u1, v1, w0], [u1, v0, w0]]]
+      ];
+      let svgOut = faces
+        .filter(([nr]) => vis(nr))
+        .map(([nr, qs]) => shape(qs.map(([uu, vv, ww]) => calPt(fr, uu, vv, ww)), toneI(nr, mat), sw))
+        .join('');
+      if (extraFacesFn) svgOut += extraFacesFn(fr);
+      return { box: aabbPts(pts), svg: svgOut };
+    }
+
+    function calPrismPart(fr, profUV, w0, w1, mat, sw = 0.9) {
+      const capA = profUV.map(([uu, vv]) => calPt(fr, uu, vv, w0));
+      const capB = profUV.map(([uu, vv]) => calPt(fr, uu, vv, w1));
+      let svgOut = loft(capA, capB, nr => toneI(nr, mat), false);
+      if (vis(fr.w)) svgOut += fill(pd(capB), toneI(fr.w, mat)) + ink(pd(capB), sw);
+      if (vis(vNeg(fr.w))) svgOut += fill(pd(capA), toneI(vNeg(fr.w), mat)) + ink(pd(capA), sw);
+      svgOut += hullInk([...capA, ...capB], Math.max(1.2, sw + 0.3));
+      return { box: aabbPts([...capA, ...capB]), svg: svgOut };
+    }
+
+    function drawCaliperParts(st, palMat, kXR) {
+      const calT = st.calT || 0;
+      const fr = makeCaliperFrame(calT, st.d);
+      const jawGap = 2.0 * radOf(st.d); // exacto a 2*R_d para coincidir con el eje
+      const parts = [];
+
+      // Soportes de reposo del calibrador en el banco (siempre sobre el banco en y=71.5)
+      for (const sx of [36, 78]) {
+        parts.push({
+          box: [[sx - 2, 65, BH], [sx + 2, 74, BH + 2.1]],
+          svg: fullBox(sx - 2, 65, BH, sx + 2, 74, BH + 2.1, RAIL_BASE, toneI, 0.8)
+        });
+      }
+
+      // 1) Mordaza fija externa + mordaza fija interna (u <= 0)
+      const fixExtProf = [[-4.0, 1.0], [0.0, 1.0], [0.0, 18.0], [-0.7, 18.0], [-4.0, 8.0]];
+      const fixExt = calPrismPart(fr, fixExtProf, 0.0, 1.8, STEEL_MATTE, 0.95);
+      const fixIntProf = [[-2.6, -6.2], [0.0, -6.2], [0.0, -11.5], [-0.4, -11.5], [-2.6, -7.8]];
+      const fixInt = calPrismPart(fr, fixIntProf, 0.0, 1.8, STEEL_MATTE, 0.85);
+      parts.push({
+        box: aabbPts([fixExt.box[0], fixExt.box[1], fixInt.box[0], fixInt.box[1]]),
+        svg: act('caliper', fixExt.svg + fixInt.svg)
+      });
+
+      // 2) Regla fija graduada (u: -4 .. 65, v: -6.2 .. 1.0)
+      const beamBox = calBoxPart(fr, -4.0, -6.2, 0.0, 65.0, 1.0, 1.8, STEEL_BRIGHT, 0.9, fObj => {
+        let ticks = '';
+        for (const [nr, ww] of [[fObj.w, 1.84], [vNeg(fObj.w), -0.04]]) {
+          if (!vis(nr)) continue;
+          for (let uu = 0; uu <= 62; uu += 2.0) {
+            const len = (uu % 10 === 0) ? 3.2 : 1.9;
+            ticks += ink(pd([calPt(fObj, uu, 0.8, ww), calPt(fObj, uu, 0.8 - len, ww)], false), uu % 10 === 0 ? 0.95 : 0.65);
+          }
+        }
+        return ticks;
+      });
+
+      // Varilla de profundidad (en ranura posterior y sobresaliendo al final de la regla)
+      const rodTail = 65.0 + Math.max(2.0, (jawGap - 10.0) * 0.55);
+      const rodStart = kXR > 0.1 ? jawGap + 12.0 : 64.5;
+      const rodPart = calBoxPart(fr, rodStart, -3.1, -0.3, rodTail, -2.1, 0.25, METAL, 0.65);
+      parts.push({
+        box: aabbPts([beamBox.box[0], beamBox.box[1], rodPart.box[0], rodPart.box[1]]),
+        svg: act('caliper', (kXR > 0.1 ? rodPart.svg : '') + beamBox.svg + (kXR <= 0.1 ? rodPart.svg : ''))
+      });
+
+      // 3) Mordaza móvil externa + interna (en u = jawGap, u >= jawGap)
+      const movExtProf = [[jawGap, 1.0], [jawGap + 4.0, 1.0], [jawGap + 4.0, 8.0], [jawGap + 0.7, 18.0], [jawGap, 18.0]];
+      const movExt = calPrismPart(fr, movExtProf, 0.0, 1.8, STEEL_MATTE, 0.95);
+      const movIntProf = [[jawGap, -6.2], [jawGap + 2.6, -6.2], [jawGap + 2.6, -7.8], [jawGap + 0.4, -11.5], [jawGap, -11.5]];
+      const movInt = calPrismPart(fr, movIntProf, 0.0, 1.8, STEEL_MATTE, 0.85);
+      parts.push({
+        box: aabbPts([movExt.box[0], movExt.box[1], movInt.box[0], movInt.box[1]]),
+        svg: act('caliper', movExt.svg + movInt.svg)
+      });
+
+      // 4) Carro móvil con ventana del nonio, rueda de avance y tornillo de fijación
+      const sU0 = jawGap, sU1 = jawGap + 18.5;
+      const sliderMat = {
+        l: mix(palMat.l, '#e6e1d2', 0.55),
+        m: mix(palMat.m, '#c4beb0', 0.55),
+        d: mix(palMat.d, '#888070', 0.55)
+      };
+      const sliderMain = calBoxPart(fr, sU0, -7.4, -0.6, sU1, 2.2, 2.4, sliderMat, 0.95, fObj => {
+        let win = '';
+        for (const [nr, ww] of [[fObj.w, 2.45], [vNeg(fObj.w), -0.65]]) {
+          if (!vis(nr)) continue;
+          const plate = [[sU0 + 1.2, -4.6, ww], [sU1 - 1.5, -4.6, ww], [sU1 - 1.5, 1.5, ww], [sU0 + 1.2, 1.5, ww]].map(([uu, vv, wv]) => calPt(fObj, uu, vv, wv));
+          win += shape(plate, '#fff4d6', 0.7);
+          for (let i = 0; i <= 10; i++) {
+            const uu = sU0 + 1.8 + i * 1.42;
+            const tLen = (i % 2 === 0) ? 2.4 : 1.5;
+            win += ink(pd([calPt(fObj, uu, 1.4, ww), calPt(fObj, uu, 1.4 - tLen, ww)], false), i === 0 ? 1.1 : 0.65);
+          }
+        }
+        return win;
+      });
+      // Rueda de avance fino inferior y tornillo de fijación superior
+      const wheel = calBoxPart(fr, sU1 - 4.5, 2.2, 0.1, sU1 - 0.5, 4.1, 1.7, BRASS_MAT, 0.75);
+      const screwHead = calBoxPart(fr, sU0 + 7.5, -9.6, 0.1, sU0 + 10.5, -7.4, 1.7, BRASS_MAT, 0.75);
+      const gibPlate = calBoxPart(fr, sU0 + 2.0, -6.5, 0.2, sU1 - 2.0, -5.8, 1.6, BRASS_MAT, 0.6);
+
+      if (kXR <= 0.05) {
+        parts.push({
+          box: aabbPts([sliderMain.box[0], sliderMain.box[1], wheel.box[0], wheel.box[1], screwHead.box[0], screwHead.box[1]]),
+          svg: act('caliper', sliderMain.svg + wheel.svg + screwHead.svg)
+        });
+      } else {
+        // En Rayos X el carro del calibrador se vuelve translúcido revelando la lámina interna y el vástago del tornillo sobre la guía
+        const screwStem = calBoxPart(fr, sU0 + 8.6, -7.4, 0.5, sU0 + 9.4, -6.0, 1.3, BRASS_MAT, 0.55);
+        const xrSlider = `<g opacity="${f(kXR)}">${gibPlate.svg + screwStem.svg}</g>`
+          + `<g opacity="${f(1 - 0.68 * kXR)}">${sliderMain.svg}</g>`
+          + wheel.svg + screwHead.svg;
+        parts.push({
+          box: aabbPts([sliderMain.box[0], sliderMain.box[1], wheel.box[0], wheel.box[1], screwHead.box[0], screwHead.box[1]]),
+          svg: act('caliper', xrSlider)
+        });
+      }
+
+      // Retornamos también puntos clave para etiquetas 3D exactas
+      const jawAnchor = calPt(fr, jawGap + 1.6, 13.5, 0.9);
+      const nonioAnchor = calPt(fr, sU0 + 9.0, -2.0, 1.8);
+      return { parts, jawAnchor, nonioAnchor };
+    }
+
+    /* ---------- Escena completa ---------- */
+    function scene(st, palMat) {
+      const kXR = ease(st.xr || 0);
+      const slideOffset = (st.slide || 0) * 32.0; // 0 => xTip=62; 1 => xTip=30
+      const impactPulse = st.impactT || 0;
+      const rd = radOf(st.d), rD = radOf(st.D);
+
+      let svg = board(0, 0, BW, BD, BH, BRAD, WOOD);
+
+      // Líneas finas de banco técnico sobre la mesa
+      if (vis([0, 0, 1])) {
+        const inset = on(PZ(BH + 0.05), rrUV(3.5, 3.5, BW - 3.5, BD - 3.5, 4));
+        svg += `<path d="${pd(inset)}" fill="none" stroke="#8e6236" stroke-width="0.7" opacity="0.45"/>`;
+      }
+
+      // Sombras proyectadas sobre el banco (z = BH = 4, recortadas a BTOP)
+      const calFr = makeCaliperFrame(st.calT || 0, st.d);
+      const jawGap = 2.0 * rd;
+      const calShadowPts = [
+        calPt(calFr, -4, -6, 0), calPt(calFr, 65, -6, 0),
+        calPt(calFr, 65, 2, 0), calPt(calFr, jawGap + 4, 18, 0),
+        calPt(calFr, -4, 18, 0), calPt(calFr, -4, -6, 1.8), calPt(calFr, 65, 2, 1.8)
+      ];
+      const shBlockPts = [];
+      for (const cx of [BX0 - 2, BX1 + 2]) for (const cy of [BY0 - 2, BY1 + 2]) for (const cz of [BH, BZ1]) shBlockPts.push([cx, cy, cz]);
+      const shRailPts = [];
+      for (const cx of [RX0, RX1]) for (const cy of [18, 44]) for (const cz of [BH, 13.5]) shRailPts.push([cx, cy, cz]);
+      const shShaftPts = [];
+      const xTip = SHAFT_TIP0 - slideOffset;
+      for (const cx of [xTip, CAR_X1 - slideOffset]) for (const cy of [20, 42]) for (const cz of [BH, CZ + rd]) shShaftPts.push([cx, cy, cz]);
+
+      svg += castShadow(shBlockPts, BH, BTOP);
+      svg += castShadow(shRailPts, BH, BTOP);
+      svg += castShadow(shShaftPts, BH, BTOP);
+      svg += `<g opacity="${f(1 - 0.35 * (st.calT || 0))}">${castShadow(calShadowPts, BH, BTOP)}</g>`;
+
+      // Ensamble de partes ordenadas por profundidad (byDepth)
+      const allParts = [];
+      allParts.push({
+        box: [[BX0 - 2, BY0 - 2, BH], [BX1 + 2, BY1 + 2, BZ1]],
+        svg: drawBoreBlock(st, palMat, kXR, slideOffset, impactPulse)
+      });
+      allParts.push(...drawRailAndCarriageParts(st, palMat, kXR, slideOffset, impactPulse));
+      const calData = drawCaliperParts(st, palMat, kXR);
+      allParts.push(...calData.parts);
+
+      svg += byDepth(allParts);
+
+      // Etiquetas (<= 16 caracteres cada una)
+      const jVal = r2(st.D - st.d);
+      const exposedShaftX = Math.max(BX1 + 14, Math.min(xTip + 30, 88));
+      const xrLabels = kXR > 0.6 ? [
+        { at: [(BX0 + BX1) / 2, CY, CZ + rD], text: 'AGUJERO (D)', on: true },
+        { at: [exposedShaftX, CY, CZ], text: 'EJE (d)', on: !!st.measured },
+        { at: [(BX0 + BX1) / 2, CY, CZ - rD], text: 'HOLGURA/INTERF.', on: st.fitState !== 'idle' || jVal <= -0.005 },
+        { at: calData.jawAnchor, text: 'MORDAZA MÓVIL', on: !!st.measured },
+        { at: calData.nonioAnchor, text: 'ESCALA NONIO', on: !!st.measured },
+        { at: [92, RY_R, RZ], text: 'RIEL DE ENSAMBLE', on: (st.slide || 0) > 0.05 }
+      ] : [
+        { at: [BX1, CY, CZ + rD], text: 'AGUJERO (D)', on: false },
+        { at: [exposedShaftX, CY, CZ + rd], text: 'EJE (d)', on: !!st.measured },
+        { at: calData.jawAnchor, text: 'MORDAZA MÓVIL', on: !!st.measured },
+        { at: calData.nonioAnchor, text: 'ESCALA NONIO', on: !!st.measured },
+        { at: [92, RY_R, RZ + 1], text: 'RIEL DE ENSAMBLE', on: (st.slide || 0) > 0.05 }
+      ];
+
+      svg += xrCallouts(xrLabels, [0, BW, 0, BD, 0, BMAXH]);
+      return svg;
+    }
+
+    /* ---------- Animaciones del proceso físico ---------- */
+    let ui = null;
+    let animToken = 0;
+    let animMode = null;
+
+    function measureWithCaliper(st, uiRef) {
+      const v = vernierInfo(st.d);
+      st.measured = true;
+      st.fitState = 'idle';
+      st.impactT = 0;
+      const startSlide = st.slide || 0;
+      const startCal = st.calT || 0;
+      uiRef.flash(`Pie de Rey: d=${st.d.toFixed(2)} mm (Nonio: ${v.vRead.toFixed(2)} mm)`, 2400);
+      if (startCal >= 0.999 && startSlide <= 0.001) {
+        animToken++;
+        animMode = null;
+        st.slide = 0;
+        st.calT = 1;
+        return;
+      }
+      // Primero retrae el eje si estaba insertado y luego acopla el Pie de Rey sobre el eje
+      const token = ++animToken;
+      animMode = 'measure';
+      let t = 0;
+      const dur = 0.78;
+      uiRef.animate(dt => {
+        if (token !== animToken) return false;
+        t = Math.min(1, t + dt / dur);
+        const eVal = ease(t);
+        st.slide = startSlide * (1 - eVal);
+        st.calT = startCal + (1 - startCal) * eVal;
+        if (t >= 1) {
+          st.slide = 0;
+          st.calT = 1;
+          animMode = null;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    function runAssemble(st, uiRef) {
+      const jVal = r2(st.D - st.d);
+      const startSlide = st.slide || 0;
+      const startCal = st.calT || 0;
+      const token = ++animToken;
+      animMode = 'assemble';
+      let t = 0;
+      st.impactT = 0;
+
+      if (jVal >= 0.005) {
+        st.fitState = 'ok';
+        st.assembledOk = true;
+        uiRef.flash(`Ajuste con JUEGO (${fmtSigned(jVal)}): entra suave hasta el fondo ✓`, 2400);
+        const dur = 0.85;
+        uiRef.animate(dt => {
+          if (token !== animToken) return false;
+          t = Math.min(1, t + dt / dur);
+          const eVal = ease(t);
+          st.calT = startCal * (1 - Math.min(1, t * 2.2));
+          st.slide = startSlide + (1.0 - startSlide) * eVal;
+          if (t >= 1) {
+            st.calT = 0;
+            st.slide = 1.0;
+            animMode = null;
+            return false;
+          }
+          return true;
+        });
+      } else if (jVal > -0.005) {
+        st.fitState = 'tight';
+        uiRef.flash(`Ajuste de TRANSICIÓN (${fmtSigned(jVal)}): entra justo con presión media`, 2400);
+        const dur = 1.15;
+        uiRef.animate(dt => {
+          if (token !== animToken) return false;
+          t = Math.min(1, t + dt / dur);
+          const eVal = ease(t);
+          st.calT = startCal * (1 - Math.min(1, t * 2.2));
+          st.slide = startSlide + (0.92 - startSlide) * eVal;
+          if (t >= 1) {
+            st.calT = 0;
+            st.slide = 0.92;
+            animMode = null;
+            return false;
+          }
+          return true;
+        });
+      } else {
+        st.fitState = 'blocked';
+        st.sawInterference = true;
+        st.assembledOk = false;
+        uiRef.flash(`INTERFERENCIA (${fmtSigned(jVal)}): eje > agujero, bloqueado en boca ✕`, 2600);
+        const dur = 0.85;
+        uiRef.animate(dt => {
+          if (token !== animToken) return false;
+          t = Math.min(1, t + dt / dur);
+          st.calT = startCal * (1 - Math.min(1, t * 2.4));
+          if (t < 0.45) {
+            st.slide = startSlide + (0.20 - startSlide) * ease(t / 0.45);
+            st.impactT = 0;
+          } else if (t < 0.65) {
+            st.slide = 0.20 - 0.08 * ease((t - 0.45) / 0.20);
+            st.impactT = 1.0;
+          } else {
+            st.slide = 0.12;
+            st.impactT = Math.max(0, 1.0 - (t - 0.65) / 0.35);
+          }
+          if (t >= 1) {
+            st.calT = 0;
+            st.slide = 0.12;
+            st.impactT = 0.35;
+            animMode = null;
+            return false;
+          }
+          return true;
+        });
+      }
+    }
+
+    function applyPreset(st, uiRef, Dval, dVal, tolVal, label) {
+      animToken++;
+      animMode = null;
+      st.D = Dval;
+      st.d = dVal;
+      st.tol = tolVal;
+      st.slide = 0;
+      st.fitState = 'idle';
+      st.impactT = 0;
+      st.assembledOk = false;
+      st.dMoved = true;
+      uiRef.flash(`${label} · D=${Dval.toFixed(2)} / d=${dVal.toFixed(2)} mm`, 2000);
+    }
+
+    /* ---------- SVG en vivo para extraHTML: Pie de Rey paso a paso + Diagrama ISO de Zonas ---------- */
+    function buildVernierExtraHTML(st) {
+      const v = vernierInfo(st.d);
+      const dReal = r2(st.d);
+      const dHole = r2(st.D);
+      const tolVal = r2(st.tol);
+      const jVal = r2(dHole - dReal);
+      const lInf = r2(20.0 - tolVal);
+      const lSup = r2(20.0 + tolVal);
+      const dInTol = dReal >= lInf - 1e-6 && dReal <= lSup + 1e-6;
+      const DInTol = dHole >= lInf - 1e-6 && dHole <= lSup + 1e-6;
+      const bothOk = dInTol && DInTol;
+
+      /* ---- 1) Visor SVG Pie de Rey (apreciación 0.05 mm) ---- */
+      const W_SVG = 760, H_VERN = 150;
+      const mmStart = 14, mmEnd = 43.5;
+      const xLeft = 26, xRight = 734;
+      const pxPerMm = (xRight - xLeft) / (mmEnd - mmStart);
+      const mmToX = mm => xLeft + (mm - mmStart) * pxPerMm;
+
+      const xInt = mmToX(v.vInt);
+      const xZero = mmToX(v.vRead);
+      const xMatch = mmToX(v.vInt + v.vIdx);
+
+      let mainTicks = '';
+      for (let mm = 15; mm <= 40; mm++) {
+        const x = mmToX(mm);
+        const isFive = mm % 5 === 0;
+        const isIntTick = mm === v.vInt;
+        const isMatchMain = mm === (v.vInt + v.vIdx);
+        const yBot = 68;
+        const yTop = isFive ? 43 : 54;
+        const inCore = mm >= 15 && mm <= 35;
+        let strokeCol = inCore ? INK : '#7d7567';
+        let strokeW = isFive ? '1.6' : '1.0';
+        if (isIntTick) { strokeCol = '#1d4f91'; strokeW = '2.3'; }
+        else if (isMatchMain) { strokeCol = '#b83a24'; strokeW = '2.2'; }
+        mainTicks += `<line x1="${f(x)}" y1="${yTop}" x2="${f(x)}" y2="${yBot}" stroke="${strokeCol}" stroke-width="${strokeW}"/>`;
+        if (isFive) {
+          mainTicks += `<text x="${f(x)}" y="38" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="${isIntTick ? '#1d4f91' : (isMatchMain ? '#b83a24' : (inCore ? INK : '#7d7567'))}">${mm}</text>`;
+        }
+      }
+      if (v.vRead > v.vInt + 0.01) {
+        mainTicks += `<line x1="${f(xInt)}" y1="65.5" x2="${f(xZero)}" y2="65.5" stroke="#1d4f91" stroke-width="2.2"/>`;
+      }
+
+      // Regla móvil (Nonio 20 divisiones de 0.95 mm c/u = 19 mm de ancho total)
+      const xSlideL = xZero - 16;
+      const xEndNonio = mmToX(v.vRead + 19.0);
+      const xSlideR = Math.min(W_SVG - 14, xEndNonio + 94);
+      let nonioTicks = '';
+      let alignLine = '';
+      for (let i = 0; i <= 20; i++) {
+        const mmTick = v.vRead + i * 0.95;
+        const x = mmToX(mmTick);
+        const isMatch = i === v.vIdx;
+        const isMajor = i % 2 === 0;
+        const yTop = 70;
+        const yBot = isMatch ? 99 : (isMajor ? 93 : 85);
+        const col = isMatch ? '#b83a24' : (i === 0 ? '#1d4f91' : INK);
+        nonioTicks += `<line x1="${f(x)}" y1="${yTop}" x2="${f(x)}" y2="${yBot}" stroke="${col}" stroke-width="${isMatch ? '2.3' : (i === 0 ? '2.0' : '1.0')}"/>`;
+        if (isMajor) {
+          nonioTicks += `<text x="${f(x)}" y="111" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="${isMatch ? '900' : '700'}" fill="${col}">${i / 2}</text>`;
+        }
+        if (isMatch) {
+          alignLine = `<line x1="${f(xMatch)}" y1="41" x2="${f(x)}" y2="116" stroke="#b83a24" stroke-width="1.4" stroke-dasharray="3 2"/>`
+            + `<circle cx="${f(x)}" cy="69" r="${v.vIdx === 0 ? '4.6' : '3.4'}" fill="${v.vIdx === 0 ? 'none' : '#b83a24'}" stroke="#b83a24" stroke-width="1.4"/>`;
+        }
+      }
+
+      // Punteros visuales ① (azul, antes del 0) y ② (rojo, coincidencia del nonio) debajo de las marcas reales
+      const decAdd = (v.vIdx * 0.05).toFixed(2);
+      const box1X = 48, box1W = 104;
+      const box2W = 148;
+      const box2X = Math.max(182, Math.min(W_SVG - box2W - 14, xMatch - box2W / 2));
+      const ptr2Path = (xMatch >= box2X && xMatch <= box2X + box2W)
+        ? `M${f(xMatch)} 118 L${f(xMatch)} 124`
+        : `M${f(xMatch)} 118 L${f(xMatch)} 129.5 L${f(box2X)} 129.5`;
+
+      const vernierSvg = `
+        <svg class="vernier-svg" viewBox="0 0 ${W_SVG} ${H_VERN}" role="img" aria-label="Escala Vernier ampliada paso a paso">
+          <!-- Regla fija superior -->
+          <rect x="12" y="8" width="${W_SVG - 24}" height="60" rx="2" fill="#eef2f5" stroke="${INK}" stroke-width="1"/>
+          <text x="22" y="21" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#6c6558">REGLA FIJA (mm)</text>
+          <text x="${W_SVG - 22}" y="21" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#1d4f91">① Antes del 0 = ${v.vInt} mm</text>
+          ${mainTicks}
+
+          <!-- Regla móvil Nonio (0.05 mm) -->
+          <rect x="${f(xSlideL)}" y="70" width="${f(xSlideR - xSlideL)}" height="48" rx="2" fill="#f3efe3" stroke="${INK}" stroke-width="1"/>
+          <text x="${f(xEndNonio + 10)}" y="97" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#6c6558">NONIO 0.05 mm</text>
+          ${nonioTicks}
+          ${alignLine}
+          <circle cx="${f(xZero)}" cy="69" r="3" fill="#1d4f91" stroke="${INK}" stroke-width="0.9"/>
+
+          <!-- Acotaciones técnicas ① y ② apuntando al 0 y a la coincidencia -->
+          <path d="M${f(xZero)} 118 L${f(xZero)} 134.5 L${box1X + box1W} 134.5" fill="none" stroke="#1d4f91" stroke-width="1.1"/>
+          <circle cx="${f(xZero)}" cy="118" r="2" fill="#1d4f91"/>
+          <rect x="${box1X}" y="124" width="${box1W}" height="21" rx="2" fill="#eef2f5" stroke="#1d4f91" stroke-width="1"/>
+          <text x="${box1X + box1W / 2}" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1d4f91">① ${v.vInt} mm</text>
+
+          <path d="${ptr2Path}" fill="none" stroke="#b83a24" stroke-width="1.1"/>
+          <circle cx="${f(xMatch)}" cy="118" r="2" fill="#b83a24"/>
+          <rect x="${f(box2X)}" y="124" width="${box2W}" height="21" rx="2" fill="#f6e7e2" stroke="#b83a24" stroke-width="1"/>
+          <text x="${f(box2X + box2W / 2)}" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#8c2a19">② ${v.vIdx}×0.05 = +${decAdd}</text>
+        </svg>
+      `;
+
+      /* ---- 2) Diagrama estilo Norma ISO de Zonas de Tolerancia ---- */
+      const H_ISO = 200;
+      const bMin = 19.83, bMax = 20.17;
+      const bx0 = 142, bx1 = 738;
+      const valToBX = val => bx0 + ((Math.max(bMin, Math.min(bMax, val)) - bMin) / (bMax - bMin)) * (bx1 - bx0);
+      const xNom = valToBX(20.0);
+      const xLInf = valToBX(lInf);
+      const xLSup = valToBX(lSup);
+      const xD = valToBX(dHole);
+      const xd = valToBX(dReal);
+
+      const dDelta = r2(dReal - 20.0);
+      const DDelta = r2(dHole - 20.0);
+      const fmtDelta = val => (val > 0 ? '+' : val < 0 ? '−' : '±') + Math.abs(val).toFixed(2);
+
+      // Etiquetas de cota D y d en cajas técnicas sin recorte lateral
+      const placeTagX = (xRef, preferRight) => {
+        if (preferRight && xRef < bx1 - 128) return { tx: xRef + 8, anchor: 'start', bx: xRef + 6 };
+        if (!preferRight && xRef > bx0 + 128) return { tx: xRef - 8, anchor: 'end', bx: xRef - 118 };
+        return xRef < (bx0 + bx1) / 2
+          ? { tx: xRef + 8, anchor: 'start', bx: xRef + 6 }
+          : { tx: xRef - 8, anchor: 'end', bx: xRef - 118 };
+      };
+      const tagD = placeTagX(xD, dHole >= 20.0);
+      const tagd = placeTagX(xd, dReal >= 20.0);
+
+      // Pista media de Ajuste ISO (Juego / Transición / Solape)
+      const isGap = jVal >= 0.005;
+      const isInterf = jVal <= -0.005;
+      const fitCls = isGap ? 'fit-ok' : isInterf ? 'fit-bad' : 'fit-tight';
+      const fitBadgeTxt = isGap
+        ? `Juego +J = ${fmtSigned(jVal)} (D > d)`
+        : isInterf
+          ? `Solape / Interferencia = ${fmtSigned(jVal)} (d > D)`
+          : `Transición · J = ${fmtSigned(jVal)} (D ≈ d)`;
+
+      let fitBandSvg = '';
+      const xMinFit = Math.min(xD, xd);
+      const xMaxFit = Math.max(xD, xd);
+      const wFit = xMaxFit - xMinFit;
+
+      if (isGap) {
+        const yMid = 106;
+        const gapLbl = `Juego +J: ${fmtSigned(jVal)}`;
+        const lblW = gapLbl.length * 6.4 + 16;
+        const fitMid = (xMinFit + xMaxFit) / 2;
+        const insideArrow = wFit >= lblW + 24;
+        const pillX = insideArrow
+          ? fitMid - lblW / 2
+          : (xMaxFit + lblW + 16 <= bx1 ? xMaxFit + 10 : Math.max(bx0 + 6, xMinFit - lblW - 10));
+        fitBandSvg = `
+          <rect x="${f(xMinFit)}" y="90" width="${f(wFit)}" height="32" fill="#e7efe9" fill-opacity="0.85" stroke="#24573e" stroke-width="1" stroke-dasharray="3 2"/>
+          <line x1="${f(xD)}" y1="82" x2="${f(xD)}" y2="122" stroke="#1d4f91" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+          <line x1="${f(xd)}" y1="90" x2="${f(xd)}" y2="130" stroke="#6c562c" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+          <line x1="${f(xMinFit + 2)}" y1="${yMid}" x2="${f(xMaxFit - 2)}" y2="${yMid}" stroke="#24573e" stroke-width="1.4"/>
+          <polygon points="${f(xMinFit)},${yMid} ${f(xMinFit + 5.5)},${yMid - 3} ${f(xMinFit + 5.5)},${yMid + 3}" fill="#24573e"/>
+          <polygon points="${f(xMaxFit)},${yMid} ${f(xMaxFit - 5.5)},${yMid - 3} ${f(xMaxFit - 5.5)},${yMid + 3}" fill="#24573e"/>
+          ${!insideArrow ? `<line x1="${f(pillX > xMaxFit ? xMaxFit : xMinFit)}" y1="${yMid}" x2="${f(pillX > xMaxFit ? pillX : pillX + lblW)}" y2="${yMid}" stroke="#24573e" stroke-width="1" stroke-dasharray="2 2"/>` : ''}
+          <rect x="${f(pillX)}" y="96" width="${f(lblW)}" height="20" rx="2" fill="#e7efe9" stroke="#24573e" stroke-width="1"/>
+          <text x="${f(pillX + lblW / 2)}" y="109.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#24573e">${gapLbl}</text>
+        `;
+      } else if (isInterf) {
+        const yMid = 106;
+        const intLbl = `Solape −J: ${fmtSigned(jVal)}`;
+        const lblW = intLbl.length * 6.4 + 16;
+        const fitMid = (xMinFit + xMaxFit) / 2;
+        const insideArrow = wFit >= lblW + 24;
+        const pillX = insideArrow
+          ? fitMid - lblW / 2
+          : (xMaxFit + lblW + 16 <= bx1 ? xMaxFit + 10 : Math.max(bx0 + 6, xMinFit - lblW - 10));
+        let hatchLines = '';
+        for (let hx = xMinFit - 16; hx <= xMaxFit + 16; hx += 8) {
+          hatchLines += `<line x1="${f(hx)}" y1="122" x2="${f(hx + 16)}" y2="90" stroke="#b83a24" stroke-width="0.9" opacity="0.38"/>`;
+        }
+        fitBandSvg = `
+          <defs><clipPath id="iso-overlap-clip"><rect x="${f(xMinFit)}" y="90" width="${f(wFit)}" height="32"/></clipPath></defs>
+          <rect x="${f(xMinFit)}" y="90" width="${f(wFit)}" height="32" fill="#f6e7e2" fill-opacity="0.88" stroke="#8c2a19" stroke-width="1"/>
+          <g clip-path="url(#iso-overlap-clip)">${hatchLines}</g>
+          <line x1="${f(xD)}" y1="82" x2="${f(xD)}" y2="122" stroke="#1d4f91" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+          <line x1="${f(xd)}" y1="90" x2="${f(xd)}" y2="130" stroke="#6c562c" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+          <line x1="${f(xMinFit + 2)}" y1="${yMid}" x2="${f(xMaxFit - 2)}" y2="${yMid}" stroke="#8c2a19" stroke-width="1.4"/>
+          <polygon points="${f(xMinFit)},${yMid} ${f(xMinFit + 5.5)},${yMid - 3} ${f(xMinFit + 5.5)},${yMid + 3}" fill="#8c2a19"/>
+          <polygon points="${f(xMaxFit)},${yMid} ${f(xMaxFit - 5.5)},${yMid - 3} ${f(xMaxFit - 5.5)},${yMid + 3}" fill="#8c2a19"/>
+          ${!insideArrow ? `<line x1="${f(pillX > xMaxFit ? xMaxFit : xMinFit)}" y1="${yMid}" x2="${f(pillX > xMaxFit ? pillX : pillX + lblW)}" y2="${yMid}" stroke="#8c2a19" stroke-width="1" stroke-dasharray="2 2"/>` : ''}
+          <rect x="${f(pillX)}" y="96" width="${f(lblW)}" height="20" rx="2" fill="#f6e7e2" stroke="#8c2a19" stroke-width="1"/>
+          <text x="${f(pillX + lblW / 2)}" y="109.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#8c2a19">${intLbl}</text>
+        `;
+      } else {
+        const xMid = (xD + xd) / 2;
+        const trLbl = `Transición J ≈ 0.00 mm`;
+        const lblW = trLbl.length * 6.4 + 16;
+        const pillX = xMid + lblW + 18 <= bx1 ? xMid + 12 : Math.max(bx0 + 6, xMid - lblW - 12);
+        fitBandSvg = `
+          <line x1="${f(xMid)}" y1="84" x2="${f(xMid)}" y2="128" stroke="#6c562c" stroke-width="1.6"/>
+          <polygon points="${f(xMid - 1)},106 ${f(xMid - 6.5)},103 ${f(xMid - 6.5)},109" fill="#6c562c"/>
+          <polygon points="${f(xMid + 1)},106 ${f(xMid + 6.5)},103 ${f(xMid + 6.5)},109" fill="#6c562c"/>
+          <line x1="${f(xMid)}" y1="106" x2="${f(pillX > xMid ? pillX : pillX + lblW)}" y2="106" stroke="#6c562c" stroke-width="1" stroke-dasharray="2 2"/>
+          <rect x="${f(pillX)}" y="96" width="${f(lblW)}" height="20" rx="2" fill="#fbf9f3" stroke="#6c562c" stroke-width="1"/>
+          <text x="${f(pillX + lblW / 2)}" y="109.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#3d3117">${trLbl}</text>
+        `;
+      }
+
+      // Eje inferior graduado (mm)
+      let isoTicks = '';
+      for (const mTick of [19.85, 19.90, 19.95, 20.00, 20.05, 20.10, 20.15]) {
+        const xm = valToBX(mTick);
+        const isZero = Math.abs(mTick - 20.0) < 1e-6;
+        isoTicks += `<line x1="${f(xm)}" y1="174" x2="${f(xm)}" y2="179" stroke="${INK}" stroke-width="${isZero ? '1.6' : '1.0'}"/>`
+          + `<text x="${f(xm)}" y="191" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="${isZero ? '900' : '700'}" fill="${isZero ? INK : '#6c6558'}">${mTick.toFixed(2)}</text>`;
+      }
+
+      const isoZonesSvg = `
+        <svg class="vernier-svg" viewBox="0 0 ${W_SVG} ${H_ISO}" role="img" aria-label="Diagrama ISO de Zonas de Tolerancia para Agujero y Eje">
+          <!-- Encabezado de referencia ISO: Línea cero y límites [20-tol, 20+tol] -->
+          <text x="${f(xNom)}" y="16" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${INK}">Línea cero nominal · 20.00 mm</text>
+          <text x="${f(xLInf - 5)}" y="30" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#24573e">20−t = ${lInf.toFixed(2)}</text>
+          <text x="${f(xLSup + 5)}" y="30" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#24573e">20+t = ${lSup.toFixed(2)}</text>
+
+          <!-- Marco de gráfica ISO -->
+          <rect x="${bx0}" y="38" width="${bx1 - bx0}" height="136" rx="2" fill="#f7f4eb" stroke="${INK}" stroke-width="1"/>
+          <!-- Banda global de tolerancia [20-tol, 20+tol] -->
+          <rect x="${f(xLInf)}" y="38" width="${f(xLSup - xLInf)}" height="136" fill="#e7efe9" fill-opacity="0.55"/>
+          <line x1="${f(xLInf)}" y1="22" x2="${f(xLInf)}" y2="176" stroke="#24573e" stroke-width="1.1" stroke-dasharray="3 2"/>
+          <line x1="${f(xLSup)}" y1="22" x2="${f(xLSup)}" y2="176" stroke="#24573e" stroke-width="1.1" stroke-dasharray="3 2"/>
+          <line x1="${f(xNom)}" y1="20" x2="${f(xNom)}" y2="176" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+          <!-- Títulos de pistas a la izquierda -->
+          <text x="16" y="61" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#1d4f91">ZONA AGUJERO (D)</text>
+          <text x="16" y="75" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Banda ±${tolVal.toFixed(2)} mm</text>
+
+          <text x="16" y="104" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${INK}">AJUSTE (J = D−d)</text>
+          <text x="16" y="117" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${isGap ? '#24573e' : isInterf ? '#8c2a19' : '#5c4b27'}">${fitKind(jVal).toUpperCase()}</text>
+
+          <text x="16" y="143" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#4a3e28">ZONA EJE (d)</text>
+          <text x="16" y="157" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Banda ±${tolVal.toFixed(2)} mm</text>
+
+          <!-- Pista 1: Caja ISO Agujero (D) y posición real -->
+          <rect x="${f(xLInf)}" y="48" width="${f(xLSup - xLInf)}" height="34" rx="2" fill="#eef2f5" fill-opacity="0.9" stroke="#1d4f91" stroke-width="1.1"/>
+          <rect x="${bx0 + 1}" y="58" width="${f(Math.max(4, xD - bx0 - 1))}" height="14" rx="1" fill="#1d4f91" fill-opacity="0.22"/>
+          <line x1="${f(xD)}" y1="45" x2="${f(xD)}" y2="85" stroke="${DInTol ? '#1d4f91' : '#8c2a19'}" stroke-width="2"/>
+          <circle cx="${f(xD)}" cy="65" r="3.5" fill="${DInTol ? '#1d4f91' : '#b83a24'}" stroke="${INK}" stroke-width="1"/>
+          <rect x="${f(tagD.bx)}" y="54" width="112" height="22" rx="2" fill="${DInTol ? '#eef2f5' : '#f6e7e2'}" stroke="${DInTol ? '#1d4f91' : '#8c2a19'}" stroke-width="1"/>
+          <text x="${f(tagD.bx + 56)}" y="68.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${DInTol ? '#1c2948' : '#8c2a19'}">D=${dHole.toFixed(2)} (${fmtDelta(DDelta)})</text>
+
+          <!-- Pista media: Flecha acotada dinámica Juego / Transición / Solape -->
+          ${fitBandSvg}
+
+          <!-- Pista 2: Caja ISO Eje (d) y posición real -->
+          <rect x="${f(xLInf)}" y="130" width="${f(xLSup - xLInf)}" height="34" rx="2" fill="#f2ede1" fill-opacity="0.9" stroke="#6c562c" stroke-width="1.1"/>
+          <rect x="${bx0 + 1}" y="140" width="${f(Math.max(4, xd - bx0 - 1))}" height="14" rx="1" fill="#6c562c" fill-opacity="0.22"/>
+          <line x1="${f(xd)}" y1="127" x2="${f(xd)}" y2="167" stroke="${dInTol ? '#4a3e28' : '#8c2a19'}" stroke-width="2"/>
+          <circle cx="${f(xd)}" cy="147" r="3.5" fill="${dInTol ? '#6c562c' : '#b83a24'}" stroke="${INK}" stroke-width="1"/>
+          <rect x="${f(tagd.bx)}" y="136" width="112" height="22" rx="2" fill="${dInTol ? '#fbf9f3' : '#f6e7e2'}" stroke="${dInTol ? '#6c562c' : '#8c2a19'}" stroke-width="1"/>
+          <text x="${f(tagd.bx + 56)}" y="150.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${dInTol ? '#3d3117' : '#8c2a19'}">d=${dReal.toFixed(2)} (${fmtDelta(dDelta)})</text>
+
+          <!-- Escala graduada inferior -->
+          ${isoTicks}
+        </svg>
+      `;
+
+      return `
+        <div class="vernier-wrap">
+          <div class="vernier-head">
+            <span class="vernier-title">Visor Ampliado · Pie de Rey (Nonio 0.05 mm)</span>
+            <div class="vernier-readouts">
+              <span class="v-item">Cota d: <strong>${dReal.toFixed(2)} mm</strong></span>
+              <span class="v-sep" aria-hidden="true">|</span>
+              <span class="v-item">Nonio 0.05: <strong>${v.vRead.toFixed(2)} mm</strong></span>
+              <span class="v-sep v-sep-last" aria-hidden="true">|</span>
+              <span class="v-item v-state ${bothOk ? 'ok' : 'warn'}">Estado: <strong>${bothOk ? 'Dentro de tolerancia' : 'Fuera de tolerancia ±' + tolVal.toFixed(2)}</strong></span>
+            </div>
+          </div>
+          ${vernierSvg}
+          <div class="vernier-steps" aria-label="Lectura paso a paso del Pie de Rey">
+            <span class="vstep"><span class="v-mark-int">①</span> Entero (antes del 0): <strong class="v-val-int">${v.vInt} mm</strong></span>
+            <span class="vop">+</span>
+            <span class="vstep"><span class="v-mark-dec">②</span> Coincidencia nonio (${v.vIdx} × 0.05): <strong class="v-val-dec">+${decAdd} mm</strong></span>
+            <span class="vop">=</span>
+            <span class="vstep vstep-tot">Lectura total: <strong>${v.vRead.toFixed(2)} mm</strong></span>
+          </div>
+
+          <div class="iso-head">
+            <span class="vernier-title">Diagrama ISO de Zonas de Tolerancia · Posición real vs. ±${tolVal.toFixed(2)} mm</span>
+            <span class="iso-status ${fitCls}">${fitBadgeTxt}</span>
+          </div>
+          ${isoZonesSvg}
+
+          <div class="tol-foot">
+            <span>Coincidencia en nonio: marca <strong>${(v.vIdx * 0.5).toFixed(1)}</strong> (${v.vIdx} × 0.05 = ${decAdd} mm)</span>
+            <span>Banda ISO: <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> · Amplitud T = <strong>${(2 * tolVal).toFixed(2)} mm</strong></span>
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1. Inicializar Lab Shell ---------- */
+    mountLab({
+      id: 's1_02_metrologia',
+      semester: 'Semestre 1–2 · Cómo funciona un proceso físico',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Metrología, Pie de Rey y Ajustes ISO',
+      subtitle: 'Mide con precisión real, entiende las tolerancias y distingue juego, transición e interferencia.',
+      intuition: 'En manufactura ninguna pieza mide exactamente 20.00 mm. Si no controlas las tolerancias entre un eje y su agujero, la pieza o baila floja o no entra ni a golpes en el ensamble.',
+      prev: { label: 'Pieza 1 · DOP ASME', href: '01-dop-cursograma.html' },
+      next: { label: 'Pieza 3 · Balance de Materia', href: '03-balance-materia.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'D',
+          label: 'Diámetro del Agujero D',
+          min: 19.85,
+          max: 20.15,
+          step: 0.01,
+          unit: 'mm',
+          format: v => Number(v).toFixed(2) + ' mm',
+          onChange: st => {
+            if (animMode === 'assemble') { animToken++; animMode = null; }
+            st.slide = 0; st.fitState = 'idle'; st.impactT = 0; st.assembledOk = false;
+          }
+        },
+        {
+          key: 'd',
+          label: 'Diámetro del Eje d',
+          min: 19.85,
+          max: 20.15,
+          step: 0.01,
+          unit: 'mm',
+          format: v => Number(v).toFixed(2) + ' mm',
+          onChange: st => {
+            if (animMode === 'assemble') { animToken++; animMode = null; }
+            st.dMoved = true; st.slide = 0; st.fitState = 'idle'; st.impactT = 0; st.assembledOk = false;
+          }
+        },
+        {
+          key: 'tol',
+          label: 'Tolerancia bilateral ±t',
+          min: 0.02,
+          max: 0.10,
+          step: 0.01,
+          unit: 'mm',
+          format: v => '±' + Number(v).toFixed(2) + ' mm',
+          onChange: st => { st.tolAdjusted = true; }
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_vernier',
+          title: 'Cómo leer un Pie de Rey (Vernier)',
+          summary: 'Aprende a combinar la escala fija en milímetros con la línea coincidente del nonio.',
+          body: `
+            <p>Un Pie de Rey con nonio de <strong>20 divisiones</strong> tiene apreciación de <code>0.05 mm</code>:</p>
+            <ul>
+              <li><strong>Parte entera:</strong> lee el último milímetro en la regla fija ubicado a la izquierda del <code>0</code> del nonio.</li>
+              <li><strong>Fracción decimal:</strong> busca cuál línea del nonio coincide exactamente con una línea de la regla fija (<code>k × 0.05 mm</code>).</li>
+            </ul>
+            <p>Observa abajo el visor ampliado en azul (<code>0</code> del nonio) y en rojo (línea que coincide).</p>
+          `,
+          buttonLabel: 'Fijar d = 20.05 mm y medir con Pie de Rey',
+          apply: (st, uiRef) => {
+            st.d = 20.05;
+            st.dMoved = false;
+            st.assembledOk = false;
+            measureWithCaliper(st, uiRef);
+          },
+          challengeTitle: 'Reto 1 · Lee y desplaza el nonio',
+          challengeText: 'Pulsa "Medir con Pie de Rey" (arriba o en esta lección) y luego mueve el parámetro Diámetro del Eje d para observar cómo cambia el nonio.',
+          check: st => !!st.measured && !!st.dMoved,
+          feedback: st => `Pie de Rey activado: ${st.measured ? 'Sí ✓' : 'No (pulsa Medir)'} · Eje d desplazado: ${st.dMoved ? 'Sí ✓' : 'Pendiente (mueve d)'}.`
+        },
+        {
+          id: 'l2_tolerancias',
+          title: 'Tolerancias: por qué nada mide "exacto"',
+          summary: 'Define la banda admisible [L_inf, L_sup] alrededor de la cota nominal 20.00 mm.',
+          body: `
+            <p>Toda máquina herramienta tiene variación inevitable. En plano especificamos <code>20.00 ± t</code>:</p>
+            <ul>
+              <li><strong>Límite Superior:</strong> <code>L_sup = 20.00 + t</code></li>
+              <li><strong>Límite Inferior:</strong> <code>L_inf = 20.00 − t</code></li>
+              <li><strong>Zona de Tolerancia:</strong> <code>T = 2·t</code></li>
+            </ul>
+            <p>En <strong>Rayos X</strong> verás la banda ámbar envolviendo el agujero; abajo en la barra verde verás si <code>D</code> y <code>d</code> aprueban control de calidad.</p>
+          `,
+          buttonLabel: 'Cargar caso tol = ±0.05, D = 20.03 mm',
+          apply: (st, uiRef) => {
+            st.tol = 0.05;
+            st.D = 20.03;
+            st.slide = 0;
+            st.fitState = 'idle';
+            st.impactT = 0;
+            st.tolAdjusted = false;
+            uiRef.setXR(true);
+            uiRef.flash('Tolerancia ±0.05 mm y Agujero D=20.03 mm listos', 1800);
+          },
+          challengeTitle: 'Reto 2 · Control dentro de especificación',
+          challengeText: 'Ajusta el parámetro tolerancia ±t e inspecciona que tanto D como d queden dentro de la banda [20 − tol, 20 + tol].',
+          check: st => !!st.tolAdjusted && Math.abs(st.D - 20) <= st.tol + 1e-6 && Math.abs(st.d - 20) <= st.tol + 1e-6,
+          feedback: st => {
+            const lInf = r2(20 - st.tol), lSup = r2(20 + st.tol);
+            const inB = Math.abs(st.D - 20) <= st.tol + 1e-6 && Math.abs(st.d - 20) <= st.tol + 1e-6;
+            return `Tolerancia ajustada: ${st.tolAdjusted ? 'Sí ✓' : 'Mueve ±t'} · Banda [${lInf.toFixed(2)}, ${lSup.toFixed(2)}] · D y d dentro: ${inB ? 'Sí ✓' : 'No ✕'}.`;
+          }
+        },
+        {
+          id: 'l3_ajustes',
+          title: 'Juego vs. Transición vs. Interferencia',
+          summary: 'El signo de la holgura J = D − d decide si el ensamble desliza, presiona o bloquea.',
+          body: `
+            <p>Al ensamblar un eje en un agujero aparecen tres familias ISO según <code>J = D − d</code>:</p>
+            <ul>
+              <li><strong>Juego (J &gt; 0):</strong> el agujero es mayor que el eje (ej. H7/g6). Permite deslizamiento o giro libre.</li>
+              <li><strong>Transición (J ≈ 0):</strong> ajuste exacto o apriete suave (ej. H7/k6).</li>
+              <li><strong>Interferencia (J &lt; 0):</strong> el eje es más ancho que el agujero (ej. H7/p6); bloquea en frío y exige prensa o contracción térmica.</li>
+            </ul>
+          `,
+          buttonLabel: 'Probar Interferencia en Rayos X (H7/p6)',
+          apply: (st, uiRef) => {
+            st.D = 19.98;
+            st.d = 20.06;
+            st.tol = 0.04;
+            st.assembledOk = false;
+            uiRef.setXR(true);
+            runAssemble(st, uiRef);
+          },
+          challengeTitle: 'Reto 3 · Observa el bloqueo por interferencia',
+          challengeText: 'Activa Rayos X para ver el solape rojo interno y ejecuta al menos 1 prueba de ensamble con interferencia (J ≤ −0.005 mm).',
+          check: st => (st.xr || 0) >= 0.6 && !!st.sawInterference,
+          feedback: st => `Rayos X activo: ${(st.xr || 0) >= 0.6 ? 'Sí ✓' : 'No (actívalo)'} · Interferencia probada: ${st.sawInterference ? 'Sí ✓' : 'Pendiente'}.`
+        },
+        {
+          id: 'l4_reto_deslizante',
+          title: 'Reto de Ajuste Deslizante',
+          summary: 'Calibra D y d en planta para lograr un juego controlado y verifica el ensamble real.',
+          body: `
+            <p>Un pistón hidráulico necesita lubricación constante sin cabeceo excesivo. Ingeniería de manufactura exige una <strong>holgura de juego</strong> controlada entre <code>+0.04 mm</code> y <code>+0.08 mm</code>.</p>
+            <p>Usa los deslizadores inferiores para calibrar <code>D</code> y <code>d</code>, luego ejecuta <strong>Probar ensamble</strong> para validar físicamente que el eje entra hasta el fondo.</p>
+          `,
+          buttonLabel: 'Reiniciar calibración para el reto',
+          apply: (st, uiRef) => {
+            animToken++;
+            animMode = null;
+            st.D = 20.00;
+            st.d = 20.02;
+            st.tol = 0.05;
+            st.slide = 0;
+            st.calT = 0;
+            st.fitState = 'idle';
+            st.impactT = 0;
+            st.assembledOk = false;
+            uiRef.flash('Calibra D y d para J entre +0.04 y +0.08 mm', 2000);
+          },
+          challengeTitle: 'Reto 4 · Calibración y ensamble exitoso',
+          challengeText: 'Logra manualmente 0.04 mm ≤ (D − d) ≤ 0.08 mm y pulsa "Probar ensamble" hasta completar el recorrido verde.',
+          check: st => {
+            const jVal = r2(st.D - st.d);
+            return jVal >= 0.0399 && jVal <= 0.0801 && st.assembledOk === true;
+          },
+          feedback: st => {
+            const jVal = r2(st.D - st.d);
+            const inRange = jVal >= 0.0399 && jVal <= 0.0801;
+            return `Holgura actual: ${fmtSigned(jVal)} (${inRange ? 'en rango [+0.04, +0.08] ✓' : 'fuera de rango'}) · Ensamble probado: ${st.assembledOk ? 'Exitoso ✓' : 'Pendiente'}.`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const jVal = r2(st.D - st.d);
+        const lSup = r2(20.0 + st.tol);
+        const lInf = r2(20.0 - st.tol);
+        const ampT = r2(2.0 * st.tol);
+        const v = vernierInfo(st.d);
+        const kind = fitKind(jVal);
+        const dInt = Math.floor(st.d + 1e-9);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">J = D − d = ${st.D.toFixed(2)} − ${st.d.toFixed(2)} = ${fmtSigned(jVal)}</div>
+            <div>Clasificación ISO: <strong>${kind}</strong> ${jVal >= 0.005 ? '(J ≥ +0.01 mm)' : jVal <= -0.005 ? '(J ≤ −0.01 mm)' : '(−0.005 &lt; J &lt; +0.005 mm)'}</div>
+          </div>
+
+          <div class="formula-vars">
+            <div class="formula-var">
+              <code>L_sup = 20.00 + t</code> = 20.00 + ${st.tol.toFixed(2)} = <strong>${lSup.toFixed(2)} mm</strong><br>
+              <code>L_inf = 20.00 − t</code> = 20.00 − ${st.tol.toFixed(2)} = <strong>${lInf.toFixed(2)} mm</strong><br>
+              <code>T = L_sup − L_inf = 2t</code> = <strong>${ampT.toFixed(2)} mm</strong>
+            </div>
+            <div class="formula-var">
+              <code>Lectura Vernier (0.05 mm)</code><br>
+              Cota del eje: <strong>${st.d.toFixed(2)} mm</strong> (entera ${dInt} mm)<br>
+              Coincidencia nonio: <strong>${v.vInt} + (${v.vIdx} × 0.05) = ${v.vRead.toFixed(2)} mm</strong>
+            </div>
+          </div>
+
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Holgura J = D−d</div>
+              <div class="v">${fmtSigned(jVal)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Tipo de ajuste</div>
+              <div class="v">${kind}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const dHole = r2(st.D);
+        const dShaft = r2(st.d);
+        const tolVal = r2(st.tol);
+        const jVal = r2(dHole - dShaft);
+        const lInf = r2(20.0 - tolVal);
+        const lSup = r2(20.0 + tolVal);
+        const dInTol = dShaft >= lInf - 1e-6 && dShaft <= lSup + 1e-6;
+        const DInTol = dHole >= lInf - 1e-6 && dHole <= lSup + 1e-6;
+
+        let fitExpl;
+        if (jVal >= 0.005) {
+          fitExpl = `Con <strong>J = D − d = ${fmtSigned(jVal)}</strong> el agujero es mayor que el eje, logrando un <strong>ajuste con juego</strong> que desliza o gira libre ${jVal >= 0.09 ? 'con holgura amplia' : 'con película lubricante'} (como un <em>pistón hidráulico deslizante</em> en su camisa).`;
+        } else if (jVal > -0.005) {
+          fitExpl = `Con <strong>J = D − d = ${fmtSigned(jVal)}</strong> ambas cotas coinciden casi exactamente, produciendo un <strong>ajuste de transición</strong> que entra centrado a presión media (como una <em>chaveta o pasador posicionador</em> en utillaje).`;
+        } else {
+          fitExpl = `Con <strong>J = D − d = ${fmtSigned(jVal)}</strong> el eje supera al agujero creando <strong>interferencia (solape)</strong>, por lo que bloquea en frío y requiere prensa o montaje térmico (como un <em>rodamiento montado a prensa</em>).`;
+        }
+
+        let tolExpl;
+        if (DInTol && dInTol) {
+          tolExpl = `Ambas piezas cumplen la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (±${tolVal.toFixed(2)} mm).`;
+        } else if (!DInTol && !dInTol) {
+          tolExpl = `Tanto <strong>D</strong> como <strong>d</strong> quedan fuera de la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (lote rechazado).`;
+        } else if (!DInTol) {
+          tolExpl = `El agujero <strong>D = ${dHole.toFixed(2)} mm</strong> sale de la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (el eje d sí cumple).`;
+        } else {
+          tolExpl = `El eje <strong>d = ${dShaft.toFixed(2)} mm</strong> sale de la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (el agujero D sí cumple).`;
+        }
+
+        return `${fitExpl} ${tolExpl}`;
+      },
+
+      extraHTML: st => buildVernierExtraHTML(st),
+
+      quiz: [
+        {
+          id: 'q1_vernier',
+          q: 'En un Pie de Rey de apreciación 0.05 mm, el cero del nonio pasa la marca de 19 mm y la línea 14 del nonio (numerada como 7) coincide exactamente con la regla fija. ¿Cuál es la lectura total?',
+          options: [
+            '19.07 mm',
+            '19.35 mm',
+            '19.70 mm',
+            '20.70 mm'
+          ],
+          answer: 2,
+          explain: 'Se suma el entero anterior al cero (19 mm) más la fracción de coincidencia: 14 × 0.05 mm = 0.70 mm (marca 7 en la escala 0–10 del nonio), obteniendo 19.70 mm.'
+        },
+        {
+          id: 'q2_tolerancia',
+          q: 'Si un plano mecánico especifica un diámetro nominal de 20.00 ± 0.04 mm, ¿cuál es la condición para aprobar en control de calidad?',
+          options: [
+            'Todas las piezas deben medir exactamente 20.00 mm sin desviación.',
+            'La cota medida debe caer dentro de la banda [19.96, 20.04] mm (amplitud T = 0.08 mm).',
+            'Solo se aprueban piezas mayores a 20.00 mm hasta 20.04 mm.',
+            'El agujero debe medir siempre 20.04 mm y el eje 19.96 mm.'
+          ],
+          answer: 1,
+          explain: 'La tolerancia bilateral ±0.04 mm fija los límites L_inf = 19.96 mm y L_sup = 20.04 mm (amplitud T = 2t = 0.08 mm) para absorber la variación real del proceso.'
+        },
+        {
+          id: 'q3_ajustes',
+          q: 'En planta debes ensamblar un pistón hidráulico que deslice libremente y, en otra estación, fijar un rodamiento a prensa sobre un eje. ¿Qué ajuste ISO corresponde a cada uno?',
+          options: [
+            'Juego (J = D − d > 0) para el pistón deslizante; Interferencia (J < 0) para el rodamiento montado a prensa.',
+            'Interferencia (J < 0) para el pistón deslizante; Juego (J > 0) para el rodamiento.',
+            'Transición (J ≈ 0) en ambos casos para evitar el uso de lubricante.',
+            'Interferencia (J < 0) en ambos porque elimina por completo las tolerancias.'
+          ],
+          answer: 0,
+          explain: 'Con Juego (D > d) existe holgura real para deslizamiento y lubricación (pistón); con Interferencia (d > D) hay solape de material que bloquea la unión bajo carga (rodamiento a prensa); la Transición (J ≈ 0) se usa para centrado desmontable.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: 'D',
+          name: 'Agujero mecanizado (D)',
+          role: 'Orificio pasante cilíndrico con chaflán de entrada y banda de tolerancia bilateral en el bloque.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(38, 32);
+            uiRef.flash(`Agujero D = ${st.D.toFixed(2)} mm`, 1600);
+          }
+        },
+        {
+          badge: 'd',
+          name: 'Eje cilíndrico torneado (d)',
+          role: 'Flecha metálica montada sobre cuna en V que desliza hacia el agujero para probar el ajuste.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(52, 34);
+            uiRef.flash(`Eje d = ${st.d.toFixed(2)} mm`, 1600);
+          }
+        },
+        {
+          badge: 'VR',
+          name: 'Mordazas y Nonio del Pie de Rey',
+          role: 'Regla fija graduada, mordaza fija, carro móvil con nonio 0.05 mm, tornillo y varilla de profundidad.',
+          focus: (st, uiRef) => {
+            measureWithCaliper(st, uiRef);
+          }
+        },
+        {
+          badge: 'J',
+          name: 'Zona de Holgura / Interferencia (Rayos X)',
+          role: 'En corte Rayos X muestra el espacio libre (menta/azul) o el solape de material (rojo tomate).',
+          focus: (st, uiRef) => {
+            uiRef.setXR(true);
+            uiRef.flash('Corte Rayos X activado: inspecciona D, d y banda ±t', 1800);
+          }
+        },
+        {
+          badge: 'RL',
+          name: 'Carro y Rieles de Ensamble',
+          role: 'Guías lineales cromadas con bujes e indicador LED de ajuste (verde libre, ámbar transición, rojo bloqueo).',
+          focus: (st, uiRef) => {
+            runAssemble(st, uiRef);
+          }
+        }
+      ]
+    });
+
+    /* ---------- 2. Inicializar Figura 3D ---------- */
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '02',
+      turn: 'full',
+      title: 'Banco de Metrología y Ajustes ISO',
+      idea: 'La diferencia entre D y d decide si el ensamble desliza libre, entra a presión o bloquea.',
+      size: [BW, BD, BMAXH],
+      center: [BW / 2, BD / 2],
+      palette: 'cobalt',
+      credit: false,
+      state: {
+        D: 20.03,
+        d: 19.95,
+        tol: 0.05,
+        slide: 0,
+        calT: 0,
+        fitState: 'idle',
+        impactT: 0,
+        measured: false,
+        dMoved: false,
+        tolAdjusted: false,
+        sawInterference: false,
+        assembledOk: false
+      },
+      scene,
+      readout: st => {
+        const jVal = r2(st.D - st.d);
+        return `D=${st.D.toFixed(2)} · d=${st.d.toFixed(2)} · J=${fmtSigned(jVal)} (${fitKind(jVal)})`;
+      },
+      stats: st => {
+        const jVal = r2(st.D - st.d);
+        return [
+          { label: 'HOLGURA J', value: fmtSigned(jVal) },
+          { label: 'TIPO DE AJUSTE', value: fitKind(jVal), small: true }
+        ];
+      },
+      buttonsLabel: 'Controles',
+      buttons: [
+        { label: 'Medir con Pie de Rey', onClick: (st, uiRef) => measureWithCaliper(st, uiRef) },
+        { label: 'Probar ensamble', onClick: (st, uiRef) => runAssemble(st, uiRef) },
+        { label: 'Preset Juego (H7/g6)', onClick: (st, uiRef) => applyPreset(st, uiRef, 20.05, 19.99, 0.04, 'Preset Juego (H7/g6)') },
+        { label: 'Preset Transición (H7/k6)', onClick: (st, uiRef) => applyPreset(st, uiRef, 20.01, 20.01, 0.03, 'Preset Transición (H7/k6)') },
+        { label: 'Preset Interferencia (H7/p6)', onClick: (st, uiRef) => applyPreset(st, uiRef, 19.98, 20.06, 0.04, 'Preset Interferencia (H7/p6)') }
+      ],
+      acts: {
+        caliper: (st, _el, uiRef) => measureWithCaliper(st, uiRef),
+        carriage: (st, _el, uiRef) => runAssemble(st, uiRef),
+        block: (st, _el, uiRef) => uiRef.setXR(!st.xrT)
+      },
+      params: (st, q) => {
+        if (q.has('D')) st.D = Math.max(19.85, Math.min(20.15, parseFloat(q.get('D')) || st.D));
+        if (q.has('d')) st.d = Math.max(19.85, Math.min(20.15, parseFloat(q.get('d')) || st.d));
+        if (q.has('tol')) st.tol = Math.max(0.02, Math.min(0.10, parseFloat(q.get('tol')) || st.tol));
+        if (q.get('measure') === '1') { st.calT = 1; st.measured = true; st.slide = 0; }
+        if (q.get('assemble') === '1') {
+          const jVal = r2(st.D - st.d);
+          st.calT = 0;
+          if (jVal >= 0.005) { st.fitState = 'ok'; st.slide = 1; st.assembledOk = true; }
+          else if (jVal > -0.005) { st.fitState = 'tight'; st.slide = 0.92; }
+          else { st.fitState = 'blocked'; st.slide = 0.12; st.impactT = 0.45; st.sawInterference = true; }
+        }
+      },
+      onRender: () => {
+        if (window.__lab) window.__lab.sync();
+      }
+    });
+
+    /* ---------- 3. Montar Rayos X y Etiquetas ---------- */
+    xrMount(() => ui, st => {
+      const jVal = r2(st.D - st.d);
+      const kind = fitKind(jVal);
+      return `Rayos X: corte del agujero D=${st.D.toFixed(2)} mm, banda ±${st.tol.toFixed(2)} mm y ajuste ${kind} (${fmtSigned(jVal)}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    /* ---------- 4. Sincronización inicial ---------- */
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
