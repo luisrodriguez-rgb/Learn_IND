@@ -3,782 +3,1506 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Learn Ingeniería Industrial — Mapa por Semestres</title>
+  <title>Aprende Ingeniería Industrial — Curso Interactivo 3D</title>
   <link rel="stylesheet" href="shared/lab-shell.css">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var t = q.get('theme');
+      if (t !== 'dark' && t !== 'light') {
+        try { t = localStorage.getItem('learn_ii_theme_v1') || 'light'; } catch (e) { t = 'light'; }
+      }
+      document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+    })();
+  </script>
   <style>
-    .masthead {
-      padding: 14px 0 20px;
-      margin-bottom: 26px;
-      border-bottom: 1.5px solid var(--ink);
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 240px;
-      gap: 20px;
-      align-items: end;
+    .home-wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 16px 26px 52px;
     }
-    .masthead-kicker {
+
+    /* ---------- Top Utility Bar ---------- */
+    .home-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      padding-bottom: 12px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--ui-border);
+    }
+
+    .home-top-left,
+    .home-top-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .home-nav-link {
+      text-decoration: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ui-muted);
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: color .12s, background .12s;
+    }
+
+    .home-nav-link:hover {
+      color: var(--ui-brand);
+      background: var(--ui-surface-2);
+    }
+
+    /* ---------- Hero Split (aprenderust.dev style) ---------- */
+    .hero-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+      gap: 32px;
+      align-items: center;
+      margin-bottom: 36px;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px 4px 5px;
+      border-radius: 999px;
+      border: 1px solid var(--ui-border-strong);
+      background: var(--ui-surface);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .09em;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-    .masthead h1 {
-      margin: 0 0 8px;
-      font-size: 30px;
-      line-height: 1.12;
-      letter-spacing: -.025em;
-    }
-    .masthead p {
-      margin: 0;
-      max-width: 680px;
-      font-size: 14.5px;
-      line-height: 1.55;
-      color: #3a342a;
-    }
-    .masthead-prog {
-      padding-left: 16px;
-      border-left: 1px solid var(--rule);
-    }
-    .masthead-prog .k {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .08em;
-      color: var(--muted);
-    }
-    .masthead-prog .v {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 24px;
-      font-weight: 800;
-      margin: 2px 0 8px;
-    }
-    .prog-track {
-      height: 4px;
-      background: var(--rule);
-      overflow: hidden;
-    }
-    .prog-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--ok-ink);
-      transition: width .3s ease;
+      color: var(--ui-ink-soft);
+      margin-bottom: 14px;
+      box-shadow: var(--ui-shadow-sm);
     }
 
-    .sem-block {
-      margin-bottom: 34px;
+    .hero-badge img {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #fcfbf8;
     }
-    .sem-head {
+
+    .hero-title {
+      margin: 0 0 14px;
+      font-size: clamp(32px, 4.2vw, 50px);
+      font-weight: 900;
+      line-height: 1.03;
+      letter-spacing: -.035em;
+      color: var(--ui-ink);
+    }
+
+    .hero-title .hl-rust {
+      color: var(--ui-brand);
+    }
+
+    .hero-lead {
+      margin: 0 0 18px;
+      max-width: 560px;
+      font-size: 15.5px;
+      line-height: 1.58;
+      color: var(--ui-ink-soft);
+    }
+
+    .hero-lead strong {
+      color: var(--ui-ink);
+    }
+
+    .hero-specs {
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+
+    .hero-spec {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ui-ink-soft);
+    }
+
+    .hero-spec svg {
+      color: var(--ui-brand);
+    }
+
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
       gap: 10px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--rule);
+      align-items: center;
     }
-    .sem-head h2 {
-      margin: 0 0 3px;
-      font-size: 19px;
-      letter-spacing: -.015em;
-    }
-    .sem-head p {
-      margin: 0;
+
+    .cta-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 18px;
+      border-radius: 8px;
+      background: var(--ui-brand);
+      border: 1px solid var(--ui-brand-hover);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 800;
       font-size: 13.5px;
-      color: var(--muted);
+      box-shadow: 0 4px 12px rgba(228, 77, 25, 0.25);
+      transition: background .12s, transform .1s;
     }
-    .sem-state {
+
+    .cta-primary:hover {
+      background: var(--ui-brand-hover);
+      transform: translateY(-1px);
+    }
+
+    .cta-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 11px 16px;
+      border-radius: 8px;
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border-strong);
+      color: var(--ui-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 13px;
+      transition: border-color .12s, color .12s;
+    }
+
+    .cta-secondary:hover {
+      border-color: var(--ui-cobalt);
+      color: var(--ui-cobalt);
+    }
+
+    /* Dark terminal preview frame (aprenderust.dev signature right side) */
+    .hero-terminal-wrap {
+      position: relative;
+      padding-top: 22px;
+    }
+
+    .hero-mascot-peek {
+      position: absolute;
+      right: 18px;
+      top: -8px;
+      width: 72px;
+      height: 72px;
+      object-fit: cover;
+      border-radius: 14px;
+      background: #fcfbf8;
+      border: 2px solid var(--ui-brand);
+      box-shadow: var(--ui-shadow-md);
+      z-index: 3;
+    }
+
+    .hero-terminal {
+      background: #161412;
+      border: 1px solid #2e2a25;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: var(--ui-shadow-md);
+    }
+
+    .hero-term-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 14px;
+      background: #201d1a;
+      border-bottom: 1px solid #2e2a25;
+    }
+
+    .hero-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .hero-dot.r { background: #ef4444; }
+    .hero-dot.y { background: #f59e0b; }
+    .hero-dot.g { background: #22c55e; }
+
+    .hero-term-title {
+      margin-left: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #a8a29e;
+    }
+
+    .hero-term-img-box {
+      background: #fcfbf8;
+      border-bottom: 1px solid #2e2a25;
+    }
+
+    .hero-term-img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      display: block;
+    }
+
+    .hero-term-log {
+      padding: 12px 15px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: #e7e5e4;
+    }
+
+    .hero-term-log .cmd { color: #fb923c; font-weight: 700; }
+    .hero-term-log .ok { color: #4ade80; font-weight: 700; }
+    .hero-term-log .dim { color: #a8a29e; }
+
+    /* ---------- Quick Actions ("Tu estudio, a tu ritmo") ---------- */
+    .quick-sec {
+      margin-bottom: 40px;
+    }
+
+    .sec-eyebrow {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .09em;
+      color: var(--ui-cobalt);
+      margin-bottom: 4px;
+    }
+
+    .sec-heading {
+      margin: 0 0 14px;
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: -.025em;
+      color: var(--ui-ink);
+    }
+
+    .sec-heading .hl-blue {
+      color: var(--ui-cobalt);
+      text-decoration: underline;
+      text-decoration-color: var(--ui-brand);
+      text-decoration-thickness: 3px;
+      text-underline-offset: 4px;
+    }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .quick-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface);
+      text-decoration: none;
+      color: var(--ui-ink);
+      box-shadow: var(--ui-shadow-sm);
+      transition: border-color .14s, transform .14s, box-shadow .14s;
+    }
+
+    .quick-card:hover {
+      border-color: var(--ui-brand);
+      transform: translateY(-2px);
+      box-shadow: var(--ui-shadow-md);
+    }
+
+    .quick-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .quick-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .quick-ico.rust { background: var(--ui-brand-soft); color: var(--ui-brand); }
+    .quick-ico.blue { background: var(--ui-cobalt-soft); color: var(--ui-cobalt); }
+    .quick-ico.mint { background: var(--ui-ok-bg); color: var(--ui-ok); }
+    .quick-ico.dark { background: var(--ui-surface-3); color: var(--ui-ink); }
+
+    .quick-title {
+      font-weight: 800;
+      font-size: 13.5px;
+      line-height: 1.25;
+      margin-bottom: 2px;
+    }
+
+    .quick-sub {
+      font-size: 11.8px;
+      color: var(--ui-muted);
+      line-height: 1.3;
+    }
+
+    .quick-arrow {
+      font-family: ui-monospace, Menlo, monospace;
+      font-weight: 800;
+      color: var(--ui-cobalt);
+      flex-shrink: 0;
+    }
+
+    /* ---------- Formula Carousel (Prepuntaje Blueprint Style) ---------- */
+    .formula-showcase {
+      margin-bottom: 42px;
+    }
+
+    .formula-carousel-row {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1fr) 38px;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .fc-arrow-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--ui-border-strong);
+      background: var(--ui-surface);
+      color: var(--ui-ink);
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--ui-shadow-sm);
+      transition: border-color .12s, color .12s, transform .1s;
+    }
+
+    .fc-arrow-btn:hover {
+      border-color: var(--ui-cobalt);
+      color: var(--ui-cobalt);
+      transform: scale(1.06);
+    }
+
+    .blueprint-card {
+      background: linear-gradient(135deg, #1652d8 0%, #0d3ba8 100%);
+      background-image:
+        radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+        linear-gradient(135deg, #1652d8 0%, #0d3ba8 100%);
+      background-size: 18px 18px, 100% 100%;
+      border-radius: 16px;
+      padding: 26px 28px;
+      color: #ffffff;
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      gap: 24px;
+      align-items: center;
+      box-shadow: var(--ui-shadow-md);
+    }
+
+    .bp-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .08em;
-      color: var(--ok-ink);
     }
 
-    /* Catálogo en 3 columnas separadas por filetes, sin tarjetas cómic */
+    .bp-cat {
+      background: rgba(255, 255, 255, 0.15);
+      padding: 4px 10px;
+      border-radius: 99px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .bp-count {
+      opacity: .8;
+    }
+
+    .bp-title {
+      margin: 0 0 8px;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: -.02em;
+    }
+
+    .bp-eq {
+      font-family: Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-size: 30px;
+      font-weight: 700;
+      margin: 8px 0 16px;
+      color: #ffffff;
+      letter-spacing: .01em;
+    }
+
+    .bp-vars {
+      display: grid;
+      gap: 7px;
+    }
+
+    .bp-var-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .bp-var-sym {
+      min-width: 34px;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 99px;
+      background: rgba(12, 31, 90, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      font-family: ui-monospace, Menlo, monospace;
+      font-weight: 800;
+      font-size: 11.5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fde68a;
+    }
+
+    .bp-sketch-wrap {
+      position: relative;
+      background: #fcfbf9;
+      background-image:
+        linear-gradient(to right, rgba(22, 82, 216, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(22, 82, 216, 0.08) 1px, transparent 1px);
+      background-size: 16px 16px;
+      border-radius: 12px;
+      padding: 14px;
+      color: #181614;
+      box-shadow: 0 10px 24px rgba(10, 22, 70, 0.35);
+      transform: rotate(-0.5deg);
+    }
+
+    .bp-tape {
+      position: absolute;
+      top: -8px;
+      left: 50%;
+      transform: translateX(-50%) rotate(-2deg);
+      width: 68px;
+      height: 16px;
+      background: rgba(244, 184, 41, 0.72);
+      border-radius: 2px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+
+    .bp-sketch-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .bp-dots {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .bp-dot {
+      border: 1px solid var(--ui-border-strong);
+      background: var(--ui-surface);
+      color: var(--ui-muted);
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 99px;
+      cursor: pointer;
+    }
+
+    .bp-dot.active {
+      background: var(--ui-cobalt);
+      border-color: var(--ui-cobalt);
+      color: #fff;
+    }
+
+    /* Micro-check debajo de la tarjeta Blueprint */
+    .bp-quiz-bar {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      text-align: center;
+    }
+
+    .bp-quiz-prompt {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 800;
+      font-size: 14.5px;
+      color: var(--ui-ink);
+    }
+
+    .bp-quiz-prompt img {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #fcfbf8;
+      border: 1.5px solid var(--ui-brand);
+    }
+
+    .bp-quiz-opts {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .bp-opt-btn {
+      padding: 9px 18px;
+      border-radius: 9px;
+      border: 1px solid var(--ui-border-strong);
+      background: var(--ui-surface);
+      color: var(--ui-ink);
+      font-family: ui-monospace, Menlo, monospace;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: border-color .12s, background .12s, transform .1s;
+    }
+
+    .bp-opt-btn:hover {
+      border-color: var(--ui-cobalt);
+      transform: translateY(-1px);
+    }
+
+    .bp-opt-btn.ok {
+      background: var(--ui-ok-bg);
+      border-color: var(--ui-ok);
+      color: var(--ui-ok);
+    }
+
+    .bp-opt-btn.bad {
+      background: var(--ui-warn-bg);
+      border-color: var(--ui-warn);
+      color: var(--ui-warn);
+    }
+
+    .bp-quiz-fb {
+      font-size: 12.8px;
+      color: var(--ui-ink-soft);
+      min-height: 20px;
+    }
+
+    /* ---------- Banda 4 Pasos (Prepuntaje Blue Week Strip) ---------- */
+    .steps-banner {
+      background: linear-gradient(135deg, #161412 0%, #24201c 100%);
+      color: #f8f6f2;
+      border-radius: 16px;
+      padding: 24px 26px;
+      margin-bottom: 42px;
+      border: 1px solid #312c26;
+      box-shadow: var(--ui-shadow-md);
+    }
+
+    .steps-banner-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .steps-banner-head h2 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 900;
+      letter-spacing: -.015em;
+    }
+
+    .steps-banner-head span {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 11px;
+      color: #fdba74;
+      font-weight: 700;
+    }
+
+    .steps-4grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .step-col {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .step-pill {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      padding: 3px 8px;
+      border-radius: 99px;
+    }
+
+    .step-pill.p1 { background: #e44d19; color: #fff; }
+    .step-pill.p2 { background: #3b82f6; color: #fff; }
+    .step-pill.p3 { background: #22c55e; color: #0b2414; }
+    .step-pill.p4 { background: #f59e0b; color: #241803; }
+
+    .step-col h3 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .step-col p {
+      margin: 0;
+      font-size: 12.4px;
+      line-height: 1.48;
+      color: #d6d3ce;
+    }
+
+    /* ---------- Semester Blocks with Nano Banana Artwork ---------- */
+    .sem-section {
+      margin-bottom: 36px;
+      border: 1px solid var(--ui-border);
+      border-radius: 14px;
+      background: var(--ui-surface);
+      overflow: hidden;
+      box-shadow: var(--ui-shadow-sm);
+    }
+
+    .sem-banner-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 20px;
+      align-items: center;
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--ui-border);
+      background: var(--ui-surface-2);
+    }
+
+    .sem-num-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--ui-brand);
+      margin-bottom: 5px;
+    }
+
+    .sem-banner-head h2 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: -.02em;
+      color: var(--ui-ink);
+    }
+
+    .sem-banner-q {
+      margin: 0 0 12px;
+      font-size: 13.5px;
+      color: var(--ui-muted);
+      line-height: 1.45;
+    }
+
+    .sem-prog-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ui-ink-soft);
+    }
+
+    .sem-prog-track {
+      flex: 0 1 180px;
+      height: 6px;
+      border-radius: 99px;
+      background: var(--ui-border);
+      overflow: hidden;
+    }
+
+    .sem-prog-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ui-ok);
+    }
+
+    .sem-art-frame {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--ui-border-strong);
+      background: #fcfbf8;
+      box-shadow: var(--ui-shadow-sm);
+    }
+
+    .sem-art-img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      display: block;
+    }
+
     .plates-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      border-bottom: 1px solid var(--rule);
     }
+
     .plate {
       text-decoration: none;
-      color: var(--ink);
-      padding: 20px 22px 20px 0;
-      border-right: 1px solid var(--rule);
+      color: var(--ui-ink);
+      padding: 18px 20px;
+      border-right: 1px solid var(--ui-border);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       gap: 14px;
       transition: background .14s;
     }
-    .plate:not(:first-child) {
-      padding-left: 22px;
-    }
+
     .plate:last-child {
       border-right: none;
-      padding-right: 0;
     }
+
     .plate:hover {
-      background: rgba(35, 30, 22, 0.03);
+      background: var(--ui-surface-2);
     }
+
     .plate-meta {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
+      gap: 8px;
       margin-bottom: 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+
+    .plate-id-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .plate-ico-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--ui-brand-soft);
+      color: var(--ui-brand);
+      border: 1px solid rgba(228, 77, 25, 0.22);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .plate-ico-badge svg {
+      width: 15px;
+      height: 15px;
+    }
+
     .plate-num {
-      font-size: 20px;
-      font-weight: 800;
+      font-size: 16px;
+      font-weight: 900;
       letter-spacing: -.02em;
     }
+
     .plate-prog {
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
-      color: var(--muted);
+      padding: 2px 8px;
+      border-radius: 99px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface-2);
+      color: var(--ui-muted);
     }
+
     .plate-prog.done {
-      color: var(--ok-ink);
+      background: var(--ui-ok-bg);
+      border-color: rgba(21, 128, 61, 0.35);
+      color: var(--ui-ok);
     }
+
     .plate h3 {
       margin: 0 0 7px;
-      font-size: 17.5px;
+      font-size: 16.5px;
+      font-weight: 800;
       line-height: 1.25;
       letter-spacing: -.01em;
     }
+
     .plate-desc {
-      margin: 0 0 12px;
-      font-size: 13.5px;
-      line-height: 1.52;
-      color: #3f382d;
+      margin: 0 0 10px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ui-ink-soft);
     }
+
     .plate-topics {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: var(--muted);
+      font-size: 10.8px;
+      color: var(--ui-muted);
       line-height: 1.45;
     }
+
+    .plate-bars {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+
+    .plate-bar-seg {
+      height: 4px;
+      border-radius: 2px;
+      background: var(--ui-border);
+    }
+
+    .plate-bar-seg.on {
+      background: var(--ui-ok);
+    }
+
     .plate-cta {
       display: flex;
       justify-content: space-between;
       align-items: center;
       padding-top: 10px;
-      border-top: 1px solid var(--rule);
+      border-top: 1px solid var(--ui-border);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px;
-      font-weight: 700;
+      font-weight: 800;
+      color: var(--ui-brand);
     }
+
     .plate:hover .plate-cta span:first-child {
       text-decoration: underline;
       text-underline-offset: 3px;
     }
 
-    /* Hoja de ruta limpia sin cajas punteadas */
-    .roadmap-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 0 28px;
+    .empty-search {
+      padding: 28px;
+      text-align: center;
+      border: 1px dashed var(--ui-border-strong);
+      border-radius: 12px;
+      color: var(--ui-muted);
+      margin-bottom: 24px;
+      display: none;
     }
-    .roadmap-item {
-      padding: 16px 0;
-      border-bottom: 1px solid var(--rule);
-    }
-    .roadmap-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 10px;
-      margin-bottom: 4px;
-    }
-    .roadmap-item h3 {
-      margin: 0;
-      font-size: 15px;
-      letter-spacing: -.01em;
-    }
-    .roadmap-status {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .07em;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-    .roadmap-status.next {
-      color: var(--ink);
-    }
-    .roadmap-q {
-      margin: 0 0 8px;
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-    .roadmap-list {
-      margin: 0;
-      padding-left: 18px;
-      font-size: 13px;
-      line-height: 1.52;
-      color: #3a342a;
-    }
-    .roadmap-list li { margin-bottom: 3px; }
 
     .site-foot {
       margin-top: 26px;
+      padding-top: 16px;
+      border-top: 1px solid var(--ui-border);
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
-      color: var(--muted);
+      color: var(--ui-muted);
     }
 
-    @media (max-width: 920px) {
-      .masthead { grid-template-columns: 1fr; gap: 14px; }
-      .masthead-prog { border-left: none; border-top: 1px solid var(--rule); padding: 12px 0 0; }
+    @media (max-width: 1060px) {
+      .hero-split { grid-template-columns: 1fr; gap: 22px; }
+      .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .blueprint-card { grid-template-columns: 1fr; }
+      .steps-4grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sem-banner-head { grid-template-columns: 1fr; }
       .plates-grid { grid-template-columns: 1fr; }
-      .plate, .plate:not(:first-child), .plate:last-child {
-        padding: 18px 0;
-        border-right: none;
-        border-bottom: 1px solid var(--rule);
-      }
+      .plate { border-right: none; border-bottom: 1px solid var(--ui-border); }
       .plate:last-child { border-bottom: none; }
+    }
+
+    @media (max-width: 640px) {
+      .home-wrap { padding: 12px 14px 32px; }
+      .quick-grid { grid-template-columns: 1fr; }
+      .steps-4grid { grid-template-columns: 1fr; }
+      .formula-carousel-row { grid-template-columns: 1fr; }
+      .fc-arrow-btn { display: none; }
+      .hero-mascot-peek { width: 54px; height: 54px; right: 10px; }
     }
   </style>
 </head>
 <body>
-  <div class="lab-wrap">
-    <header class="masthead">
-      <div>
-        <div class="masthead-kicker">Manual interactivo · Ingeniería Industrial por semestres</div>
-        <h1>Learn Ingeniería Industrial</h1>
-        <p>
-          Laboratorios tridimensionales para experimentar causa y efecto semestre por semestre.
-          Cada lámina une una máquina isométrica manipulable en 360° con vista <strong>Rayos X</strong>,
-          lecciones guiadas, fórmulas en vivo, diagramas de flujo y retos verificables.
-        </p>
-      </div>
-      <div class="masthead-prog">
-        <div class="k">Progreso Semestres 1–10</div>
-        <div class="v" id="global-score">0 / 84 retos</div>
-        <div class="prog-track"><div class="prog-fill" id="global-fill"></div></div>
-      </div>
-    </header>
+  <div class="course-shell" id="home-shell"></div>
 
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 1–2 · Cómo funciona un proceso físico</h2>
-          <p>Pregunta guía: ¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-01-02/01-dop-cursograma.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 01</span>
-              <span class="plate-prog" data-piece="s1_01_dop">0/4 retos</span>
-            </div>
-            <h3>DOP y Cursograma de Procesos (ASME)</h3>
-            <p class="plate-desc">
-              Recorre una línea de manufactura con los 5 símbolos ASME: operación, transporte, inspección, demora y almacenamiento.
-              Descubre cuánto tiempo agrega valor real y cómo una demora hunde el proceso.
-            </p>
-            <div class="plate-topics">Colorfigures 3D · Rayos X · % Valor Agregado · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-01-02/02-metrologia-tolerancias.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 02</span>
-              <span class="plate-prog" data-piece="s1_02_metrologia">0/4 retos</span>
-            </div>
-            <h3>Metrología, Pie de Rey y Ajustes ISO</h3>
-            <p class="plate-desc">
-              Mide ejes y agujeros con un calibrador Pie de Rey en 3D y visor de nonio paso a paso.
-              Visualiza en corte Rayos X y en el plano de tolerancias la diferencia entre juego, transición e interferencia.
-            </p>
-            <div class="plate-topics">Nonio 0.05 mm · Zonas ISO · Holgura J = D − d · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-01-02/03-balance-materia.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 03</span>
-              <span class="plate-prog" data-piece="s1_03_balance">0/4 retos</span>
-            </div>
-            <h3>Balance de Materia, Mermas y Reciclaje</h3>
-            <p class="plate-desc">
-              Opera una planta continua con tolva mezcladora, reactor y tamiz separador.
-              Comprueba la conservación global de masa y cómo un lazo de reciclaje eleva el rendimiento sin cambiar la máquina.
-            </p>
-            <div class="plate-topics">Diagrama PFD/Sankey · Tres fronteras · Rendimiento η · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 3–4 · Variabilidad y Trabajo Humano</h2>
-          <p>Pregunta guía: ¿Por qué ningún ciclo sale igual y cómo diseñar estándares y puestos sostenibles?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-03-04/01-tlc-distribuciones.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 04</span>
-              <span class="plate-prog" data-piece="s3_01_tlc">0/4 retos</span>
-            </div>
-            <h3>Teorema del Límite Central y Distribuciones</h3>
-            <p class="plate-desc">
-              Opera un clasificador Galton con poblaciones sesgada, bimodal y uniforme.
-              Observa cómo la media muestral x̄ converge a una campana Normal y se contrae como σ/√n.
-            </p>
-            <div class="plate-topics">Histograma 3D · Rayos X · Contracción σ/√n · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-03-04/02-estudio-tiempos.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 05</span>
-              <span class="plate-prog" data-piece="s3_02_tiempos">0/4 retos</span>
-            </div>
-            <h3>Estudio de Tiempos, Suplementos OIT y Aprendizaje</h3>
-            <p class="plate-desc">
-              Cronometra una estación manual en 4 elementos, normaliza por valoración de ritmo,
-              añade suplementos OIT y proyecta la caída de tiempo en la Curva de Wright.
-            </p>
-            <div class="plate-topics">T_est = T_n(1+S) · Capacidad /h · Curva Wright · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-03-04/03-ergonomia-puesto.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 06</span>
-              <span class="plate-prog" data-piece="s3_03_ergonomia">0/4 retos</span>
-            </div>
-            <h3>Ergonomía y Diseño de Puesto de Trabajo</h3>
-            <p class="plate-desc">
-              Regula la altura del banco frente al nivel de codo, ubica herramientas dentro del alcance
-              normal de Barnes y minimiza la palanca lumbar en el Índice NIOSH (LI).
-            </p>
-            <div class="plate-topics">Arcos de Barnes · Altura codo · Ecuación NIOSH · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 5 · Investigación de Operaciones I</h2>
-          <p>Pregunta guía: ¿Cómo sacar el máximo provecho a recursos limitados y rutas con costo mínimo?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-05/01-programacion-lineal.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 07</span>
-              <span class="plate-prog" data-piece="s5_01_pl">0/4 retos</span>
-            </div>
-            <h3>Programación Lineal, Región Factible y Precio Sombra</h3>
-            <p class="plate-desc">
-              Explora los vértices del polígono factible sobre el prisma de utilidad Z y distingue qué recurso saturado vale dinero extra (λ &gt; 0).
-            </p>
-            <div class="plate-topics">Sutherland–Hodgman · Vértices · Precio Sombra λᵢ · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-05/02-transporte-asignacion.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 08</span>
-              <span class="plate-prog" data-piece="s5_02_transporte">0/4 retos</span>
-            </div>
-            <h3>Problema de Transporte y Optimización de Rutas</h3>
-            <p class="plate-desc">
-              Compara Esquina Noroeste, Costo Mínimo (trampa voraz) y el óptimo MODI sobre corredores logísticos entre 2 plantas y 3 centros.
-            </p>
-            <div class="plate-topics">Tabla 2×3 · Método MODI · Costos reducidos Δ_ij · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-05/03-redes-cpm-pert.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 09</span>
-              <span class="plate-prog" data-piece="s5_03_cpm">0/4 retos</span>
-            </div>
-            <h3>Redes de Proyectos: Ruta Crítica (CPM) y Holguras</h3>
-            <p class="plate-desc">
-              Calcula ES/EF y LS/LF en una obra en 6 actividades paralelas, identifica canales físicos de holgura HT y observa cuándo cambia la ruta crítica.
-            </p>
-            <div class="plate-topics">Red AON · Gantt + Holguras · Estimación PERT T95 · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 6 · IO II y Control de Calidad</h2>
-          <p>Pregunta guía: ¿Cómo gobernar la aleatoriedad en filas de espera, procesos industriales y recepción de lotes?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-06/01-teoria-colas.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 10</span>
-              <span class="plate-prog" data-piece="s6_01_colas">0/4 retos</span>
-            </div>
-            <h3>Teoría de Colas: M/M/1 vs. M/M/c y Saturación</h3>
-            <p class="plate-desc">
-              Observa la explosión no lineal de la fila cuando ρ se acerca al 100%, compara 1 servidor rápido vs. varios en paralelo y aplica la Ley de Little.
-            </p>
-            <div class="plate-topics">Erlang-C · Utilización ρ · Espera Wq · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-06/02-spc-capacidad.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 11</span>
-              <span class="plate-prog" data-piece="s6_02_spc">0/4 retos</span>
-            </div>
-            <h3>Control Estadístico de Procesos (SPC, Cp y Cpk)</h3>
-            <p class="plate-desc">
-              Distingue límites de control (UCL/LCL) frente a especificaciones del cliente (USL/LSL), detecta causas especiales y comprueba por qué centrar eleva Cpk.
-            </p>
-            <div class="plate-topics">Carta X̄ · Capacidad Cp/Cpk · Tasa PPM · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-06/03-muestreo-curva-oc.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 12</span>
-              <span class="plate-prog" data-piece="s6_03_oc">0/4 retos</span>
-            </div>
-            <h3>Muestreo de Aceptación y Curva OC</h3>
-            <p class="plate-desc">
-              Diseña planes (n, c) sobre lotes ocultos y equilibra el riesgo del productor (α en AQL 2%) frente al riesgo del consumidor (β en LTPD 10%).
-            </p>
-            <div class="plate-topics">Binomial exacta · Curva OC · Riesgos α y β · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 7 · Producción y Lean</h2>
-          <p>Pregunta guía: ¿Cómo hacer fluir una planta rápida, balanceada al ritmo del cliente y sin desperdicios OEE?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-07/01-push-pull-toc.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 13</span>
-              <span class="plate-prog" data-piece="s7_01_toc">0/4 retos</span>
-            </div>
-            <h3>Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little</h3>
-            <p class="plate-desc">
-              Compara empujar inventario frente al cuello de botella contra limitar el WIP con Kanban y cuerda DBR bajo la Ley de Little.
-            </p>
-            <div class="plate-topics">Teoría de Restricciones · Kanban/DBR · WIP = TH×CT · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-07/02-balanceo-takt.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 14</span>
-              <span class="plate-prog" data-piece="s7_02_balanceo">0/4 retos</span>
-            </div>
-            <h3>Balanceo de Línea y Takt Time</h3>
-            <p class="plate-desc">
-              Ajusta las estaciones al plano láser del Takt Time, elimina sobrecargas en el gráfico Yamazumi y respeta precedencias.
-            </p>
-            <div class="plate-topics">Gráfico Yamazumi · Takt Time · Precedencias RPW · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-07/03-oee-smed-mrp.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 15</span>
-              <span class="plate-prog" data-piece="s7_03_oee">0/4 retos</span>
-            </div>
-            <h3>OEE (6 Grandes Pérdidas), SMED y Capacidad MRP</h3>
-            <p class="plate-desc">
-              Descompón D × R × Q sobre una prensa industrial con carro SMED móvil, columnas volumétricas y cumplimiento del plan MRP.
-            </p>
-            <div class="plate-topics">Cascada OEE · Cambio rápido SMED · Meta MRP · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 8 · Inventarios y Cadena</h2>
-          <p>Pregunta guía: ¿Cuánto pedir, cuándo reordenar y cómo evitar que la variabilidad o las caminatas colapsen la cadena?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-08/01-eoq-rop-stock.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 16</span>
-              <span class="plate-prog" data-piece="s8_01_eoq">0/4 retos</span>
-            </div>
-            <h3>EOQ, Punto de Reorden y Stock de Seguridad</h3>
-            <p class="plate-desc">
-              Equilibra costos de ordenar y mantener en la balanza EOQ*, dispara reposiciones en el sensor ROP y dimensiona el colchón SS ante incertidumbre.
-            </p>
-            <div class="plate-topics">EOQ = √(2DS/H) · Sensor ROP · Colchón SS · Diente de sierra · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-08/02-efecto-latigo.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 17</span>
-              <span class="plate-prog" data-piece="s8_02_latigo">0/4 retos</span>
-            </div>
-            <h3>Efecto Látigo y Cadena de Suministro</h3>
-            <p class="plate-desc">
-              Observa cómo un pequeño escalón en tienda amplifica la varianza aguas arriba hasta Fábrica y compruébalo activando telemetría POS compartida.
-            </p>
-            <div class="plate-topics">4 eslabones · Razón BWR · Visibilidad POS · Lotes y LT · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-08/03-almacen-abc-picking.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 18</span>
-              <span class="plate-prog" data-piece="s8_03_almacen">0/4 retos</span>
-            </div>
-            <h3>Diseño de Almacén, Slotting ABC y Picking</h3>
-            <p class="plate-desc">
-              Reubica SKUs de alta rotación en Zona Oro junto al muelle bajo Pareto 80/20 y combina Batch Picking para recortar kilómetros diarios de recorrido.
-            </p>
-            <div class="plate-topics">Curva Pareto ABC · Slotting Oro/Media/Fondo · Batch Picking · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Semestre 9–10 · Proyectos e Industria 4.0</h2>
-          <p>Pregunta guía: ¿Es financieramente rentable, operacionalmente confiable y seguro de automatizar?</p>
-        </div>
-        <span class="sem-state">Disponible · 3 láminas</span>
-      </div>
-
-      <div class="plates-grid">
-        <a class="plate" href="semestre-09-10/01-vpn-tir-equilibrio.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 19</span>
-              <span class="plate-prog" data-piece="s9_01_vpn">0/4 retos</span>
-            </div>
-            <h3>Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio</h3>
-            <p class="plate-desc">
-              Contrasta flujo nominal vs. valor presente descontado al WACC en 5 años, halla la TIR y comprueba por qué superar el equilibrio operativo no garantiza VPN positivo.
-            </p>
-            <div class="plate-topics">Perfil VPN(r) · Bisección TIR · Punto de Equilibrio · Payback descontado · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-09-10/02-confiabilidad-mantenimiento.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 20</span>
-              <span class="plate-prog" data-piece="s9_02_confiabilidad">0/4 retos</span>
-            </div>
-            <h3>Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR</h3>
-            <p class="plate-desc">
-              Compara Correctivo, Preventivo y Predictivo CBM sobre un compresor crítico; aplica la regla P–F/2 y mide Disponibilidad, Confiabilidad R(t) y costo mensual.
-            </p>
-            <div class="plate-topics">Curva P–F (120 h) · Regla RCM · R(t) = e^(−t/MTBF) · Costo mensual · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-
-        <a class="plate" href="semestre-09-10/03-automatizacion-plc-scada.html">
-          <div>
-            <div class="plate-meta">
-              <span class="plate-num">Fig. 21</span>
-              <span class="plate-prog" data-piece="s9_03_scada">0/4 retos</span>
-            </div>
-            <h3>Automatización Industrial: PLC, Sensores y SCADA</h3>
-            <p class="plate-desc">
-              Depura el tiempo de ciclo Scan del PLC frente a la velocidad de banda para capturar piezas defectuosas sin escapes, prueba Ladder en vivo e interlock E-STOP.
-            </p>
-            <div class="plate-topics">Ciclo Scan PLC · Diagrama Ladder · Sensores I/O · Paro E-STOP · Cuestionario</div>
-          </div>
-          <div class="plate-cta">
-            <span>Abrir laboratorio</span>
-            <span>→</span>
-          </div>
-        </a>
-      </div>
-    </section>
-
-    <section class="sem-block">
-      <div class="sem-head">
-        <div>
-          <h2>Malla Curricular Completa · Semestres 1–10</h2>
-          <p>Las 21 láminas tridimensionales y 84 retos verificables de toda la carrera ya están activos en este manual.</p>
-        </div>
-        <span class="sem-state">21 / 21 láminas · 84 retos</span>
-      </div>
-    </section>
-
-    <footer class="site-foot">
-      <span>Learn Ingeniería Industrial · Compatible con apertura local directa (file://)</span>
-      <span>Motor visual basado en Colorfigures (April Zhu, MIT)</span>
-    </footer>
-  </div>
-
+  <script src="shared/lab-shell.js"></script>
   <script>
     (function () {
-      const STORAGE_KEY = 'learn_ii_progress_v1';
-      let store = {};
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) store = JSON.parse(raw);
-      } catch (e) {}
+      const LS = window.LearnShell;
+      LS.initTheme();
 
-      let totalDone = 0;
-      let totalAll = 0;
-      document.querySelectorAll('[data-piece]').forEach((el) => {
-        const id = el.dataset.piece;
-        const entry = store[id];
-        const done = entry && Array.isArray(entry.done) ? entry.done.length : 0;
-        const tot = (entry && entry.total) || 4;
-        totalDone += done;
-        totalAll += tot;
-        el.textContent = `${done}/${tot} retos`;
-        if (done >= tot) el.classList.add('done');
+      const store = LS.loadStore();
+      const g = LS.getGlobalStats(store);
+      const pct = g.total > 0 ? Math.round((g.done / g.total) * 100) : 0;
+
+      const FORMULAS = [
+        {
+          sem: 'Semestre 1–2 · Procesos',
+          title: 'Porcentaje de Valor Agregado (%VA)',
+          eq: '%VA = ( T_operación / T_total ) × 100',
+          vars: [
+            ['T_op', 'Tiempo en estaciones ○ que transforman el producto'],
+            ['T_tot', 'Operación + Transporte + Espera + Inspección + Almacén'],
+            ['Meta', 'Reducir demoras e inventario en proceso sin perder calidad']
+          ],
+          labHref: 'semestre-01-02/01-dop-cursograma.html',
+          q: 'Si una pieza dura 18 s transformándose dentro de un ciclo de 90 s totales, ¿cuál es su %VA?',
+          opts: ['20%', '50%', '72%'],
+          ans: 0,
+          explain: '18 s / 90 s = 0.20 → 20% de Valor Agregado; el 80% restante es desperdicio en colas y traslados.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Diagrama flujo ASME">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">FLUJO FÍSICO ASME</text>
+              <circle cx="42" cy="70" r="18" fill="#fdece6" stroke="#e44d19" stroke-width="2.2"/>
+              <text x="42" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#e44d19">○ VA</text>
+              <line x1="62" y1="70" x2="96" y2="70" stroke="#181614" stroke-width="1.8"/>
+              <polygon points="96,70 89,66 89,74" fill="#181614"/>
+              <rect x="98" y="54" width="36" height="32" rx="4" fill="#edf3ff" stroke="#1652d8" stroke-width="1.8"/>
+              <text x="116" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">D</text>
+              <line x1="136" y1="70" x2="170" y2="70" stroke="#181614" stroke-width="1.8"/>
+              <polygon points="170,70 163,66 163,74" fill="#181614"/>
+              <rect x="172" y="54" width="32" height="32" fill="#eaf6ee" stroke="#15803d" stroke-width="1.8"/>
+              <text x="188" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#15803d">□</text>
+              <line x1="206" y1="70" x2="234" y2="70" stroke="#181614" stroke-width="1.8"/>
+              <polygon points="234,70 227,66 227,74" fill="#181614"/>
+              <polygon points="238,56 266,56 252,84" fill="#f3f1ec" stroke="#181614" stroke-width="1.8"/>
+              <rect x="24" y="112" width="234" height="16" rx="3" fill="#e5e1d8"/>
+              <rect x="24" y="112" width="52" height="16" rx="3" fill="#e44d19"/>
+              <text x="141" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#181614">VA real (naranja) vs. Demoras y traslados (gris)</text>
+            </svg>`
+        },
+        {
+          sem: 'Semestre 3–4 · Estadística y Trabajo',
+          title: 'Teorema del Límite Central (Error Estándar)',
+          eq: 'σ_x̄ = σ / √n',
+          vars: [
+            ['x̄', 'Media de una muestra de tamaño n mediciones'],
+            ['σ', 'Desviación estándar de la población individual'],
+            ['√n', 'Al cuadruplicar n, el error estándar cae a la mitad']
+          ],
+          labHref: 'semestre-03-04/01-tlc-distribuciones.html',
+          q: 'Si pasas de medir muestras de n = 4 piezas a n = 16 piezas, ¿qué ocurre con el ancho de x̄?',
+          opts: ['Se reduce a la mitad', 'Cae a un cuarto', 'No cambia'],
+          ans: 0,
+          explain: 'Como √16 = 4 frente a √4 = 2, dividir por 4 en lugar de 2 reduce σ/√n exactamente a la mitad.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Curvas Normal n=1 vs n=16">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">CONTRACCIÓN σ/√n</text>
+              <line x1="20" y1="122" x2="260" y2="122" stroke="#181614" stroke-width="1.5"/>
+              <path d="M24,121 C68,120 96,76 140,76 C184,76 212,120 256,121" fill="none" stroke="#9ca3b2" stroke-width="2" stroke-dasharray="4 3"/>
+              <path d="M78,121 C112,120 120,30 140,30 C160,30 168,120 202,121" fill="rgba(228,77,25,0.14)" stroke="#e44d19" stroke-width="2.4"/>
+              <line x1="140" y1="26" x2="140" y2="126" stroke="#1652d8" stroke-width="1.3" stroke-dasharray="3 2"/>
+              <text x="140" y="139" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#181614">μ (centro común) · rojo: n grande (σ/√n estrecho)</text>
+            </svg>`
+        },
+        {
+          sem: 'Semestre 5 · Investigación Operativa I',
+          title: 'Región Factible y Precio Sombra (λᵢ)',
+          eq: 'λᵢ = ΔZ* / Δbᵢ   (con holgura = 0)',
+          vars: [
+            ['Z*', 'Utilidad óptima alcanzada en un vértice extremo'],
+            ['bᵢ', 'Disponibilidad del recurso escaso i (horas, kg)'],
+            ['λᵢ > 0', 'Solo recursos saturados (holgura = 0) tienen valor extra']
+          ],
+          labHref: 'semestre-05/01-programacion-lineal.html',
+          q: 'Si una máquina tiene 12 horas de holgura sin usar en la solución óptima, ¿cuánto vale comprar 1 hora adicional?',
+          opts: ['$0 (λ = 0)', 'El doble de su costo', 'Igual al ingreso unitario'],
+          ans: 0,
+          explain: 'Por holgura complementaria, si sobra capacidad (holgura > 0), su precio sombra es cero.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Poligono factible">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">POLÍGONO FACTIBLE PL</text>
+              <line x1="36" y1="126" x2="246" y2="126" stroke="#181614" stroke-width="1.5"/>
+              <line x1="36" y1="30" x2="36" y2="126" stroke="#181614" stroke-width="1.5"/>
+              <polygon points="36,126 36,56 122,42 192,84 192,126" fill="rgba(22,82,216,0.16)" stroke="#1652d8" stroke-width="2"/>
+              <line x1="86" y1="26" x2="228" y2="112" stroke="#e44d19" stroke-width="1.8" stroke-dasharray="4 3"/>
+              <circle cx="122" cy="42" r="5" fill="#e44d19" stroke="#181614" stroke-width="1.5"/>
+              <text x="134" y="42" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#e44d19">Vértice Z*</text>
+              <text x="140" y="143" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#181614">El óptimo vive siempre en un vértice</text>
+            </svg>`
+        },
+        {
+          sem: 'Semestre 6 · Calidad Estadística',
+          title: 'Capacidad Real del Proceso (Cpk)',
+          eq: 'Cpk = min( USL−μ , μ−LSL ) / 3σ',
+          vars: [
+            ['Cp', 'Capacidad potencial ignorando si el proceso está centrado'],
+            ['Cpk', 'Capacidad real considerando el descentrado hacia un límite'],
+            ['≥ 1.33', 'Mínimo estándar industrial estable (~63 PPM)']
+          ],
+          labHref: 'semestre-06/02-spc-capacidad.html',
+          q: 'Tienes Cp = 1.60 pero Cpk = 0.65. ¿Qué acción resuelve el problema más rápido sin cambiar máquina?',
+          opts: ['Centrar la media μ hacia el nominal', 'Aumentar las inspecciones visuales', 'Cambiar el tamaño de lote'],
+          ans: 0,
+          explain: 'Un Cp alto demuestra poca dispersión σ; ajustar el centrado μ acerca Cpk a 1.60.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Cp vs Cpk descentrado">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">ESPECIFICACIÓN vs. CENTRADO</text>
+              <line x1="48" y1="34" x2="48" y2="124" stroke="#181614" stroke-width="2"/>
+              <line x1="232" y1="34" x2="232" y2="124" stroke="#181614" stroke-width="2"/>
+              <text x="48" y="30" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#181614">LSL</text>
+              <text x="232" y="30" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#181614">USL</text>
+              <path d="M120,122 C146,120 158,40 184,40 C210,40 222,120 248,122" fill="rgba(228,77,25,0.16)" stroke="#e44d19" stroke-width="2.2"/>
+              <line x1="24" y1="122" x2="260" y2="122" stroke="#181614" stroke-width="1.4"/>
+              <text x="184" y="139" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#e44d19">Descentrado → Cpk bajo aunque Cp sea alto</text>
+            </svg>`
+        },
+        {
+          sem: 'Semestre 7 · Producción Lean',
+          title: 'Ley de Little y Eficiencia OEE',
+          eq: 'WIP = TH × CT   |   OEE = D × R × Q',
+          vars: [
+            ['WIP', 'Inventario en proceso retenido dentro de la línea'],
+            ['TH', 'Throughput o caudal de salida (pzas/h) limitado por el cuello'],
+            ['CT', 'Lead time o tiempo total que tarda una pieza en salir']
+          ],
+          labHref: 'semestre-07/01-push-pull-toc.html',
+          q: 'Si el cuello de botella limita TH = 20 u/h y duplicas el WIP empujando material, ¿qué le pasa al Lead Time CT?',
+          opts: ['Se duplica sin producir más', 'Se reduce a la mitad', 'Se vuelve cero'],
+          ans: 0,
+          explain: 'CT = WIP / TH: si TH no puede subir porque el cuello está al 100%, más WIP solo infla el tiempo de espera.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Cuello de botella TOC">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">TEORÍA DE RESTRICCIONES (DBR)</text>
+              <rect x="26" y="54" width="46" height="44" rx="5" fill="#edf3ff" stroke="#1652d8" stroke-width="1.8"/>
+              <rect x="86" y="64" width="18" height="24" rx="3" fill="#fdece6" stroke="#e44d19" stroke-width="1.8"/>
+              <rect x="118" y="46" width="52" height="58" rx="6" fill="#fdece6" stroke="#e44d19" stroke-width="2.4"/>
+              <text x="144" y="79" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#e44d19">CUELLO</text>
+              <rect x="194" y="54" width="52" height="44" rx="5" fill="#eaf6ee" stroke="#15803d" stroke-width="1.8"/>
+              <path d="M144,44 C100,26 60,26 49,52" fill="none" stroke="#15803d" stroke-width="1.8" stroke-dasharray="4 2"/>
+              <text x="140" y="136" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="700" fill="#181614">Cuerda DBR ata liberación al ritmo del cuello</text>
+            </svg>`
+        },
+        {
+          sem: 'Semestre 8 · Inventarios y Cadena',
+          title: 'Lote Económico EOQ y Punto de Reorden',
+          eq: 'EOQ* = √( 2 · D · S / H )',
+          vars: [
+            ['D, S', 'Demanda anual (u/año) y Costo fijo por orden ($/orden)'],
+            ['H', 'Costo anual de mantener una unidad en inventario ($/u·año)'],
+            ['ROP', 'd·LT + z·σ_d·√LT (cubre espera + incertidumbre)']
+          ],
+          labHref: 'semestre-08/01-eoq-rop-stock.html',
+          q: 'Si la demanda anual D se multiplica por 4 manteniendo iguales S y H, ¿cómo cambia el lote óptimo EOQ*?',
+          opts: ['Se duplica (×2)', 'Se cuadruplica (×4)', 'No cambia'],
+          ans: 0,
+          explain: 'Porque D está dentro de la raíz cuadrada: √4 = 2. El EOQ crece por economías de escala cuadráticas.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Curvas EOQ">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">BALANZA ORDENAR vs. MANTENER</text>
+              <line x1="34" y1="122" x2="254" y2="122" stroke="#181614" stroke-width="1.5"/>
+              <line x1="34" y1="30" x2="34" y2="122" stroke="#181614" stroke-width="1.5"/>
+              <path d="M48,36 Q94,92 246,114" fill="none" stroke="#e44d19" stroke-width="2"/>
+              <line x1="34" y1="122" x2="244" y2="44" stroke="#1652d8" stroke-width="2"/>
+              <path d="M56,34 Q134,92 244,36" fill="none" stroke="#181614" stroke-width="2.2"/>
+              <circle cx="136" cy="83" r="4.5" fill="#15803d" stroke="#181614" stroke-width="1.4"/>
+              <line x1="136" y1="32" x2="136" y2="124" stroke="#15803d" stroke-width="1.2" stroke-dasharray="3 2"/>
+              <text x="136" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#15803d">EOQ*: Ordenar = Mantener</text>
+            </svg>`
+        },
+        {
+          sem: 'Semestre 9–10 · Proyectos e Ind. 4.0',
+          title: 'VPN Descontado y Determinismo PLC',
+          eq: 'VPN = −I₀ + Σ FCₜ / (1 + r)ᵗ',
+          vars: [
+            ['WACC (r)', 'Costo de oportunidad del capital; si TIR > r entonces VPN > 0'],
+            ['P–F/2', 'Inspeccionar a ≤ mitad de la ventana P–F captura el fallo antes'],
+            ['2·Scan+T', 'Latencia peor caso del PLC; debe caber dentro de la ventana T_win']
+          ],
+          labHref: 'semestre-09-10/01-vpn-tir-equilibrio.html',
+          q: 'Un proyecto vende el doble de su punto de equilibrio anual y suma flujo positivo nominal, pero TIR = 8% con WACC = 14%. ¿Se aprueba?',
+          opts: ['Se rechaza (VPN < 0)', 'Se aprueba siempre', 'No depende del WACC'],
+          ans: 0,
+          explain: 'Cuando TIR < WACC, descontar los flujos al costo de capital arroja VPN negativo y destruye valor.',
+          svg: `
+            <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Perfil VPN vs WACC">
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">PERFIL VPN(r) Y CRUCE TIR</text>
+              <line x1="28" y1="78" x2="256" y2="78" stroke="#181614" stroke-width="1.3" stroke-dasharray="3 2"/>
+              <line x1="36" y1="28" x2="36" y2="128" stroke="#181614" stroke-width="1.5"/>
+              <path d="M36,34 Q120,76 248,116" fill="none" stroke="#181614" stroke-width="2.4"/>
+              <circle cx="118" cy="78" r="4.5" fill="#f59e0b" stroke="#181614" stroke-width="1.4"/>
+              <circle cx="168" cy="94" r="4.5" fill="#e44d19" stroke="#181614" stroke-width="1.4"/>
+              <text x="118" y="69" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#15803d">TIR</text>
+              <text x="176" y="108" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#e44d19">WACC &gt; TIR</text>
+              <text x="140" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#181614">Valor económico real = VPN &gt; 0</text>
+            </svg>`
+        }
+      ];
+
+      let formulaIdx = 5; // Empieza en EOQ* o el semestre actual
+      let quizAnswered = {};
+
+      const shell = document.getElementById('home-shell');
+      shell.innerHTML = `
+        ${LS.buildSidebarHTML({ prefix: '' })}
+        <main class="course-main">
+          <div class="home-wrap">
+            <div class="home-topbar">
+              <div class="home-top-left">
+                <button type="button" class="lab-menu-btn" id="btn-open-sidebar">${LS.UI_ICONS.menu} <span>Temario (21 láminas)</span></button>
+                <a class="home-nav-link" href="#formulas-section">Fórmulas</a>
+                <a class="home-nav-link" href="#semesters-section">Semestres 1–10</a>
+              </div>
+              <div class="home-top-right">
+                <span class="lab-prog-pill ${g.done === g.total ? 'all-done' : ''}" id="top-prog-pill">${g.done} / ${g.total} retos (${pct}%)</span>
+                <button type="button" class="lab-theme-top" data-theme-toggle title="Cambiar modo claro/oscuro" aria-label="Cambiar modo claro/oscuro"></button>
+              </div>
+            </div>
+
+            <section class="hero-split">
+              <div>
+                <div class="hero-badge">
+                  <img src="assets/mascot-inge.png" alt="Inge">
+                  <span>Plataforma interactiva · 10 Semestres · 100% local (file://)</span>
+                </div>
+                <h1 class="hero-title">Aprende <span class="hl-rust">Ingeniería</span> Industrial desde cero</h1>
+                <p class="hero-lead">
+                  Domina procesos físicos, estadística, optimización, calidad, Lean, inventarios e Industria 4.0 con
+                  <strong>máquinas 3D isométricas manipulables en 360°</strong>, corte <strong>Rayos X</strong>,
+                  fórmulas en tiempo real y <strong>84 retos verificables</strong> sin instalar nada.
+                </p>
+                <div class="hero-specs">
+                  <span class="hero-spec">${LS.UI_ICONS.layers} 21 láminas 3D</span>
+                  <span class="hero-spec">${LS.UI_ICONS.target} 84 retos guiados</span>
+                  <span class="hero-spec">${LS.UI_ICONS.bolt} Vista Rayos X · 60 FPS</span>
+                  <span class="hero-spec">${LS.UI_ICONS.book} 63 preguntas quiz</span>
+                </div>
+                <div class="hero-ctas">
+                  <a class="cta-primary" href="${g.nextHref}">
+                    <span>${g.done > 0 ? 'Continuar: ' + g.nextTitle : 'Comenzar primera lámina'} →</span>
+                  </a>
+                  <a class="cta-secondary" href="#formulas-section">Fórmulas para repasar</a>
+                  <a class="cta-secondary" href="#semesters-section">Explorar temario ↓</a>
+                </div>
+              </div>
+
+              <div class="hero-terminal-wrap">
+                <img class="hero-mascot-peek" src="assets/mascot-inge.png" alt="Mascota Inge">
+                <div class="hero-terminal">
+                  <div class="hero-term-bar">
+                    <span class="hero-dot r"></span>
+                    <span class="hero-dot y"></span>
+                    <span class="hero-dot g"></span>
+                    <span class="hero-term-title">laboratorio-3d · planta-industrial.iso</span>
+                  </div>
+                  <div class="hero-term-img-box">
+                    <img class="hero-term-img" src="assets/hero-industrial.jpg" alt="Escena industrial interactiva">
+                  </div>
+                  <div class="hero-term-log">
+                    <div><span class="cmd">$ simular</span> --semestres 1..10 --colorfigures 3d --rayos-x</div>
+                    <div class="dim">Cargando 7 semestres · 21 máquinas interactivas · 84 retos</div>
+                    <div class="ok">Listo en navegador: gira en 360°, activa Rayos X y experimenta ✓</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="quick-sec">
+              <div class="sec-eyebrow">Ruta personalizada</div>
+              <h2 class="sec-heading">Tu estudio, <span class="hl-blue">a tu ritmo.</span></h2>
+              <div class="quick-grid">
+                <a class="quick-card" href="${g.nextHref}">
+                  <div class="quick-left">
+                    <span class="quick-ico rust">${LS.UI_ICONS.play}</span>
+                    <div>
+                      <div class="quick-title">${g.done > 0 ? 'Retomar siguiente lámina' : 'Empezar desde cero'}</div>
+                      <div class="quick-sub">${g.nextTitle}</div>
+                    </div>
+                  </div>
+                  <span class="quick-arrow">→</span>
+                </a>
+                <a class="quick-card" href="#formulas-section">
+                  <div class="quick-left">
+                    <span class="quick-ico blue">${LS.UI_ICONS.sigma}</span>
+                    <div>
+                      <div class="quick-title">Fórmulas para repasar</div>
+                      <div class="quick-sub">7 ecuaciones clave con test rápido</div>
+                    </div>
+                  </div>
+                  <span class="quick-arrow">→</span>
+                </a>
+                <a class="quick-card" href="semestre-09-10/03-automatizacion-plc-scada.html">
+                  <div class="quick-left">
+                    <span class="quick-ico mint">${LS.UI_ICONS.bolt}</span>
+                    <div>
+                      <div class="quick-title">Cierre Industria 4.0</div>
+                      <div class="quick-sub">Fig. 21 · PLC, Ladder y SCADA</div>
+                    </div>
+                  </div>
+                  <span class="quick-arrow">→</span>
+                </a>
+                <a class="quick-card" href="#semesters-section">
+                  <div class="quick-left">
+                    <span class="quick-ico dark">${LS.UI_ICONS.target}</span>
+                    <div>
+                      <div class="quick-title">Progreso global (${pct}%)</div>
+                      <div class="quick-sub">${g.done}/${g.total} retos · ${g.completedLabs}/21 láminas</div>
+                    </div>
+                  </div>
+                  <span class="quick-arrow">→</span>
+                </a>
+              </div>
+            </section>
+
+            <section class="formula-showcase" id="formulas-section">
+              <div class="sec-eyebrow">Repaso visual rápido</div>
+              <h2 class="sec-heading">Fórmulas para <span class="hl-blue">repasar</span></h2>
+              <div class="formula-carousel-row">
+                <button type="button" class="fc-arrow-btn" id="fc-prev" aria-label="Fórmula anterior">‹</button>
+                <div id="fc-stage"></div>
+                <button type="button" class="fc-arrow-btn" id="fc-next" aria-label="Siguiente fórmula">›</button>
+              </div>
+              <div class="bp-dots" id="fc-dots"></div>
+              <div class="bp-quiz-bar" id="fc-quiz"></div>
+            </section>
+
+            <section class="steps-banner">
+              <div class="steps-banner-head">
+                <h2>Cómo dominas cada lámina en 4 pasos</h2>
+                <span>MÉTODO PRÁCTICO · CERO TEORÍA MUERTA</span>
+              </div>
+              <div class="steps-4grid">
+                <div class="step-col">
+                  <span class="step-pill p1">Paso 1 · Intuición</span>
+                  <h3>Entiende el principio</h3>
+                  <p>Inge resume en un bloque claro qué variable manda y por qué importa en una planta real.</p>
+                </div>
+                <div class="step-col">
+                  <span class="step-pill p2">Paso 2 · 3D + Rayos X</span>
+                  <h3>Abre la máquina</h3>
+                  <p>Gira en 360°, haz zoom, abre el corte Rayos X y observa cómo cambian los diagramas SVG al instante.</p>
+                </div>
+                <div class="step-col">
+                  <span class="step-pill p3">Paso 3 · Retos vivos</span>
+                  <h3>Cumple los 4 objetivos</h3>
+                  <p>Mueve los sliders del experimento hasta alcanzar las metas de ingeniería y desbloquear cada paso.</p>
+                </div>
+                <div class="step-col">
+                  <span class="step-pill p4">Paso 4 · Pruébate</span>
+                  <h3>Valida tu criterio</h3>
+                  <p>Resuelve el cuestionario conceptual de cierre y guarda tu avance automáticamente en tu navegador.</p>
+                </div>
+              </div>
+            </section>
+
+            <div class="empty-search" id="empty-search">
+              No se encontraron láminas que coincidan con tu búsqueda. Prueba con <strong>EOQ</strong>, <strong>PLC</strong>, <strong>Kanban</strong> o <strong>Simplex</strong>.
+            </div>
+
+            <section id="semesters-section">
+              <div class="sec-eyebrow">Malla curricular completa · Figs. 01–21</div>
+              <h2 class="sec-heading">Recorre los <span class="hl-blue">7 bloques semestrales</span></h2>
+              <div id="sem-cards-root">
+                ${LS.COURSE_SECTIONS.map((sec) => {
+                  let secDone = 0;
+                  let secTotal = 0;
+                  sec.items.forEach((it) => {
+                    const e = store[it.id];
+                    const d = e && Array.isArray(e.done) ? e.done.length : 0;
+                    const t = (e && e.total) || 4;
+                    secDone += Math.min(d, t);
+                    secTotal += t;
+                  });
+                  const secPct = secTotal ? Math.round((secDone / secTotal) * 100) : 0;
+                  return `
+                    <article class="sem-section" data-home-sec="${sec.num}">
+                      <div class="sem-banner-head">
+                        <div>
+                          <div class="sem-num-tag">Bloque ${sec.num} · ${sec.code}</div>
+                          <h2>${sec.fullTitle}</h2>
+                          <p class="sem-banner-q">${sec.question}</p>
+                          <div class="sem-prog-row">
+                            <div class="sem-prog-track"><div class="sem-prog-fill" style="width:${secPct}%"></div></div>
+                            <span>${secDone} / ${secTotal} retos completados</span>
+                          </div>
+                        </div>
+                        <div class="sem-art-frame">
+                          <img class="sem-art-img" src="${sec.banner}" alt="${sec.fullTitle}">
+                        </div>
+                      </div>
+                      <div class="plates-grid">
+                        ${sec.items.map((it) => {
+                          const e = store[it.id];
+                          const d = e && Array.isArray(e.done) ? e.done.length : 0;
+                          const t = (e && e.total) || 4;
+                          const isDone = d >= t;
+                          const bars = Array.from({ length: t }, (_, k) => `<span class="plate-bar-seg ${k < d ? 'on' : ''}"></span>`).join('');
+                          return `
+                            <a class="plate" href="${it.href}" data-home-card="${it.id}" data-search="${(sec.fullTitle + ' ' + it.num + ' ' + it.title + ' ' + it.shortTitle + ' ' + it.desc + ' ' + it.topics).toLowerCase()}">
+                              <div>
+                                <div class="plate-meta">
+                                  <span class="plate-id-group">
+                                    <span class="plate-ico-badge">${LS.ITEM_ICONS[it.icon] || LS.ITEM_ICONS.gear}</span>
+                                    <span class="plate-num">Fig. ${it.num}</span>
+                                  </span>
+                                  <span class="plate-prog ${isDone ? 'done' : ''}">${isDone ? '✓ ' : ''}${d}/${t} retos</span>
+                                </div>
+                                <h3>${it.title}</h3>
+                                <p class="plate-desc">${it.desc}</p>
+                                <div class="plate-topics">${it.topics}</div>
+                              </div>
+                              <div>
+                                <div class="plate-bars">${bars}</div>
+                                <div class="plate-cta">
+                                  <span>Abrir laboratorio</span>
+                                  <span>→</span>
+                                </div>
+                              </div>
+                            </a>
+                          `;
+                        }).join('')}
+                      </div>
+                    </article>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+
+            <footer class="site-foot">
+              <span>Aprende Ingeniería Industrial · Semestres 1–10 completos (21 láminas · 84 retos) · 100% file://</span>
+              <span>Motor visual 3D Colorfigures (April Zhu, MIT) · Ilustraciones por Inge &amp; Nano Banana</span>
+            </footer>
+          </div>
+        </main>
+      `;
+
+      LS.applyTheme(LS.getTheme());
+
+      function renderCarousel() {
+        const cur = FORMULAS[formulaIdx];
+        document.getElementById('fc-stage').innerHTML = `
+          <div class="blueprint-card">
+            <div>
+              <div class="bp-meta">
+                <span class="bp-cat">${cur.sem}</span>
+                <span class="bp-count">${formulaIdx + 1} de ${FORMULAS.length}</span>
+              </div>
+              <h3 class="bp-title">${cur.title}</h3>
+              <div class="bp-eq">${cur.eq}</div>
+              <div class="bp-vars">
+                ${cur.vars.map(([sym, txt]) => `
+                  <div class="bp-var-row">
+                    <span class="bp-var-sym">${sym}</span>
+                    <span>${txt}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="bp-sketch-wrap">
+              <div class="bp-tape"></div>
+              ${cur.svg}
+            </div>
+          </div>
+        `;
+
+        document.getElementById('fc-dots').innerHTML = FORMULAS.map((it, idx) => `
+          <button type="button" class="bp-dot ${idx === formulaIdx ? 'active' : ''}" data-fc-idx="${idx}">0${idx + 1}</button>
+        `).join('');
+
+        document.getElementById('fc-dots').querySelectorAll('[data-fc-idx]').forEach((b) => {
+          b.addEventListener('click', () => {
+            formulaIdx = +b.dataset.fcIdx;
+            renderCarousel();
+          });
+        });
+
+        const chosen = quizAnswered[formulaIdx];
+        const answered = chosen != null;
+        document.getElementById('fc-quiz').innerHTML = `
+          <div class="bp-quiz-prompt">
+            <img src="assets/mascot-inge.png" alt="Inge">
+            <span>${cur.q}</span>
+          </div>
+          <div class="bp-quiz-opts">
+            ${cur.opts.map((opt, oi) => {
+              let cls = '';
+              if (answered) {
+                if (oi === cur.ans) cls = 'ok';
+                else if (oi === chosen) cls = 'bad';
+              }
+              return `<button type="button" class="bp-opt-btn ${cls}" data-fc-opt="${oi}">${opt}</button>`;
+            }).join('')}
+            <a class="cta-secondary" href="${cur.labHref}" style="padding:8px 14px; font-size:12px;">Probar en 3D →</a>
+          </div>
+          <div class="bp-quiz-fb">
+            ${answered ? (chosen === cur.ans ? `<strong>✓ Correcto:</strong> ${cur.explain}` : `<strong>✕ Pista:</strong> ${cur.explain}`) : 'Elige una respuesta para validar tu intuición al instante.'}
+          </div>
+        `;
+
+        document.getElementById('fc-quiz').querySelectorAll('[data-fc-opt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            quizAnswered[formulaIdx] = +btn.dataset.fcOpt;
+            renderCarousel();
+          });
+        });
+      }
+
+      document.getElementById('fc-prev').addEventListener('click', () => {
+        formulaIdx = (formulaIdx - 1 + FORMULAS.length) % FORMULAS.length;
+        renderCarousel();
+      });
+      document.getElementById('fc-next').addEventListener('click', () => {
+        formulaIdx = (formulaIdx + 1) % FORMULAS.length;
+        renderCarousel();
       });
 
-      const scoreEl = document.getElementById('global-score');
-      const fillEl = document.getElementById('global-fill');
-      if (scoreEl) scoreEl.textContent = `${totalDone} / ${totalAll} retos`;
-      if (fillEl && totalAll > 0) fillEl.style.width = Math.round((totalDone / totalAll) * 100) + '%';
+      renderCarousel();
+
+      LS.bindSidebar({
+        onFilter: (q) => {
+          let totalVisible = 0;
+          document.querySelectorAll('[data-home-sec]').forEach((secEl) => {
+            let secVis = 0;
+            secEl.querySelectorAll('[data-home-card]').forEach((cardEl) => {
+              const hay = cardEl.getAttribute('data-search') || '';
+              const show = !q || hay.includes(q);
+              cardEl.style.display = show ? '' : 'none';
+              if (show) { secVis++; totalVisible++; }
+            });
+            secEl.style.display = secVis > 0 ? '' : 'none';
+          });
+          document.getElementById('empty-search').style.display = totalVisible === 0 ? 'block' : 'none';
+        }
+      });
     })();
   </script>
 </body>
