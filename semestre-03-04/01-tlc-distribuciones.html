@@ -1,0 +1,1514 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teorema del Límite Central y Distribuciones — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .tlc-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .tlc-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .tlc-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .tlc-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .tlc-pop-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .tlc-pop-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tlc-pop-btn {
+      font: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 3px 9px;
+      cursor: pointer;
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    .tlc-pop-btn:hover {
+      border-color: var(--ink);
+      background: rgba(35, 30, 22, 0.05);
+    }
+    .tlc-pop-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+    .tlc-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .tlc-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .tlc-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .tlc-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .tlc-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .tlc-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .tlc-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Máquina Clasificadora / Tablero de Galton Industrial (Colorfigures 3D)
+       Verdad física de piezas y conexiones (turn: 'full'):
+       1. Plataforma base (GALTON_BRD: x=4..108, y=12..64, z=0..4).
+       2. Zócalo / Base técnica (x=8..100, y=23..52, z=4..13):
+          - Frente (+y=52): regla graduada 32..50..68 con marca central en μ=50.
+          - Rayos X: 9 barras LED de sensores ópticos debajo de los 9 canales (z=7..12.2)
+            sobre placa PCB (z=5.2..7.2) y bus óptico hacia la consola lateral (x=80..92).
+       3. Bastidor principal (z=13..68):
+          - Pared trasera (y=23..28, x=8..83) con puerta de servicio, rejillas y
+            en Rayos X los 3 servos de compuerta (z=60..66) + mazo de cables.
+          - Pilar izquierdo (x=8..10.5) y tabique derecho (x=81.5..83).
+          - Techo del bastidor (x=8..83, y=23..50, z=68..70) con abertura central.
+       4. 9 Canales verticales translúcidos (x=10..82, y=28..49.5, z=13..41):
+          - Canales i=0..8 (ancho 8u c/u) centrados en canal 4 [48,52) -> x=42..50 (cx=46).
+          - 8 divisores internos (x=18,26,...,74) + columnas 3D de color proporcionales
+            a la frecuencia empírica + vidrio frontal CLEAR.
+       5. Cámara de dispersión (x=10.5..81.5, y=28..49.5, z=41..68):
+          - 3 filas escalonadas de pines metálicos (z=44, 50, 56; y=28..44.5).
+          - 3 compuertas deflectoras orientables (z=63; izquierda, centro, derecha)
+            conectadas a los ejes de los servos traseros; cambian según st.pop.
+          - Pulso de cascada animada (y=45.5..47.5) cuando se lanzan muestras.
+       6. Tolva superior de alimentación (x=30..62, y=26..50, z=70..92):
+          - Embudo con gránulos listos para caer arriba y alimentador vibratorio
+            con resorte y motor excéntrico visibles en Rayos X.
+       7. Consola electrónica lateral (x=83..100, y=23..52, z=13..64):
+          - Pantalla OLED en +y con n, σ, σ/√n y M; botones táctiles y PCB interna.
+       ============================================================ */
+
+    const MU = 50;
+    const BIN_EDGES = [32, 36, 40, 44, 48, 52, 56, 60, 64, 68];
+    const BIN_W = 4;
+    const MAX_SAMPLES = 2000;
+
+    const POP_ORDER = ['skewed', 'bimodal', 'uniform'];
+    const POP_META = {
+      skewed: {
+        name: 'Sesgada derecha',
+        short: 'Sesgada →',
+        screen: 'SESGADA',
+        desc: 'Exponencial desplazada X = 50 + σ(E − 1), media μ = 50 y desvío σ.',
+      },
+      bimodal: {
+        name: 'Bimodal simétrica',
+        short: 'Bimodal',
+        screen: 'BIMODAL',
+        desc: 'Mezcla 50/50 en 50 ± 0.9·σ con ruido ±0.435·σ (dos picos, var ≈ σ²).',
+      },
+      uniform: {
+        name: 'Uniforme continua',
+        short: 'Uniforme',
+        screen: 'UNIFORME',
+        desc: 'Equiprobable en [50 − √3·σ, 50 + √3·σ], media μ = 50 y desvío σ.',
+      },
+    };
+
+    const GALTON_W = 112;
+    const GALTON_D = 76;
+    const GALTON_H = 100;
+    const GALTON_BRD = [4, 12, 108, 64, 4, 5];
+    const GALTON_BTOP = boardTop(...GALTON_BRD);
+    const GALTON_BOUNDS = [8, 100, 23, 53, 4, 92];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_EMERALD = { l: '#56b881', m: '#368a5b', d: '#1d4f34' };
+    const M_COPPER = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_TOMATO = matOf('#e2483d');
+    const GLASS_TINT = '#cfe9f0';
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const lerpPt = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+    /* ---------- Generador pseudoaleatorio reproducible (LCG + Box-Muller) ---------- */
+    function seedFor(pop, n, sigma) {
+      const pIdx = POP_ORDER.indexOf(pop) + 1;
+      const raw = (pIdx * 73856093) ^ (Math.round(n) * 19349663) ^ (Math.round(sigma) * 83492791);
+      return (raw >>> 0) || 123456789;
+    }
+
+    function nextRand(st) {
+      st.seed = ((Math.imul(st.seed >>> 0, 1664525) + 1013904223) >>> 0);
+      return (st.seed + 0.5) / 4294967296;
+    }
+
+    function nextNormal(st) {
+      const u1 = Math.max(1e-7, nextRand(st));
+      const u2 = nextRand(st);
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    }
+
+    function drawFromPop(st) {
+      const sig = Number(st.sigma) || 6;
+      if (st.pop === 'uniform') {
+        const halfW = Math.sqrt(3) * sig;
+        return MU + (nextRand(st) * 2 - 1) * halfW;
+      }
+      if (st.pop === 'bimodal') {
+        const side = nextRand(st) < 0.5 ? -1 : 1;
+        return MU + side * 0.9 * sig + 0.435 * sig * nextNormal(st);
+      }
+      const u = Math.min(0.999999, Math.max(1e-7, nextRand(st)));
+      const exp1 = -Math.log(1 - u);
+      return MU + sig * (exp1 - 1);
+    }
+
+    function normPdf(x, mean, sd) {
+      const z = (x - mean) / Math.max(1e-6, sd);
+      return (1 / (Math.max(1e-6, sd) * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * z * z);
+    }
+
+    function popPdf(x, pop, sigma) {
+      if (pop === 'uniform') {
+        const halfW = Math.sqrt(3) * sigma;
+        return Math.abs(x - MU) <= halfW ? 1 / (2 * halfW) : 0;
+      }
+      if (pop === 'bimodal') {
+        const sComp = 0.435 * sigma;
+        return 0.5 * normPdf(x, MU - 0.9 * sigma, sComp) + 0.5 * normPdf(x, MU + 0.9 * sigma, sComp);
+      }
+      const y = (x - MU) / sigma + 1;
+      return y >= 0 ? (1 / sigma) * Math.exp(-y) : 0;
+    }
+
+    function binIndexOf(val) {
+      if (val < 36) return 0;
+      if (val >= 64) return 8;
+      return clampVal(Math.floor((val - 32) / BIN_W), 0, 8);
+    }
+
+    function computeStats(st) {
+      const n = Math.max(1, Math.round(Number(st.n) || 5));
+      const sigma = Math.max(1, Number(st.sigma) || 6);
+      const se = sigma / Math.sqrt(n);
+      const bins = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+      const list = st.samples || [];
+      let sum = 0;
+      let sumSq = 0;
+      for (let idx = 0; idx < list.length; idx++) {
+        const v = list[idx];
+        sum += v;
+        bins[binIndexOf(v)]++;
+      }
+      const total = list.length;
+      const empMean = total > 0 ? sum / total : null;
+      if (total > 1) {
+        for (let idx = 0; idx < total; idx++) {
+          const d = list[idx] - empMean;
+          sumSq += d * d;
+        }
+      }
+      const empSd = total > 1 ? Math.sqrt(sumSq / (total - 1)) : null;
+      const maxBin = Math.max(...bins);
+      return { n, sigma, se, bins, total, empMean, empSd, maxBin };
+    }
+
+    function resetSamples(st, keepSeedReset = true) {
+      st.samples = [];
+      st.lastXBar = null;
+      st.lastBin = null;
+      st.pulse = null;
+      if (keepSeedReset) st.seed = seedFor(st.pop, st.n, st.sigma);
+    }
+
+    function launchSamples(st, count, fromUser, uiRef) {
+      const n = Math.max(1, Math.round(Number(st.n) || 5));
+      const batchBins = [];
+      let lastXBar = st.lastXBar;
+      let lastBin = st.lastBin;
+      for (let c = 0; c < count; c++) {
+        let sum = 0;
+        for (let j = 0; j < n; j++) sum += drawFromPop(st);
+        const xBar = sum / n;
+        if (st.samples.length >= MAX_SAMPLES) {
+          st.samples.shift();
+        }
+        st.samples.push(xBar);
+        lastXBar = xBar;
+        lastBin = binIndexOf(xBar);
+        if (c >= count - 6) batchBins.push({ bin: lastBin, offset: (c % 6) * 0.08 });
+      }
+      st.lastXBar = lastXBar;
+      st.lastBin = lastBin;
+      if (fromUser) {
+        st.userInteracted = true;
+        st.userLaunched = true;
+        if (n === 1) st.didSingleSample = true;
+        triggerDropPulse(st, batchBins, uiRef);
+      }
+    }
+
+    let pulseAnimId = 0;
+    function triggerDropPulse(st, beads, uiRef) {
+      if (!uiRef || !beads || !beads.length) return;
+      const id = ++pulseAnimId;
+      st.pulse = { t: 0, beads };
+      uiRef.animate(dt => {
+        if (id !== pulseAnimId || !st.pulse) return false;
+        st.pulse.t = Math.min(1, st.pulse.t + dt / 0.52);
+        if (st.pulse.t >= 1) {
+          st.pulse = null;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    function cyclePopulation(st, uiRef) {
+      const idx = POP_ORDER.indexOf(st.pop);
+      st.pop = POP_ORDER[(idx + 1) % POP_ORDER.length];
+      st.popChanged = true;
+      st.userInteracted = true;
+      resetSamples(st, true);
+      if (uiRef) uiRef.flash(`Población madre: ${POP_META[st.pop].name} (canales limpios)`);
+    }
+
+    /* ---------- Utilidades 3D ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function pelletDot(pt3, radPx, col, strokeW = 0.7) {
+      const [px, py] = P(pt3[0], pt3[1], pt3[2]);
+      return `<circle cx="${f(px)}" cy="${f(py)}" r="${f(radPx)}" fill="${col}" stroke="${INK}" stroke-width="${strokeW}"/>`;
+    }
+
+    // Placa rotada alrededor del eje Y (centro en cx, cz; largo 2*halfLen, espesor 2*halfThk, profundidad y0..y1)
+    function rotatedGateY(cx, cz, y0, y1, halfLen, halfThk, deg, mat) {
+      const rad = (deg * Math.PI) / 180;
+      const ca = Math.cos(rad);
+      const sa = Math.sin(rad);
+      const pt = (u, w, y) => [cx + u * ca - w * sa, y, cz + u * sa + w * ca];
+      const A = [pt(-halfLen, -halfThk, y0), pt(halfLen, -halfThk, y0), pt(halfLen, halfThk, y0), pt(-halfLen, halfThk, y0)];
+      const B = [pt(-halfLen, -halfThk, y1), pt(halfLen, -halfThk, y1), pt(halfLen, halfThk, y1), pt(-halfLen, halfThk, y1)];
+      let s = loft(A, B, nr => toneI(nr, mat));
+      if (vis([0, -1, 0])) s += shape(A, toneI([0, -1, 0], mat), 0.8);
+      if (vis([0, 1, 0])) s += shape(B, toneI([0, 1, 0], mat), 0.8);
+      s += hullInk([...A, ...B], 1.15);
+      return s;
+    }
+
+    /* ---------- Constructores de módulos 3D ---------- */
+
+    // 1. Zócalo / Base técnica (x=8..100, y=23..52, z=4..13) con Bus Óptico en Rayos X
+    function renderPlinth(st, palMat, stats, k) {
+      const x0 = 8, x1 = 100, y0 = 23, y1 = 52, z0 = 4, z1 = 13;
+
+      const renderInternalBus = () => {
+        let ins = '';
+        // Placa PCB longitudinal debajo de los 9 canales (x=11..82)
+        ins += box(11, 34, 5.2, 82, 41, 7.2, M_EMERALD, toneI, 0.8);
+        // Bus óptico hacia la consola derecha (x=81..93, y=36.5..39.5, z=6.2..13.5)
+        ins += rod([80, 38, 6.8], [91, 38, 6.8], 1.0, M_COPPER, toneI, 0.75, 1.0, 12);
+        ins += rod([91, 38, 6.8], [91, 38, 13.5], 1.0, M_COPPER, toneI, 0.75, 1.0, 12);
+
+        // 9 barras LED de sensores ópticos debajo de cada canal i=0..8
+        for (let idx = 0; idx < 9; idx++) {
+          const cx = 14 + idx * 8;
+          const cnt = stats.bins[idx];
+          const isPeak = cnt > 0 && cnt === stats.maxBin;
+          const litCol = isPeak ? '#43c25c' : (cnt > 0 ? '#9be0a8' : '#4a544e');
+          const ledMat = matOf(litCol);
+          ins += box(cx - 2.3, 35.5, 7.2, cx + 2.3, 40.5, 10.6, DARK, toneI, 0.65);
+          ins += box(cx - 1.8, 36.2, 10.6, cx + 1.8, 39.8, 12.2, ledMat, toneI, 0.6);
+        }
+        return ins;
+      };
+
+      const renderFrontDetails = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          // Placa de escala graduada en el frente del zócalo (+y)
+          det += shape([[10, y1 + 0.15, 5.8], [82, y1 + 0.15, 5.8], [82, y1 + 0.15, 11.4], [10, y1 + 0.15, 11.4]], '#fbf7ea', 0.8);
+          // Marca central destacada en μ=50 (canal 4, x=42..50)
+          det += shape([[42.5, y1 + 0.2, 6.1], [49.5, y1 + 0.2, 6.1], [49.5, y1 + 0.2, 11.1], [42.5, y1 + 0.2, 11.1]], '#e3efe8', 0.5);
+          const labels = [[14, '34'], [30, '42'], [46, 'μ50'], [62, '58'], [78, '66']];
+          for (const [lx, txt] of labels) {
+            det += txY(lx, y1 + 0.3, 7.6, txt, lx === 46 ? 3.2 : 2.6, lx === 46 ? '#24573e' : INK, 800);
+          }
+          // Indicador frontal de la consola en el zócalo derecho
+          det += shape([[85.5, y1 + 0.15, 6.2], [97.5, y1 + 0.15, 6.2], [97.5, y1 + 0.15, 11], [85.5, y1 + 0.15, 11]], '#2b2522', 0.7);
+          det += txY(91.5, y1 + 0.3, 7.6, 'BUS OPT', 2.4, '#8af0ae', 700);
+        }
+        if (vis([0, -1, 0])) {
+          // Placa de mantenimiento trasera (-y)
+          det += shape([[20, y0 - 0.15, 5.5], [76, y0 - 0.15, 5.5], [76, y0 - 0.15, 11.5], [20, y0 - 0.15, 11.5]], DARK.m, 0.7);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.1) + renderFrontDetails(1) + hullInk(pts8, 2.0);
+      }
+
+      const nearA = 1 - 0.78 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.45 * k)
+        + `<g opacity="${f(k)}">${renderInternalBus()}</g>`
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}</g>`
+        + renderFrontDetails(nearA)
+        + hullInk(pts8, 2.0);
+    }
+
+    // 2. Pared trasera del bastidor (x=8..83, y=23..28, z=13..68) con Servos en Rayos X
+    function renderBackWall(st, palMat, k) {
+      const x0 = 8, x1 = 83, y0 = 23, y1 = 28, z0 = 13, z1 = 68;
+
+      const renderInternalServos = () => {
+        let ins = '';
+        // 3 servos paso a paso detrás de las compuertas deflectoras (cx = 30, 46, 62; z = 60.5)
+        for (const sx of [30, 46, 62]) {
+          ins += box(sx - 2.6, 23.6, 57, sx + 2.6, 27.6, 64, M_TOMATO, toneI, 0.8);
+          ins += cyl(sx, 25.6, 64, 65.2, 1.1, M_BRASS, toneI, 0.6, 12);
+          // Eje motriz hacia el frente (y=27.6..30)
+          ins += rod([sx, 27.6, 60.5], [sx, 30, 60.5], 0.95, M_STEEL, toneI, 0.7, 0.95, 12);
+        }
+        // Mazo de cables desde los 3 servos por la pared trasera hacia la consola (x=30..85)
+        ins += rod([30, 25.4, 55.5], [84, 25.4, 55.5], 0.85, M_COPPER, toneI, 0.75, 0.85, 10);
+        ins += rod([46, 25.4, 57], [46, 25.4, 55.5], 0.7, M_COPPER, toneI, 0.65, 0.7, 10);
+        ins += rod([62, 25.4, 57], [62, 25.4, 55.5], 0.7, M_COPPER, toneI, 0.65, 0.7, 10);
+        return ins;
+      };
+
+      const renderExteriorBack = (alpha) => {
+        let det = '';
+        if (vis([0, -1, 0])) {
+          // Puerta de servicio trasera + cerradura + rejillas de ventilación
+          det += shape([[18, y0 - 0.15, 17], [72, y0 - 0.15, 17], [72, y0 - 0.15, 50], [18, y0 - 0.15, 50]], mix(tone([0, -1, 0], palMat), '#000000', 0.09), 1.0);
+          det += shape(on(PY(y0 - 0.25), ellUV(66, 33.5, 1.5, 1.5, 12)), M_STEEL.l, 0.8);
+          for (let i = 0; i < 4; i++) {
+            const vz = 54 + i * 3;
+            det += shape([[22, y0 - 0.15, vz], [68, y0 - 0.15, vz], [68, y0 - 0.15, vz + 1.4], [22, y0 - 0.15, vz + 1.4]], DARK.m, 0.65);
+          }
+          // Tapa trasera de registro de servos (z=59..66)
+          det += shape([[25, y0 - 0.15, 59], [67, y0 - 0.15, 59], [67, y0 - 0.15, 66], [25, y0 - 0.15, 66]], M_STEEL.m, 0.85);
+        }
+        // Cara interior visible desde el frente (+y = 28) con líneas sutiles de cuadrícula de fondo
+        if (vis([0, 1, 0])) {
+          det += fill(pd([[10.5, y1 + 0.05, 13], [81.5, y1 + 0.05, 13], [81.5, y1 + 0.05, 68], [10.5, y1 + 0.05, 68]]), '#f4efe2');
+          // Línea de referencia central μ = 50 en el fondo interior
+          det += line([[46, y1 + 0.08, 13], [46, y1 + 0.08, 68]], 0.9);
+          for (let gz = 20; gz <= 60; gz += 10) {
+            det += line([[11, y1 + 0.08, gz], [81, y1 + 0.08, gz]], 0.45);
+          }
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.1) + renderExteriorBack(1) + hullInk(pts8, 1.8);
+      }
+      const nearA = 1 - 0.78 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.42 * k)
+        + `<g opacity="${f(k)}">${renderInternalServos()}</g>`
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.0)}</g>`
+        + renderExteriorBack(nearA)
+        + hullInk(pts8, 1.8);
+    }
+
+    // 3. Deflectores de distribución (z = 59..67.5) según st.pop
+    function gateAnglesFor(pop) {
+      if (pop === 'uniform') return [-32, 0, 32];
+      if (pop === 'bimodal') return [28, 0, -28];
+      return [34, 38, 30]; // skewed: empuja hacia +x (derecha) dejando tope en izquierda
+    }
+
+    function renderDeflectorGate(idx, st) {
+      const cxList = [30, 46, 62];
+      const czList = [60.2, 61.0, 60.2];
+      const cx = cxList[idx];
+      const cz = czList[idx];
+      const angles = gateAnglesFor(st.pop);
+      const deg = angles[idx];
+      let s = '';
+      // Eje pivote y brida desde la pared trasera (y=28..45.5)
+      s += rod([cx, 28, cz], [cx, 45.5, cz], 1.0, M_STEEL, toneI, 0.75, 1.0, 12);
+      if (idx === 1 && st.pop === 'bimodal') {
+        // Cuña divisora en V invertida para bimodal (parte el flujo 50/50)
+        s += rotatedGateY(cx - 2.8, cz - 0.8, 30, 44.5, 4.8, 1.0, -36, M_BRASS);
+        s += rotatedGateY(cx + 2.8, cz - 0.8, 30, 44.5, 4.8, 1.0, 36, M_BRASS);
+      } else {
+        s += rotatedGateY(cx, cz, 30, 44.5, 5.8, 1.05, deg, M_BRASS);
+      }
+      // Capuchón frontal de indicador en eje (+y)
+      s += rod([cx, 44.5, cz], [cx, 46.2, cz], 1.4, M_TOMATO, toneI, 0.7, 1.4, 12);
+      return act('matriz', s);
+    }
+
+    // 4. Vidrio frontal de la cámara y canales (x=10.5..81.5, y=48.8..49.8, z=13..68)
+    function renderFrontGlass(k) {
+      const y = 49.3;
+      const pane = on(PY(y), rectUV(10.5, 13, 81.5, 68));
+      const glassAlpha = 0.20 * (1 - 0.65 * k);
+      const streakAlpha = 0.34 * (1 - 0.65 * k);
+      let s = fill(pd(pane), GLASS_TINT, `opacity="${f(glassAlpha)}"`);
+      // Destellos oblicuos suaves del acrílico transparente
+      s += fill(pd(on(PY(y + 0.05), [[18, 16], [24, 16], [46, 65], [40, 65]])), '#ffffff', `opacity="${f(streakAlpha)}"`);
+      s += fill(pd(on(PY(y + 0.05), [[29, 16], [32, 16], [54, 65], [51, 65]])), '#ffffff', `opacity="${f(streakAlpha * 0.8)}"`);
+      // Línea divisoria horizontal entre zona de pines y canales (z=41)
+      s += line([[10.5, y + 0.1, 41], [81.5, y + 0.1, 41]], 1.0);
+      s += ink(pd(pane), 1.0);
+      return `<g pointer-events="none">${s}</g>`;
+    }
+
+    // 5. Tolva superior de alimentación (x=30..62, y=26..50, z=70..92)
+    function renderHopper(st, palMat, k) {
+      const z0 = 70, z1 = 74, z2 = 90, zRim = 92;
+      const nA = on(PZ(z0), rectUV(40, 32, 52, 44));
+      const nB = on(PZ(z1), rectUV(40, 32, 52, 44));
+      const tA = on(PZ(z1), rectUV(39, 31, 53, 45));
+      const tB = on(PZ(z2), rectUV(30, 26, 62, 50));
+
+      const renderInternalFeeder = () => {
+        let ins = '';
+        // Motor vibrador excéntrico, resorte y placa vibratoria dentro de la tolva (z=72..84)
+        ins += box(35, 33.5, 76.5, 43.5, 41.5, 82.5, M_TOMATO, toneI, 0.8);
+        ins += cyl(46, 38, 70.5, 77.0, 2.3, M_STEEL, toneI, 0.75, 14);
+        ins += cyl(39.0, 37.5, 71.0, 76.5, 1.5, M_BRASS, toneI, 0.65, 12);
+        // Placa vibratoria inclinada
+        ins += rotatedGateY(47.5, 80.5, 31, 44, 7.8, 0.95, 16, M_BRASS);
+        // Gránulos dentro de la tolva cayendo hacia el cuello
+        const beads = [
+          [38, 34, 83], [44, 39, 82], [51, 35, 84], [55, 41, 83],
+          [42, 34, 85.5], [48, 40, 86], [35, 40, 85], [53, 37, 86.2],
+          [46, 37, 79.5], [45, 38, 74.5]
+        ];
+        for (const pt of beads) ins += pelletDot(pt, 2.2, '#f4b829', 0.7);
+        return ins;
+      };
+
+      const renderTopGranules = () => {
+        let g = '';
+        // Lecho de gránulos listos para caer arriba (z=85..88)
+        g += shape(on(PZ(85.5), rectUV(33, 28.5, 59, 47.5)), '#e8d7a3', 0.65);
+        const topPellets = [
+          [36, 32, 87], [42, 31, 87.2], [49, 32, 86.8], [55, 33, 87.1],
+          [38, 38, 87.3], [45, 37, 87.5], [52, 38, 87.2], [56, 42, 86.9],
+          [35, 44, 87.0], [42, 44, 87.4], [49, 43, 87.1]
+        ];
+        for (const pt of topPellets) g += pelletDot(pt, 2.2, '#f4b829', 0.65);
+        return g;
+      };
+
+      const rimOut = on(PZ(zRim), rectUV(29.5, 25.5, 62.5, 50.5));
+      const rimIn = on(PZ(zRim), rectUV(31.8, 27.6, 60.2, 48.4));
+      const rim = loft(on(PZ(z2), rectUV(29.5, 25.5, 62.5, 50.5)), rimOut, nr => tone(nr, M_STEEL))
+        + `<path d="${pd(rimOut)}${pd(rimIn)}" fill="${M_STEEL.l}" fill-rule="evenodd"/>`
+        + ink(pd(rimOut), 1.0) + ink(pd(rimIn), 0.8);
+
+      const farNeck = loft(nA, nB, nr => mix(toneI(nr.map(v => -v), DARK), '#f2efe7', 0.45), true);
+      const nearNeck = loft(nA, nB, nr => tone(nr, DARK));
+      const farFunnel = loft(tA, tB, nr => mix(toneI(nr.map(v => -v), palMat), '#f2efe7', 0.4), true);
+      const nearFunnel = loft(tA, tB, nr => tone(nr, palMat));
+
+      let s = '';
+      if (k <= 0.02) {
+        s = farNeck + nearNeck + farFunnel + renderTopGranules() + nearFunnel + rim
+          + hullInk([...nA, ...tB, ...rimOut], 1.8);
+      } else {
+        const nearA = 1 - 0.84 * k;
+        s = `<g opacity="${f(0.45 * k + (1 - k))}">${farNeck + farFunnel}</g>`
+          + `<g opacity="${f(k)}">${renderInternalFeeder()}</g>`
+          + `<g opacity="${f(1 - 0.72 * k)}">${renderTopGranules()}</g>`
+          + `<g opacity="${f(nearA)}">${nearNeck + nearFunnel}</g>`
+          + rim
+          + hullInk([...nA, ...tB, ...rimOut], 1.8);
+      }
+      return act('tolva', s);
+    }
+
+    // 6. Consola electrónica lateral (x=83..100, y=23..52, z=13..64)
+    function renderConsole(st, palMat, stats, k) {
+      const x0 = 83, x1 = 100, y0 = 23, y1 = 52, z0 = 13, z1 = 64;
+
+      const renderInternalPCB = () => {
+        let ins = '';
+        // Placa PCB principal vertical + transformador + cableado al contador
+        ins += box(86, 32, 16, 95, 42, 54, M_EMERALD, toneI, 0.8);
+        ins += box(88, 34, 18, 94, 40, 26, DARK, toneI, 0.7);
+        ins += rod([83, 38, 13.5], [88, 38, 22], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        ins += rod([83, 26, 58], [90, 36, 50], 0.85, M_COPPER, toneI, 0.7, 0.85, 10);
+        return ins;
+      };
+
+      const renderExteriorDetails = (alpha) => {
+        let det = '';
+        // Frente (+y = 52): Pantalla digital OLED + 3 botones de operación
+        if (vis([0, 1, 0])) {
+          // Bisel de pantalla
+          det += shape([[84.5, y1 + 0.15, 32], [98.5, y1 + 0.15, 32], [98.5, y1 + 0.15, 58], [84.5, y1 + 0.15, 58]], '#1d2a26', 1.1);
+          det += txY(91.5, y1 + 0.3, 52.8, POP_META[st.pop].screen, 2.35, '#f4b829', 800);
+          det += txY(91.5, y1 + 0.3, 47.0, `n=${stats.n}  σ=${stats.sigma}`, 2.15, '#8af0ae', 700);
+          det += txY(91.5, y1 + 0.3, 41.2, `SE=${stats.se.toFixed(2)}`, 2.25, '#8af0ae', 800);
+          det += txY(91.5, y1 + 0.3, 35.6, `M=${stats.total}`, 2.25, '#cfe9f0', 800);
+
+          // Panel inferior con 3 botones físicos saliendo hacia +y
+          det += shape([[84.5, y1 + 0.15, 16], [98.5, y1 + 0.15, 16], [98.5, y1 + 0.15, 29], [84.5, y1 + 0.15, 29]], M_STEEL.m, 0.85);
+          const btnSpecs = [
+            [87.5, 24.5, '#43c25c'],
+            [91.5, 24.5, '#f4b829'],
+            [95.5, 24.5, '#e2483d'],
+          ];
+          for (const [bx, bz, bcol] of btnSpecs) {
+            const A = on(PY(y1 + 0.15), ellUV(bx, bz, 1.35, 1.35, 14));
+            const B = on(PY(y1 + 1.4), ellUV(bx, bz, 1.2, 1.2, 14));
+            const bMat = matOf(bcol);
+            det += loft(A, B, nr => toneI(nr, bMat)) + fill(pd(B), bMat.l) + ink(pd(B), 0.7);
+          }
+          det += txY(91.5, y1 + 0.3, 18.2, 'CONTROL', 2.2, INK, 800);
+        }
+        // Flanco derecho (+x = 100): dial rotativo + rejilla
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.15, 28, 38], [x1 + 0.15, 47, 38], [x1 + 0.15, 47, 56], [x1 + 0.15, 28, 56]], M_STEEL.m, 0.85);
+          det += cylX(x1 + 0.15, x1 + 1.6, 37.5, 47, 3.6, DARK, toneI, 0.85, 18);
+          for (let vz = 18; vz <= 30; vz += 4) {
+            det += shape([[x1 + 0.15, 28, vz], [x1 + 0.15, 47, vz], [x1 + 0.15, 47, vz + 1.6], [x1 + 0.15, 28, vz + 1.6]], DARK.m, 0.6);
+          }
+        }
+        // Atrás (-y = 23): puerto eléctrico y placa
+        if (vis([0, -1, 0])) {
+          det += shape([[86, y0 - 0.15, 18], [97, y0 - 0.15, 18], [97, y0 - 0.15, 34], [86, y0 - 0.15, 34]], DARK.m, 0.8);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.1) + renderExteriorDetails(1) + hullInk(pts8, 2.0);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.45 * k)
+          + `<g opacity="${f(k)}">${renderInternalPCB()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.0)}</g>`
+          + renderExteriorDetails(nearA)
+          + hullInk(pts8, 2.0);
+      }
+      return act('consola', s);
+    }
+
+    /* ---------- Escena 3D completa ---------- */
+    function makeGaltonScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const stats = computeStats(st);
+
+      let s = '';
+      // 1. Plataforma base
+      s += board(...GALTON_BRD, WOOD);
+
+      // 2. Sombras proyectadas sobre el tablero (recortadas a GALTON_BTOP)
+      const shadows = [
+        // Bastidor + canales + tolva
+        [[8, 23, 4], [83, 52, 4], [8, 23, 70], [83, 50, 70], [30, 26, 92], [62, 50, 92]],
+        // Consola lateral
+        [[83, 23, 4], [100, 52, 4], [83, 23, 64], [100, 52, 64]],
+      ];
+      s += clipTo(GALTON_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Marcas de escala en el tablero (solo trazos finos sobre la sombra para no cortarla)
+      s += line([[10, 53.5, 4.06], [82, 53.5, 4.06]], 0.75);
+      for (let ti = 0; ti <= 9; ti++) {
+        const txPos = 10 + ti * 8;
+        s += line([[txPos, 52.5, 4.06], [txPos, 54.6, 4.06]], ti === 4 || ti === 5 ? 1.0 : 0.7);
+      }
+      s += line([[46, 52.2, 4.08], [46, 57.5, 4.08]], 1.2);
+
+      // 4. Piezas 3D estrictamente ordenadas con byDepth (cajas disjuntas para 360° limpio)
+      const parts = [];
+
+      // Zócalo inferior (z=4..13)
+      parts.push({
+        box: [[8, 23, 4], [100, 52, 13]],
+        svg: renderPlinth(st, palMat, stats, k)
+      });
+
+      // Pared trasera (y=23..28, z=13..68)
+      parts.push({
+        box: [[8, 23, 13], [83, 28, 68]],
+        svg: renderBackWall(st, palMat, k)
+      });
+
+      // Pilar izquierdo (x=8..10.5, y=28..50, z=13..68)
+      parts.push({
+        box: [[8, 28, 13], [10.5, 50, 68]],
+        svg: k > 0.02
+          ? boxFarFaces(8, 28, 13, 10.5, 50, 68, palMat, 0.35 * k)
+            + `<g opacity="${f(1 - 0.72 * k)}">${box(8, 28, 13, 10.5, 50, 68, palMat, tone, 1.0)}</g>`
+            + hullInk(ptsOfBox(8, 28, 13, 10.5, 50, 68), 1.4)
+          : box(8, 28, 13, 10.5, 50, 68, palMat, tone, 1.0)
+      });
+
+      // Tabique derecho entre canales y consola (x=81.5..83, y=28..50, z=13..68)
+      parts.push({
+        box: [[81.5, 28, 13], [83, 50, 68]],
+        svg: k > 0.02
+          ? boxFarFaces(81.5, 28, 13, 83, 50, 68, palMat, 0.35 * k)
+            + `<g opacity="${f(1 - 0.72 * k)}">${box(81.5, 28, 13, 83, 50, 68, palMat, tone, 1.0)}</g>`
+            + hullInk(ptsOfBox(81.5, 28, 13, 83, 50, 68), 1.4)
+          : box(81.5, 28, 13, 83, 50, 68, palMat, tone, 1.0)
+      });
+
+      // 9 canales inferiores (x=10.5..81.5, y=28.5..48.5, z=13..41)
+      const maxFreq = stats.total > 0 ? stats.maxBin / stats.total : 0;
+      const scaleTop = Math.max(0.28, maxFreq);
+      const modalColor = '#328258';
+      const barMatStd = matOf(palMat.l);
+      const barMatModal = matOf(modalColor);
+
+      for (let idx = 0; idx < 9; idx++) {
+        const cx0 = 10 + idx * 8;
+        const cx1 = 18 + idx * 8;
+        const bx0 = Math.max(10.8, cx0 + 1.1);
+        const bx1 = Math.min(81.2, cx1 - 1.1);
+        const cnt = stats.bins[idx];
+        const freq = stats.total > 0 ? cnt / stats.total : 0;
+        const colH = cnt > 0 ? Math.max(1.4, (freq / scaleTop) * 24.5) : 0;
+        const isModal = cnt > 0 && cnt === stats.maxBin;
+        const colMat = isModal ? barMatModal : barMatStd;
+        const isLast = st.lastBin === idx;
+
+        let chSvg = '';
+        // Base del canal
+        chSvg += box(bx0, 30.5, 13, bx1, 46.8, 13.5, isLast ? M_BRASS : M_STEEL, toneI, 0.55);
+        if (colH > 0) {
+          const zTop = 13.5 + colH;
+          chSvg += box(bx0, 31.2, 13.5, bx1, 46.2, zTop, colMat, toneI, 0.85);
+          // Esferas/gránulos asentados en el tope de la columna
+          const nTop = Math.min(3, Math.max(1, Math.round(cnt / Math.max(1, stats.maxBin / 3))));
+          for (let bi = 0; bi < nTop; bi++) {
+            const px = bx0 + 1.4 + bi * 1.4;
+            const py = 35 + (bi % 2) * 6;
+            chSvg += pelletDot([px, py, zTop + 1.1], 2.0, isModal ? '#69d999' : '#f4b829', 0.65);
+          }
+        }
+        parts.push({
+          box: [[bx0, 30.5, 13], [bx1, 46.8, Math.max(14, 13.5 + colH + 2.5)]],
+          svg: act('canales', chSvg)
+        });
+
+        // 8 aletas divisoras translúcidas entre canales (x = 18, 26, ..., 74)
+        if (idx < 8) {
+          const dx = 18 + idx * 8;
+          const fin = box(dx - 0.3, 29, 13, dx + 0.3, 48.2, 41, CLEAR, toneI, 0.65);
+          parts.push({
+            box: [[dx - 0.3, 29, 13], [dx + 0.3, 48.2, 41]],
+            svg: `<g opacity="0.72">${fin}</g>`
+          });
+        }
+      }
+
+      // 3 filas de pines metálicos escalonados en la cámara (z = 42.5..54.5, y = 28..44.5)
+      const pinRows = [
+        { z: 43.5, xs: [18, 26, 34, 42, 50, 58, 66, 74] },
+        { z: 48.5, xs: [22, 30, 38, 46, 54, 62, 70] },
+        { z: 53.5, xs: [26, 34, 42, 50, 58, 66] },
+      ];
+      for (const row of pinRows) {
+        for (const px of row.xs) {
+          parts.push({
+            box: [[px - 0.9, 28, row.z - 0.9], [px + 0.9, 44.5, row.z + 0.9]],
+            svg: rod([px, 28, row.z], [px, 44.5, row.z], 0.85, M_STEEL, toneI, 0.65, 0.85, 10)
+          });
+        }
+      }
+
+      // 3 compuertas deflectoras según st.pop (z = 56..65.5)
+      const gateRanges = [[20, 37], [38, 54], [55, 72]];
+      for (let gi = 0; gi < 3; gi++) {
+        parts.push({
+          box: [[gateRanges[gi][0], 28, 56], [gateRanges[gi][1], 46.5, 65.5]],
+          svg: renderDeflectorGate(gi, st)
+        });
+      }
+
+      // Pulso animado breve de caída de gránulos (y=45.5..47.5, entre pines y vidrio frontal)
+      if (st.pulse) {
+        const pt = st.pulse.t;
+        for (let bi = 0; bi < st.pulse.beads.length; bi++) {
+          const item = st.pulse.beads[bi];
+          const tt = clampVal((pt - item.offset) / (1 - item.offset * 0.7), 0, 1);
+          if (tt <= 0 || tt >= 1) continue;
+          const targetX = 14 + item.bin * 8;
+          let bx, bz;
+          if (tt < 0.25) {
+            const q = tt / 0.25;
+            bx = 46 + (targetX - 46) * 0.35 * q;
+            bz = 70 - 7 * q;
+          } else if (tt < 0.65) {
+            const q = (tt - 0.25) / 0.40;
+            bx = 46 + (targetX - 46) * (0.35 + 0.65 * q) + Math.sin(q * Math.PI * 3) * 1.4;
+            bz = 63 - 22 * q;
+          } else {
+            const q = (tt - 0.65) / 0.35;
+            bx = targetX;
+            bz = 41 - 24 * q;
+          }
+          parts.push({
+            box: [[bx - 1.5, 45.4, bz - 1.5], [bx + 1.5, 47.6, bz + 1.5]],
+            svg: pelletDot([bx, 46.5, bz], 2.4, '#f4b829', 0.85)
+          });
+        }
+      }
+
+      // Vidrio acrílico frontal (y=48.8..49.8, z=13..68)
+      parts.push({
+        box: [[10.5, 48.8, 13], [81.5, 49.8, 68]],
+        svg: renderFrontGlass(k)
+      });
+
+      // Techo del bastidor (x=8..83, y=23..50, z=68..70) — se vuelve translúcido en Rayos X
+      parts.push({
+        box: [[8, 23, 68], [83, 50, 70]],
+        svg: k > 0.02
+          ? boxFarFaces(8, 23, 68, 83, 50, 70, palMat, 0.35 * k)
+            + `<g opacity="${f(1 - 0.78 * k)}">${box(8, 23, 68, 83, 50, 70, palMat, tone, 1.0)}</g>`
+            + hullInk(ptsOfBox(8, 23, 68, 83, 50, 70), 1.6)
+          : box(8, 23, 68, 83, 50, 70, palMat, tone, 1.0)
+      });
+
+      // Tolva superior (x=30..62, y=26..50, z=70..92)
+      parts.push({
+        box: [[29.5, 25.5, 70], [62.5, 50.5, 92]],
+        svg: renderHopper(st, palMat, k)
+      });
+
+      // Consola electrónica lateral (x=83..100, y=23..54, z=13..64)
+      parts.push({
+        box: [[83, 23, 13], [100, 54, 64]],
+        svg: renderConsole(st, palMat, stats, k)
+      });
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Estado inicial y pre-carga determinista ---------- */
+    const initState = {
+      pal: 'cobalt',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      pop: 'skewed',
+      n: 5,
+      sigma: 6,
+      seed: seedFor('skewed', 5, 6),
+      samples: [],
+      lastXBar: null,
+      lastBin: null,
+      pulse: null,
+      didSingleSample: false,
+      userLaunched: false,
+      userInteracted: false,
+      nChanged: false,
+      sigmaChanged: false,
+      popChanged: false,
+    };
+
+    let ui = null;
+
+    /* ---------- Gráfico vivo SVG: Población Madre vs Medias Muestrales ---------- */
+    function buildLiveDiagrams(st) {
+      const stats = computeStats(st);
+      const { n, sigma, se, bins, total, empMean, empSd } = stats;
+      const meta = POP_META[st.pop];
+
+      const xMin = 32, xMax = 68;
+      // Panel Izquierdo: Población Madre X (x: 16..344)
+      const lx0 = 32, lx1 = 330, lyTop = 64, lyBot = 192;
+      const mapXL = xv => lx0 + ((clampVal(xv, xMin, xMax) - xMin) / (xMax - xMin)) * (lx1 - lx0);
+
+      // Densidad máxima de la población madre para escalar limpiamente
+      let maxPopPdf = 0;
+      const ptsLeft = [];
+      const stepsL = 120;
+      for (let i = 0; i <= stepsL; i++) {
+        const xv = xMin + (xMax - xMin) * (i / stepsL);
+        const yv = popPdf(xv, st.pop, sigma);
+        if (yv > maxPopPdf) maxPopPdf = yv;
+        ptsLeft.push([xv, yv]);
+      }
+      // Para uniforme o sesgada con borde abrupto, añadimos puntos exactos de salto
+      const yMaxL = Math.max(0.16, maxPopPdf * 1.15);
+      const mapYL = dv => lyBot - clampVal(dv / yMaxL, 0, 1) * (lyBot - lyTop);
+
+      let pathL = '';
+      if (st.pop === 'uniform') {
+        const a = MU - Math.sqrt(3) * sigma;
+        const b = MU + Math.sqrt(3) * sigma;
+        const h = 1 / (2 * Math.sqrt(3) * sigma);
+        const xa = mapXL(Math.max(xMin, a)), xb = mapXL(Math.min(xMax, b)), yh = mapYL(h);
+        pathL = `M ${lx0.toFixed(1)} ${lyBot} L ${xa.toFixed(1)} ${lyBot} L ${xa.toFixed(1)} ${yh.toFixed(1)} L ${xb.toFixed(1)} ${yh.toFixed(1)} L ${xb.toFixed(1)} ${lyBot} L ${lx1.toFixed(1)} ${lyBot}`;
+      } else {
+        pathL = `M ${lx0.toFixed(1)} ${lyBot} ` + ptsLeft.map(([xv, yv]) => `L ${mapXL(xv).toFixed(1)} ${mapYL(yv).toFixed(1)}`).join(' ') + ` L ${lx1.toFixed(1)} ${lyBot}`;
+      }
+      const areaL = pathL + ' Z';
+
+      // Panel Derecho: Medias Muestrales x̄ (x: 386..724)
+      const rx0 = 402, rx1 = 710, ryTop = 64, ryBot = 192;
+      const mapXR = xv => rx0 + ((clampVal(xv, xMin, xMax) - xMin) / (xMax - xMin)) * (rx1 - rx0);
+
+      const peakTheo = normPdf(MU, MU, se);
+      let maxEmpDens = 0;
+      if (total > 0) {
+        for (let i = 0; i < 9; i++) {
+          const d = bins[i] / (total * BIN_W);
+          if (d > maxEmpDens) maxEmpDens = d;
+        }
+      }
+      const yMaxR = Math.max(0.16, peakTheo * 1.15, maxEmpDens * 1.15);
+      const mapYR = dv => ryBot - clampVal(dv / yMaxR, 0, 1) * (ryBot - ryTop);
+
+      // Barras empíricas de los 9 canales
+      let barsSvg = '';
+      for (let i = 0; i < 9; i++) {
+        const bx0 = mapXR(BIN_EDGES[i]) + 1.2;
+        const bx1 = mapXR(BIN_EDGES[i + 1]) - 1.2;
+        const bw = Math.max(4, bx1 - bx0);
+        const dens = total > 0 ? bins[i] / (total * BIN_W) : 0;
+        const by = mapYR(dens);
+        const bh = Math.max(0, ryBot - by);
+        const isModal = total > 0 && bins[i] === stats.maxBin;
+        const fillC = isModal ? '#24573e' : '#8bbfa3';
+        const op = isModal ? '0.42' : '0.36';
+        if (bh > 0.5) {
+          barsSvg += `<rect x="${bx0.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${fillC}" fill-opacity="${op}" stroke="#24573e" stroke-width="1"/>`;
+        }
+      }
+
+      // Curva Normal teórica N(50, σ/√n)
+      const ptsRight = [];
+      const stepsR = 120;
+      for (let i = 0; i <= stepsR; i++) {
+        const xv = xMin + (xMax - xMin) * (i / stepsR);
+        ptsRight.push([mapXR(xv), mapYR(normPdf(xv, MU, se))]);
+      }
+      const lineR = 'M ' + ptsRight.map(([px, py]) => `${px.toFixed(1)} ${py.toFixed(1)}`).join(' L ');
+
+      // Banda ±1·SE centrada en μ = 50
+      const seL = mapXR(MU - se);
+      const seR = mapXR(MU + se);
+      const xMuL = mapXL(MU);
+      const xMuR = mapXR(MU);
+
+      const tickVals = [32, 40, 50, 60, 68];
+      const minorTicks = [36, 44, 48, 52, 56, 64];
+
+      const renderAxis = (mapFn, xA, xB) => {
+        let ax = `<line x1="${xA}" y1="192" x2="${xB}" y2="192" stroke="#231e16" stroke-width="1.2"/>`;
+        for (const tv of minorTicks) {
+          const txp = mapFn(tv);
+          ax += `<line x1="${txp.toFixed(1)}" y1="192" x2="${txp.toFixed(1)}" y2="195.5" stroke="#857d6e" stroke-width="0.9"/>`;
+        }
+        for (const tv of tickVals) {
+          const txp = mapFn(tv);
+          ax += `<line x1="${txp.toFixed(1)}" y1="192" x2="${txp.toFixed(1)}" y2="197.5" stroke="#231e16" stroke-width="1.1"/>`;
+          ax += `<text x="${txp.toFixed(1)}" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="${tv === 50 ? '800' : '600'}" fill="${tv === 50 ? '#231e16' : '#6c6558'}">${tv}</text>`;
+        }
+        return ax;
+      };
+
+      const pctShrink = (100 / Math.sqrt(n)).toFixed(0);
+      const ratioSd = empSd != null ? `${empSd.toFixed(2)} vs ${se.toFixed(2)}` : `— vs ${se.toFixed(2)}`;
+
+      return `
+        <div class="tlc-extra-head">
+          <span class="tlc-extra-title">Población Madre X vs. Distribución Muestral de x̄</span>
+          <span class="tlc-extra-badge">SE = σ/√n = ${se.toFixed(2)} (${pctShrink}% de σ) · ${total} muestras</span>
+        </div>
+
+        <svg class="tlc-svg" viewBox="0 0 740 240" role="img" aria-label="Comparación lado a lado de la población madre y la distribución de medias muestrales">
+          <!-- Panel Izquierdo: Población Madre X -->
+          <rect x="16" y="8" width="328" height="224" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="26" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#231e16">POBLACIÓN MADRE X</text>
+          <text x="26" y="36" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="600" fill="#1d4f91">${meta.short} · μ = 50 · σ = ${sigma}</text>
+
+          <path d="${areaL}" fill="#1d4f91" fill-opacity="0.16"/>
+          <path d="${pathL}" fill="none" stroke="#1d4f91" stroke-width="2" stroke-linejoin="round"/>
+          <line x1="${xMuL.toFixed(1)}" y1="56" x2="${xMuL.toFixed(1)}" y2="192" stroke="#231e16" stroke-width="1" stroke-dasharray="4 3"/>
+          <text x="${xMuL.toFixed(1)}" y="51" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">μ = 50</text>
+          ${renderAxis(mapXL, lx0, lx1)}
+          <text x="181" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Valor individual X (n = 1)</text>
+
+          <!-- Panel Derecho: Medias Muestrales x̄ -->
+          <rect x="386" y="8" width="338" height="224" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="396" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#231e16">MEDIAS MUESTRALES x̄</text>
+          <text x="396" y="36" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="600" fill="#24573e">n = ${n} · M = ${total} muestras</text>
+
+          <!-- Bloque limpio superior derecho para ±1·SE -->
+          <rect x="572" y="13" width="144" height="30" rx="3" fill="#eef4ef" stroke="#24573e" stroke-width="1"/>
+          <text x="644" y="25" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#24573e">±1·SE = ±${se.toFixed(2)}</text>
+          <text x="644" y="37" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="600" fill="#24573e">[${(MU - se).toFixed(1)}, ${(MU + se).toFixed(1)}]</text>
+
+          <!-- Banda ±1·SE sobre el eje -->
+          <rect x="${seL.toFixed(1)}" y="58" width="${Math.max(2, seR - seL).toFixed(1)}" height="134" fill="#24573e" fill-opacity="0.08"/>
+          <line x1="${seL.toFixed(1)}" y1="58" x2="${seR.toFixed(1)}" y2="58" stroke="#24573e" stroke-width="1.3"/>
+          <line x1="${seL.toFixed(1)}" y1="55" x2="${seL.toFixed(1)}" y2="61" stroke="#24573e" stroke-width="1.3"/>
+          <line x1="${seR.toFixed(1)}" y1="55" x2="${seR.toFixed(1)}" y2="61" stroke="#24573e" stroke-width="1.3"/>
+
+          ${barsSvg}
+          <path d="${lineR}" fill="none" stroke="#24573e" stroke-width="2" stroke-linejoin="round"/>
+          <line x1="${xMuR.toFixed(1)}" y1="56" x2="${xMuR.toFixed(1)}" y2="192" stroke="#231e16" stroke-width="1" stroke-dasharray="4 3"/>
+          <text x="${xMuR.toFixed(1)}" y="51" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">μ_x̄ = 50</text>
+          ${total === 0 ? `<rect x="442" y="116" width="228" height="22" rx="3" fill="#fbf9f3" fill-opacity="0.94" stroke="#d4cec0" stroke-width="0.8"/><text x="556" y="130" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#6c6558">0 muestras aún — pulsa Lanzar</text>` : ''}
+          ${renderAxis(mapXR, rx0, rx1)}
+          <text x="556" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Media muestral x̄ (9 canales · ancho 4)</text>
+        </svg>
+
+        <div class="tlc-pop-bar">
+          <span>Forma de población madre:</span>
+          <div class="tlc-pop-btns" role="group" aria-label="Elegir distribución madre">
+            ${POP_ORDER.map(pKey => `
+              <button type="button" class="tlc-pop-btn" data-pop="${pKey}" aria-pressed="${st.pop === pKey}">${POP_META[pKey].short}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="tlc-check-strip">
+          <div class="tlc-check-pill ok">
+            <strong>Centro (Media de medias vs. <span class="sym">μ</span>)</strong>
+            x̄̄ empírica = ${empMean != null ? empMean.toFixed(2) : '—'} vs. μ teórica = 50.00
+          </div>
+          <div class="tlc-check-pill">
+            <strong>Dispersión (Desvío <span class="sym">s_x̄</span> vs. <span class="sym">σ/√n</span>)</strong>
+            ${ratioSd} · Contracción 1/√${n} = ${(1 / Math.sqrt(n)).toFixed(3)}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's3_01_tlc',
+      semester: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
+      stepLabel: 'Pieza 1 de 3',
+      title: 'Teorema del Límite Central y Distribuciones',
+      subtitle: 'Experimenta por qué la media de las muestras tiende a una campana Normal aunque la población madre sea asimétrica o bimodal.',
+      intuition: 'Ningún tiempo de ciclo ni cota individual sale idéntica, pero el promedio de n observaciones se concentra y se vuelve predecible: su dispersión se contrae por 1/√n sin importar la forma rara del proceso original.',
+      prev: { label: 'Pieza 3 · Balance de Materia', href: '../semestre-01-02/03-balance-materia.html' },
+      next: { label: 'Pieza 5 · Estudio de Tiempos', href: '02-estudio-tiempos.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'n',
+          label: 'Tamaño de muestra (n)',
+          min: 1, max: 30, step: 1, unit: 'obs',
+          format: v => `${Number(v).toFixed(0)} obs`,
+          onChange: (st) => {
+            st.nChanged = true;
+            st.userInteracted = true;
+            resetSamples(st, true);
+          }
+        },
+        {
+          key: 'sigma',
+          label: 'Desviación poblacional (σ)',
+          min: 2, max: 12, step: 1, unit: 'u',
+          format: v => `${Number(v).toFixed(0)} u`,
+          onChange: (st) => {
+            st.sigmaChanged = true;
+            st.userInteracted = true;
+            resetSamples(st, true);
+          }
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_individual',
+          title: 'Por qué ningún ciclo sale igual',
+          summary: 'Con n = 1, el promedio es el dato individual y calca la población rara.',
+          body: `
+            <p>En planta real los tiempos de ciclo o cotas casi nunca son normales: suelen tener cola larga a la derecha (<strong>Sesgada →</strong>) por microparadas, o dos picos (<strong>Bimodal</strong>) cuando operan dos turnos o moldes distintos.</p>
+            <p>Si tomas muestras de tamaño <code>n = 1</code>, promediar un solo dato no cancela la asimetría: los 9 canales copian la forma original.</p>
+          `,
+          buttonLabel: 'Cargar escena (Sesgada →, n = 1)',
+          apply: (st) => {
+            st.pop = 'skewed';
+            st.n = 1;
+            st.sigma = 6;
+            st.didSingleSample = false;
+            st.userInteracted = true;
+            resetSamples(st, true);
+          },
+          challengeTitle: 'Reto 1 · Observa la forma original',
+          challengeText: 'Con <code>n = 1</code>, pulsa <strong>Lanzar 50 muestras</strong> (o lanza con <code>n = 1</code>) para llenar los canales y ver que el histograma calca la población madre sesgada o bimodal.',
+          check: st => !!st.didSingleSample && st.n === 1 && st.samples.length >= 20,
+          feedback: st => `n actual = ${st.n} (req. n = 1) · Muestras con n=1: ${st.n === 1 ? st.samples.length : 0}/20`
+        },
+        {
+          id: 'l2_tlc',
+          title: 'La magia de promediar (TLC)',
+          summary: 'Desde n ≥ 10, los extremos altos y bajos se compensan y emerge la campana.',
+          body: `
+            <p>Cuando cada muestra promedia <code>n</code> observaciones independientes, es muy improbable que las <code>n</code> caigan todas en la cola derecha o en un solo pico.</p>
+            <p>Incluso partiendo de una población <strong>Sesgada</strong> o <strong>Bimodal</strong>, la distribución de las medias <code>x̄</code> converge hacia una <strong>Normal N(μ, σ/√n)</strong> centrada en <code>μ = 50</code>.</p>
+          `,
+          buttonLabel: 'Cargar población Bimodal (n = 12)',
+          apply: (st) => {
+            st.pop = 'bimodal';
+            st.n = 12;
+            st.sigma = 6;
+            st.userInteracted = true;
+            resetSamples(st, true);
+          },
+          challengeTitle: 'Reto 2 · Haz emerger la campana',
+          challengeText: 'Elige población <strong>Sesgada →</strong> o <strong>Bimodal</strong>, fija <code>n ≥ 10</code> y acumula al menos <strong>50 muestras</strong> para observar la campana Normal en los canales 3D y en el gráfico.',
+          check: st => (st.pop === 'skewed' || st.pop === 'bimodal') && st.n >= 10 && st.samples.length >= 50,
+          feedback: st => `Población: ${POP_META[st.pop].short} · n = ${st.n} (req. ≥ 10) · Muestras = ${st.samples.length}/50`
+        },
+        {
+          id: 'l3_raiz',
+          title: 'La ley de la raíz cuadrada (σ/√n)',
+          summary: 'Para dividir el error estándar a la mitad necesitas cuadruplicar n.',
+          body: `
+            <p>El desvío estándar de la media muestral no cae como <code>1/n</code>, sino como <code>σ_x̄ = σ / √n</code>.</p>
+            <p>Por eso pasar de <code>n = 4</code> a <code>n = 16</code> (4 veces más muestras) reduce el error estándar exactamente a la mitad (del <code>50%</code> al <code>25%</code> de <code>σ</code>).</p>
+          `,
+          buttonLabel: 'Cargar comparación inicial (n = 4, σ = 8)',
+          apply: (st) => {
+            st.pop = 'skewed';
+            st.n = 4;
+            st.sigma = 8;
+            st.userInteracted = true;
+            resetSamples(st, true);
+            launchSamples(st, 25, false);
+          },
+          challengeTitle: 'Reto 3 · Contrae el error al 25% de σ',
+          challengeText: 'Sube el tamaño de muestra a <code>n ≥ 16</code> para contraer <code>σ/√n ≤ 0.25·σ</code> (la mitad que con <code>n = 4</code>) y lanza al menos <strong>25 muestras</strong>.',
+          check: st => {
+            const se = st.sigma / Math.sqrt(st.n);
+            return st.n >= 16 && se <= 0.25 * st.sigma + 1e-9 && st.samples.length >= 25;
+          },
+          feedback: st => {
+            const se = st.sigma / Math.sqrt(st.n);
+            return `n = ${st.n} (req. ≥ 16) · σ/√n = ${se.toFixed(2)} vs 0.25·σ = ${(0.25 * st.sigma).toFixed(2)} · Muestras: ${st.samples.length}/25`;
+          }
+        },
+        {
+          id: 'l4_reto',
+          title: 'Reto de precisión de muestreo',
+          summary: 'Controla un proceso muy disperso (σ ≥ 8) mediante tamaño de muestra.',
+          body: `
+            <p>Cuando no puedes reducir todavía la variabilidad intrínseca de una máquina antigua (<code>σ ≥ 8</code>), puedes controlar la incertidumbre de tu estimación de la media eligiendo un tamaño de muestra suficiente.</p>
+            <p>Activa <strong>Rayos X</strong> si deseas inspeccionar los servos de compuerta y el bus óptico mientras clasificas las muestras.</p>
+          `,
+          buttonLabel: 'Cargar proceso ruidoso (σ = 10, n = 4)',
+          apply: (st) => {
+            st.pop = 'bimodal';
+            st.sigma = 10;
+            st.n = 4;
+            st.userInteracted = true;
+            resetSamples(st, true);
+          },
+          challengeTitle: 'Reto 4 · Meta de error estándar ≤ 2.00',
+          challengeText: 'Con un proceso disperso (<code>σ ≥ 8</code>), sube <code>n</code> hasta lograr <strong><code>σ/√n ≤ 2.00</code></strong> y acumula al menos <strong>50 muestras</strong> para comprobar la concentración en los canales centrales.',
+          check: st => {
+            const se = st.sigma / Math.sqrt(st.n);
+            return st.sigma >= 8 && se <= 2.0 + 1e-9 && st.samples.length >= 50;
+          },
+          feedback: st => {
+            const se = st.sigma / Math.sqrt(st.n);
+            return `σ = ${st.sigma} (req. ≥ 8) · σ/√n = ${se.toFixed(2)} (meta ≤ 2.00) · Muestras: ${st.samples.length}/50`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const stats = computeStats(st);
+        const factor = 1 / Math.sqrt(stats.n);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Teorema del Límite Central (TLC)</div>
+            <div>Para muestras i.i.d. de tamaño <code>n</code> de cualquier población con media <code>μ = 50</code> y desvío <code>σ &lt; ∞</code>:</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Media de la distribución muestral:</strong><br>
+              <code>μ_x̄ = μ = 50.00</code> (estimador insesgado)
+            </div>
+            <div class="formula-var">
+              <strong>2. Error estándar de la media:</strong><br>
+              <code>σ_x̄ = σ / √n</code> = ${stats.sigma} / √${stats.n} = <strong>${stats.se.toFixed(2)}</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Factor de contracción por promediar:</strong><br>
+              <code>1 / √n</code> = 1 / √${stats.n} = <strong>${factor.toFixed(3)}</strong> (${(factor * 100).toFixed(1)}% de σ)
+            </div>
+            <div class="formula-var">
+              <strong>4. Aproximación Normal asintótica:</strong><br>
+              <code>x̄ ~ N(μ = 50, σ_x̄ = ${stats.se.toFixed(2)})</code> conforme crece <code>n</code>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k"><span class="sym">n</span> actual</div>
+              <div class="v">${stats.n} obs</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k"><span class="sym">σ</span> poblacional</div>
+              <div class="v">${stats.sigma.toFixed(1)} u</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Error estándar <span class="sym">σ/√n</span></div>
+              <div class="v">${stats.se.toFixed(2)} u</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Media empírica <span class="sym">x̄̄</span></div>
+              <div class="v">${stats.empMean != null ? stats.empMean.toFixed(2) : '—'}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const stats = computeStats(st);
+        const meta = POP_META[st.pop];
+        const shrinkPct = (100 / Math.sqrt(stats.n)).toFixed(0);
+        if (stats.n === 1) {
+          return `<strong>Sin promediar (n = 1 · ${meta.name}):</strong> el error estándar coincide con la población completa (<code>σ/√1 = ${stats.se.toFixed(2)}</code>). Con <strong>${stats.total}</strong> muestras en los canales, el histograma reproduce la forma original (${st.pop === 'bimodal' ? 'dos picos separados' : st.pop === 'skewed' ? 'pared izquierda abrupta y cola larga a la derecha' : 'meseta plana'}) sin volverse campana.`;
+        }
+        if (stats.total < 20) {
+          return `<strong>Muestra n = ${stats.n} (${meta.name}):</strong> la dispersión teórica de <code>x̄</code> ya se contrajo al <strong>${shrinkPct}%</strong> de <code>σ</code> (<code>SE = ${stats.se.toFixed(2)}</code>). Lleva <strong>${stats.total}</strong> muestras: lanza 50 muestras más para que la campana Normal se dibuje nítida sobre los canales centrales.`;
+        }
+        return `<strong>TLC en acción (n = ${stats.n} · ${stats.total} muestras de ${meta.name}):</strong> aunque la población madre sigue teniendo <code>σ = ${stats.sigma}</code>, el promedio contrae el error estándar a <strong>${stats.se.toFixed(2)}</strong> (${shrinkPct}% de <code>σ</code>) y concentra las medias en torno a <code>μ = 50</code>${stats.empMean != null ? ` (media empírica <code>x̄̄ = ${stats.empMean.toFixed(2)}</code>)` : ''}.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_tlc_forma',
+          q: 'Un torno CNC genera tiempos de ciclo fuertemente sesgados a la derecha (nunca por debajo de 44 s y con cola hasta 70 s). Si registras el promedio de n = 20 piezas por lote, ¿qué forma adopta la distribución de esos promedios?',
+          options: [
+            'Mantiene exactamente la misma asimetría exponencial sin importar el tamaño n.',
+            'Se aproxima a una campana Normal simétrica centrada en μ, con desvío σ/√20.',
+            'Se vuelve uniforme plana porque los tiempos altos y bajos tienen igual frecuencia.'
+          ],
+          answer: 1,
+          explain: 'Por el Teorema del Límite Central, al promediar n = 20 observaciones independientes los picos extremos raros se compensan con valores bajos, haciendo converger la media muestral x̄ hacia una Normal centrada en μ.'
+        },
+        {
+          id: 'q2_raiz_n',
+          q: 'Actualmente tomas muestras de n = 4 unidades y tu error estándar es σ/√4 = 3.0 s. ¿A qué tamaño de muestra n debes subir para reducir el error estándar a la mitad (1.5 s)?',
+          options: [
+            'n = 8 unidades (el doble de muestra).',
+            'n = 12 unidades (el triple de muestra).',
+            'n = 16 unidades (cuatro veces más muestra, porque √16 = 4 y 1/√16 = 1/4 vs 1/2).'
+          ],
+          answer: 2,
+          explain: 'Como el error estándar escala con 1/√n, para dividirlo por 2 se necesita aumentar n por 2² = 4 veces: pasar de n = 4 a n = 16.'
+        },
+        {
+          id: 'q3_sigma_vs_se',
+          q: '¿Qué diferencia práctica existe entre la desviación poblacional σ y el error estándar σ/√n?',
+          options: [
+            'σ mide cuánto varía una pieza o ciclo individual (fija del proceso), mientras σ/√n mide cuánto varía el promedio de n piezas.',
+            'σ desaparece cuando n > 30, mientras σ/√n aumenta conforme crecen las muestras.',
+            'Son exactamente la misma magnitud; solo cambia el nombre según si se usa tabla Z o t.'
+          ],
+          answer: 0,
+          explain: 'Promediar n datos no cambia la variabilidad física de cada pieza individual (σ), pero sí reduce la incertidumbre de la media muestral x̄ en proporción 1/√n.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Tolva superior',
+          role: 'Almacena gránulos individuales listos para caer; en Rayos X muestra el alimentador vibratorio y resorte dosificador.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(38, 38);
+            uiRef.flash(`Tolva alimentando lotes de n = ${st.n} observaciones (${POP_META[st.pop].name})`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Matriz deflectora y pines',
+          role: '3 compuertas deflectoras orientables + 3 filas de pines metálicos que modelan la forma de la población madre.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(45, 34);
+            uiRef.flash(`Compuertas configuradas en modo ${POP_META[st.pop].name}`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Canales 1–9 (Histograma 3D)',
+          role: '9 tolvas verticales de 4 unidades de ancho centradas en el canal 5 [48, 52) donde se ubica μ = 50.',
+          focus: (st, uiRef) => {
+            const stats = computeStats(st);
+            uiRef.camTo(52, 30);
+            uiRef.flash(`${stats.total} medias acumuladas en canales 1–9`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Consola digital lateral',
+          role: 'Monitor OLED con n, σ, error estándar SE = σ/√n y total de muestras M lanzadas.',
+          focus: (st, uiRef) => {
+            const stats = computeStats(st);
+            uiRef.camTo(18, 35);
+            uiRef.flash(`Consola: n=${stats.n} · σ=${stats.sigma} · SE=${stats.se.toFixed(2)}`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Bus óptico y servos (Rayos X)',
+          role: 'Servos traseros de las compuertas y 9 sensores LED bajo los canales conectados por bus óptico a la consola.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(50, 36);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X: servos de compuerta, alimentador y bus óptico inferior');
+          }
+        }
+      ],
+    });
+
+    /* ---------- Delegación para selector rápido de población en extraHTML ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pop]');
+        if (!btn || !ui) return;
+        const targetPop = btn.dataset.pop;
+        if (!POP_META[targetPop] || ui.st.pop === targetPop) return;
+        ui.st.pop = targetPop;
+        ui.st.popChanged = true;
+        ui.st.userInteracted = true;
+        resetSamples(ui.st, true);
+        ui.flash(`Población madre: ${POP_META[targetPop].name}`);
+        ui.render();
+      });
+    }
+
+    /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeGaltonScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: GALTON_BOUNDS,
+      inside: st => {
+        const stats = computeStats(st);
+        return [
+          { at: [39, 38, 78], text: 'ALIMENTADOR VIB.', on: !!st.pulse },
+          { at: [62, 26, 61], text: 'SERVOS COMPUERTA', on: st.popChanged || !!st.pulse },
+          { at: [46, 46, 27], text: 'CANALES 1–9', on: stats.total > 0 },
+          { at: [46, 38, 9],  text: 'BUS ÓPTICO', on: stats.total > 0 },
+          { at: [91, 38, 36], text: 'CONTADOR PCB', on: true },
+        ];
+      },
+      surface: st => {
+        const stats = computeStats(st);
+        return [
+          { at: [46, 38, 84], text: 'TOLVA', on: !!st.pulse },
+          { at: [46, 45, 60], text: 'MATRIZ DEFLECTORA', on: st.popChanged },
+          { at: [46, 48, 28], text: 'CANALES 1–9', on: stats.total > 0 },
+          { at: [92, 52, 46], text: 'CONSOLA SE', on: true },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '04',
+      turn: 'full',
+      title: 'Clasificador Galton · Teorema del Límite Central',
+      credit: false,
+      palette: 'cobalt',
+      size: [GALTON_W, GALTON_D, GALTON_H],
+      center: [56, 38],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const stats = computeStats(st);
+        return `${POP_META[st.pop].name} · n=${stats.n} · σ=${stats.sigma} · SE=${stats.se.toFixed(2)} · M=${stats.total} muestras`;
+      },
+
+      stats: st => {
+        const stats = computeStats(st);
+        return [
+          { label: 'ERROR ESTÁNDAR (SE)', value: stats.se.toFixed(2) },
+          { label: 'MUESTRAS LANZADAS', value: String(stats.total), small: true },
+          { label: 'POBLACIÓN MADRE', value: POP_META[st.pop].short, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Lanzar 1 muestra (n)',
+          onClick: (st, uiRef) => {
+            launchSamples(st, 1, true, uiRef);
+            const stats = computeStats(st);
+            uiRef.flash(`Muestra #${stats.total} (n=${stats.n}): x̄ = ${st.lastXBar.toFixed(2)}`);
+          }
+        },
+        {
+          label: 'Lanzar 50 muestras',
+          onClick: (st, uiRef) => {
+            launchSamples(st, 50, true, uiRef);
+            const stats = computeStats(st);
+            uiRef.flash(`+50 muestras · Total M=${stats.total} · x̄̄=${stats.empMean.toFixed(2)}`);
+          }
+        },
+        {
+          label: 'Cambiar población',
+          onClick: (st, uiRef) => cyclePopulation(st, uiRef)
+        },
+        {
+          label: 'Reiniciar canales',
+          onClick: (st, uiRef) => {
+            st.userInteracted = true;
+            resetSamples(st, true);
+            uiRef.flash('Canales reiniciados (0 muestras)');
+          }
+        }
+      ],
+
+      acts: {
+        tolva: (st, _el, uiRef) => {
+          launchSamples(st, 1, true, uiRef);
+          const stats = computeStats(st);
+          uiRef.flash(`Tolva: muestra #${stats.total} (n=${stats.n}) → x̄ = ${st.lastXBar.toFixed(2)}`);
+        },
+        matriz: (st, _el, uiRef) => cyclePopulation(st, uiRef),
+        canales: (st, _el, uiRef) => {
+          launchSamples(st, 50, true, uiRef);
+          const stats = computeStats(st);
+          uiRef.flash(`Canales: +50 muestras (M=${stats.total} · SE=${stats.se.toFixed(2)})`);
+        },
+        consola: (st, _el, uiRef) => {
+          const stats = computeStats(st);
+          uiRef.flash(`Consola: n=${stats.n} · σ=${stats.sigma} · σ/√n=${stats.se.toFixed(2)} · M=${stats.total}`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('pop') && POP_META[q.get('pop')]) st.pop = q.get('pop');
+        if (q.has('n')) st.n = clampVal(Math.round(+q.get('n') || 5), 1, 30);
+        if (q.has('sigma')) st.sigma = clampVal(Math.round(+q.get('sigma') || 6), 2, 12);
+        st.seed = seedFor(st.pop, st.n, st.sigma);
+        const initCount = q.has('samples')
+          ? clampVal(parseInt(q.get('samples'), 10) || 0, 0, MAX_SAMPLES)
+          : 18;
+        st.samples = [];
+        if (initCount > 0) launchSamples(st, initCount, false);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const stats = computeStats(st);
+      return `Rayos X activo: alimentador vibratorio en tolva (n=${stats.n}), 3 servos orientando compuertas (${POP_META[st.pop].name}), 9 barras LED de sensores ópticos y bus hacia el contador (SE=${stats.se.toFixed(2)}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
