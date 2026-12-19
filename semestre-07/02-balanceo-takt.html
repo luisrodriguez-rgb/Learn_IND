@@ -1,0 +1,1518 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Balanceo de Línea y Takt Time — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .bal-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .bal-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .bal-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .bal-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .bal-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .bal-mode-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .bal-mode-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .bal-mode-btn {
+      font: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 3px 9px;
+      cursor: pointer;
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    .bal-mode-btn:hover {
+      border-color: var(--ink);
+      background: rgba(35, 30, 22, 0.05);
+    }
+    .bal-mode-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+    .bal-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .bal-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .bal-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .bal-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .bal-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .bal-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .bal-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .bal-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .bal-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+      #lab-root .cf-host header h1,
+      #lab-root .cf-host .mcap {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        max-width: 100%;
+      }
+      #lab-root .cf-host .actions .stepwrap,
+      #lab-root .cf-host .actions .act {
+        max-width: 100%;
+        white-space: normal;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Línea de Ensamble Modular de 5 Estaciones y Plano Láser Takt (Colorfigures 3D)
+       Verdad física de piezas y separación 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Piso de planta (LINE_BRD: x=4..128, y=10..62, z=0..4) con franja frontal de seguridad.
+       2. Consola Metrónomo Takt de entrada (x=5.2..11.2, y=31..47, z=4..30):
+          - Pantalla frontal (+y) y lateral (-x) con TT en segundos y demanda.
+          - Rayos X: péndulo de latón y placa osciladora de cuarzo alimentando el bus bajo la banda.
+       3. Pórtico Láser Takt Time (4 columnas en esquinas x=11.5..13.8 y x=118.2..120.5;
+          y=26.2..28.8 atrás y y=48.2..50.8 adelante; travesaño superior z=70..72.5):
+          - Rieles emisores móviles y plano láser horizontal translúcido a altura z = 19 + TT * SEC_Z.
+          - Dividido en láminas y rieles por bahía y puente para que toda torre de tareas
+            sobrecargada atraviese limpiamente el plano láser sin artefactos desde los 360°.
+       4. 5 Bahías Modulares (S1..S5, cx = 23 + i*21.5, ancho 17u, puentes de 4.5u):
+          - Estaciones activas (1..n_est) en y=31..47: zócalo (z=4..15), cama transportadora (z=15..19),
+            torre física de tareas apiladas T1..T6 proporcional a segundos (0.48 u/s) y mástil
+            Andon trasero (y=25.5..28.5, z=4..69) en rojo si t_i > TT o verde si t_i <= TT.
+          - Rayos X: revela servo/PCB bajo cada estación, red de cables de precedencia entre bahías
+            y volumen translúcido de tiempo ocioso (C_max - t_i) sobre estaciones bajo C_max.
+          - Estaciones inactivas (> n_est): módulo gris retraído/aparcado al fondo (y=13..24)
+            dejando solo el puente de paso sobre la línea principal (y=34..44).
+       5. Pórtico de Salida Turno (x=120.8..126.8, y=31..47, z=4..32):
+          - Muestra capacidad real capTurno = floor(28800 / C_max) u/turno y estado de cumplimiento.
+       ============================================================ */
+
+    const T_DISP = 28800; // 480 min * 60 s
+    const SUM_T = 120;
+    const SEC_Z = 0.48;   // Escala vertical en 3D: 1 s = 0.48 u
+
+    const TASKS = [
+      { id: 'T1', name: 'Chasis base',      dur: 24, preds: [],           color: '#5c88c9' },
+      { id: 'T2', name: 'Montaje motor',    dur: 28, preds: ['T1'],       color: '#eab135' },
+      { id: 'T3', name: 'Arnés eléctrico',  dur: 16, preds: ['T1'],       color: '#58b895' },
+      { id: 'T4', name: 'Alineación polea', dur: 22, preds: ['T2'],       color: '#e57b58' },
+      { id: 'T5', name: 'Panel control',    dur: 14, preds: ['T3'],       color: '#957cc4' },
+      { id: 'T6', name: 'Prueba final',     dur: 16, preds: ['T4', 'T5'], color: '#7db06a' },
+    ];
+    const TASK_MAP = Object.fromEntries(TASKS.map(t => [t.id, t]));
+
+    const ASSIGNMENTS = {
+      unbalanced: {
+        2: [['T1', 'T2', 'T3', 'T4'], ['T5', 'T6']],
+        3: [['T1', 'T2'], ['T3', 'T4'], ['T5', 'T6']],
+        4: [['T1', 'T2'], ['T3'], ['T4'], ['T5', 'T6']],
+        5: [['T1', 'T2'], ['T3'], ['T4'], ['T5'], ['T6']],
+      },
+      balanced: {
+        2: [['T1', 'T2', 'T3'], ['T4', 'T5', 'T6']],
+        3: [['T1', 'T3'], ['T2', 'T5'], ['T4', 'T6']],
+        4: [['T1'], ['T2'], ['T3', 'T5'], ['T4', 'T6']],
+        5: [['T1'], ['T2'], ['T3', 'T5'], ['T4'], ['T6']],
+      },
+    };
+
+    const STN_COLORS = [
+      { bg: '#dce8f9', border: '#2e5a9e', ink: '#1d3c6e', label: 'S1' },
+      { bg: '#faecc8', border: '#9c6610', ink: '#6b4405', label: 'S2' },
+      { bg: '#daf0e4', border: '#24573e', ink: '#1a422e', label: 'S3' },
+      { bg: '#f8e0d8', border: '#9c3c24', ink: '#712614', label: 'S4' },
+      { bg: '#ebe3f7', border: '#5c3f8c', ink: '#3f2866', label: 'S5' },
+    ];
+
+    const LINE_W = 134;
+    const LINE_D = 72;
+    const LINE_H = 78;
+    const LINE_BRD = [0, 10, 132, 62, 4, 5];
+    const LINE_BTOP = boardTop(...LINE_BRD);
+    const LINE_BOUNDS = [1.8, 130, 13, 52, 4, 72];
+
+    const M_STEEL   = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS   = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_EMERALD = { l: '#56b881', m: '#368a5b', d: '#1d4f34' };
+    const M_COPPER  = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_ALERT   = matOf('#e2483d');
+    const M_OK      = matOf('#43c25c');
+    const M_PARK    = { l: '#b8b4aa', m: '#948f85', d: '#6c685f' };
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const lerpNum = (a, b, t) => a + (b - a) * t;
+
+    function computeBalance(st) {
+      const demanda = clampVal(Math.round(Number(st.demanda) || 600), 360, 960);
+      const n_est = clampVal(Math.round(Number(st.n_est) || 4), 2, 5);
+      const balanced = !!st.balanced;
+      const plan = (balanced ? ASSIGNMENTS.balanced : ASSIGNMENTS.unbalanced)[n_est];
+      const stations = plan.map((taskIds, idx) => {
+        const tasks = taskIds.map(id => TASK_MAP[id]);
+        const time = tasks.reduce((acc, t) => acc + t.dur, 0);
+        return { idx: idx + 1, label: `S${idx + 1}`, taskIds, tasks, time };
+      });
+      const TT = T_DISP / demanda;
+      const N_min = Math.ceil(SUM_T / TT);
+      const stationTimes = stations.map(s => s.time);
+      const C_max = Math.max(...stationTimes);
+      const eff = (SUM_T / (n_est * C_max)) * 100;
+      const capTurno = Math.floor(T_DISP / C_max);
+      const meetsTakt = C_max <= TT + 1e-6;
+      const overloadList = stations.filter(s => s.time > TT + 1e-6);
+      const bottleneckList = stations.filter(s => s.time === C_max);
+      const idleTotal = n_est * C_max - SUM_T;
+      const balanceLoss = 100 - eff;
+      const taskStation = {};
+      stations.forEach(stn => stn.taskIds.forEach(id => { taskStation[id] = stn.idx; }));
+      return {
+        demanda, n_est, balanced, stations, stationTimes,
+        TT, N_min, C_max, eff, capTurno, meetsTakt,
+        overloadList, bottleneckList, idleTotal, balanceLoss, taskStation,
+      };
+    }
+
+    let animSeq = 0;
+    function triggerLineAnim(st, uiRef) {
+      if (!uiRef) return;
+      const bal = computeBalance(st);
+      const startTT = st.visTT != null ? st.visTT : bal.TT;
+      const targetTT = bal.TT;
+      const id = ++animSeq;
+      st.animFromTT = startTT;
+      st.animToTT = targetTT;
+      st.animT = 0;
+      uiRef.animate(dt => {
+        if (id !== animSeq) return false;
+        st.animT = Math.min(1, st.animT + dt / 0.58);
+        const e = ease(st.animT);
+        st.visTT = lerpNum(st.animFromTT, st.animToTT, e);
+        if (st.animT >= 1) {
+          st.visTT = st.animToTT;
+          st.animT = 1;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades 3D ---------- */
+    function txFace(pt3, uDir, vDir, str, size, col = INK, weight = 700) {
+      const o = P(pt3[0], pt3[1], pt3[2]);
+      return `<text transform="${txM(o, Dv(...uDir), Dv(...vDir))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, matObj, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (!vis(nr)) {
+          const colHex = mix(toneI(nr.map(v => -v), matObj), '#f2efe7', 0.56);
+          out += fill(pd(quad), colHex);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function dashedBoxWire(x0, y0, z0, x1, y1, z1, strokeCol = '#2a5885', fillCol = '#cfe4f2', fillAlpha = 0.22) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, 1],  [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (vis(nr)) {
+          const d = pd(quad);
+          out += fill(d, fillCol, `opacity="${f(fillAlpha)}"`);
+          out += `<path d="${d}" fill="none" stroke="${strokeCol}" stroke-width="0.9" stroke-dasharray="2.4 2.0" stroke-linejoin="round"/>`;
+        }
+      }
+      return out;
+    }
+
+    /* ---------- Módulos 3D ---------- */
+
+    // 1. Consola Metrónomo Takt de entrada (x=1.8..8.2, y=32..48, z=4..29)
+    function renderMetronomeUnit(st, bal, palMat, xrK) {
+      const x0 = 1.8, x1 = 8.2, y0 = 32.0, y1 = 48.0, z0 = 4.0, z1 = 29.0;
+
+      const renderInternalMech = () => {
+        let ins = '';
+        // Placa de cuarzo osciladora + bus hacia la banda (+x)
+        ins += box(2.8, 35.0, 5.2, 7.2, 45.0, 8.2, M_EMERALD, toneI, 0.7);
+        ins += rod([6.8, 39.0, 8.8], [8.2, 39.0, 8.8], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        // Reloj péndulo metrónomo vertical en latón y acero
+        ins += cyl(5.0, 39.5, 8.2, 11.2, 1.8, M_BRASS, toneI, 0.75, 14);
+        ins += rod([5.0, 39.5, 11.2], [5.0, 38.0, 22.8], 0.65, M_STEEL, toneI, 0.65, 0.65, 10);
+        ins += cyl(5.0, 38.0, 18.0, 21.0, 1.6, M_BRASS, toneI, 0.7, 14);
+        ins += cyl(5.0, 39.5, 22.4, 24.4, 1.2, M_ALERT, toneI, 0.65, 12);
+        return ins;
+      };
+
+      const renderExteriorFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[2.0, y1 + 0.14, 14.2], [8.0, y1 + 0.14, 14.2], [8.0, y1 + 0.14, 26.8], [2.0, y1 + 0.14, 26.8]], '#1d2a26', 0.9);
+          det += txFace([5.0, y1 + 0.28, 22.8], [1, 0, 0], [0, 0, -1], 'TT', 1.9, '#f4b829', 800);
+          det += txFace([5.0, y1 + 0.28, 17.8], [1, 0, 0], [0, 0, -1], `${bal.TT.toFixed(1)}s`, 1.55, '#8af0ae', 800);
+          det += txFace([5.0, y1 + 0.28, 9.2], [1, 0, 0], [0, 0, -1], 'TAKT', 1.75, INK, 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, 33.2, 14.0], [x0 - 0.14, 46.8, 14.0], [x0 - 0.14, 46.8, 26.2], [x0 - 0.14, 33.2, 26.2]], '#1d2a26', 0.9);
+          det += txFace([x0 - 0.28, 40.0, 22.2], [0, 1, 0], [0, 0, -1], `TAKT ${bal.TT.toFixed(1)}s`, 2.05, '#8af0ae', 800);
+          det += txFace([x0 - 0.28, 40.0, 17.2], [0, 1, 0], [0, 0, -1], `${bal.demanda} u/t`, 1.95, '#f4b829', 700);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[2.6, y0 - 0.14, 14.5], [7.2, y0 - 0.14, 14.5], [7.2, y0 - 0.14, 25.5], [2.6, y0 - 0.14, 25.5]], DARK.m, 0.7);
+          det += txFace([4.9, y0 - 0.28, 19.5], [-1, 0, 0], [0, 0, -1], 'CLK', 2.2, '#eef0f0', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let out = '';
+      if (xrK <= 0.02) {
+        out = box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.0)
+          + cyl(5.0, 40.0, z1, z1 + 1.4, 2.0, bal.meetsTakt ? M_OK : M_ALERT, toneI, 0.85, 16)
+          + renderExteriorFaces(1)
+          + hullInk(pts8, 1.8);
+      } else {
+        const nearA = 1 - 0.78 * xrK;
+        out = boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.42 * xrK)
+          + `<g opacity="${f(xrK)}">${renderInternalMech()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 0.9)}</g>`
+          + cyl(5.0, 40.0, z1, z1 + 1.4, 2.0, bal.meetsTakt ? M_OK : M_ALERT, toneI, 0.85, 16)
+          + renderExteriorFaces(nearA)
+          + hullInk(pts8, 1.8);
+      }
+      return act('metronomo', out);
+    }
+
+    // 2. Pórtico de Salida Turno (x=123.6..130.0, y=32..48, z=4..29)
+    function renderExitGateUnit(st, bal, palMat, xrK) {
+      const x0 = 123.6, x1 = 130.0, y0 = 32.0, y1 = 48.0, z0 = 4.0, z1 = 29.0;
+      const statusMat = bal.meetsTakt ? M_OK : M_ALERT;
+      const statusCol = bal.meetsTakt ? '#8af0ae' : '#ff8c7d';
+
+      const renderInternalExit = () => {
+        let ins = '';
+        ins += box(124.6, 35.0, 5.2, 128.8, 45.0, 8.2, M_EMERALD, toneI, 0.7);
+        ins += rod([123.6, 39.0, 8.8], [126.8, 39.0, 8.8], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        ins += cyl(126.8, 40.0, 8.2, 16.5, 1.6, M_STEEL, toneI, 0.75, 14);
+        ins += box(125.0, 36.5, 16.5, 128.6, 43.5, 22.0, DARK, toneI, 0.7);
+        return ins;
+      };
+
+      const renderExteriorExit = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[123.8, y1 + 0.14, 14.2], [129.8, y1 + 0.14, 14.2], [129.8, y1 + 0.14, 26.8], [123.8, y1 + 0.14, 26.8]], '#1d2a26', 0.9);
+          det += txFace([126.8, y1 + 0.28, 22.8], [1, 0, 0], [0, 0, -1], `${bal.capTurno}`, 1.75, statusCol, 800);
+          det += txFace([126.8, y1 + 0.28, 17.8], [1, 0, 0], [0, 0, -1], 'u/t', 1.55, '#eef0f0', 700);
+          det += txFace([126.8, y1 + 0.28, 9.2], [1, 0, 0], [0, 0, -1], 'OUT', 1.75, INK, 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.14, 33.2, 14.0], [x1 + 0.14, 46.8, 14.0], [x1 + 0.14, 46.8, 26.2], [x1 + 0.14, 33.2, 26.2]], '#1d2a26', 0.9);
+          det += txFace([x1 + 0.28, 40.0, 22.2], [0, -1, 0], [0, 0, -1], `${bal.capTurno} u/t`, 2.05, statusCol, 800);
+          det += txFace([x1 + 0.28, 40.0, 17.2], [0, -1, 0], [0, 0, -1], bal.meetsTakt ? 'CUMPLE' : 'DEFICIT', 1.95, bal.meetsTakt ? '#43c25c' : '#e2483d', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[124.5, y0 - 0.14, 14.5], [129.0, y0 - 0.14, 14.5], [129.0, y0 - 0.14, 25.5], [124.5, y0 - 0.14, 25.5]], DARK.m, 0.7);
+          det += txFace([126.8, y0 - 0.28, 19.5], [-1, 0, 0], [0, 0, -1], 'OUT', 2.2, '#eef0f0', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let out = '';
+      if (xrK <= 0.02) {
+        out = box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.0)
+          + cyl(126.8, 40.0, z1, z1 + 2.8, 1.8, statusMat, toneI, 0.9, 16)
+          + renderExteriorExit(1)
+          + hullInk(pts8, 1.8);
+      } else {
+        const nearA = 1 - 0.78 * xrK;
+        out = boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.42 * xrK)
+          + `<g opacity="${f(xrK)}">${renderInternalExit()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 0.9)}</g>`
+          + cyl(126.8, 40.0, z1, z1 + 2.8, 1.8, statusMat, toneI, 0.9, 16)
+          + renderExteriorExit(nearA)
+          + hullInk(pts8, 1.8);
+      }
+      return act('salida', out);
+    }
+
+    // 3. Columnas del pórtico láser Takt divididas en Z alrededor de zTakt para 360° exacto
+    function pushGantryColumnParts(partList, x0, x1, y0, y1, zTakt, beamColMat) {
+      const zBot1 = zTakt - 1.4;
+      const zTop0 = zTakt + 1.4;
+      partList.push({
+        box: [[x0, y0, 4.0], [x1, y1, zBot1]],
+        svg: box(x0, y0, 4.0, x1, y1, zBot1, M_STEEL, toneI, 0.9),
+      });
+      partList.push({
+        box: [[x0 - 0.3, y0 - 0.3, zBot1], [x1 + 0.3, y1 + 0.3, zTop0]],
+        svg: box(x0 - 0.3, y0 - 0.3, zBot1, x1 + 0.3, y1 + 0.3, zTop0, beamColMat, toneI, 0.95),
+      });
+      partList.push({
+        box: [[x0, y0, zTop0], [x1, y1, 70.0]],
+        svg: box(x0, y0, zTop0, x1, y1, 70.0, M_STEEL, toneI, 0.9),
+      });
+    }
+
+    // 4. Rieles y lámina translúcida Takt Time por tramo X
+    function pushTaktPlaneSpan(partList, x0, x1, zTakt, isOverloadedSpan, lineHasAlert) {
+      const laserHex = isOverloadedSpan ? '#e2483d' : (lineHasAlert ? '#e88b52' : '#3eb88a');
+      const railMat = isOverloadedSpan ? M_ALERT : (lineHasAlert ? M_BRASS : M_OK);
+      const sheetAlpha = isOverloadedSpan ? 0.24 : 0.16;
+
+      // Riel trasero (y = 29.0..30.6)
+      partList.push({
+        box: [[x0, 29.0, zTakt - 0.65], [x1, 30.6, zTakt + 0.65]],
+        svg: box(x0, 29.0, zTakt - 0.65, x1, 30.6, zTakt + 0.65, railMat, toneI, 0.7),
+      });
+
+      // Lámina láser translúcida (y = 30.6..48.0)
+      const sheetPts = on(PZ(zTakt), rectUV(x0, 30.6, x1, 48.0));
+      let sheetSvg = fill(pd(sheetPts), laserHex, `opacity="${f(sheetAlpha)}"`);
+      sheetSvg += `<path d="${pd([[x0, 30.6, zTakt], [x1, 30.6, zTakt]], false)}" fill="none" stroke="${laserHex}" stroke-width="0.9" opacity="0.8"/>`;
+      sheetSvg += `<path d="${pd([[x0, 48.0, zTakt], [x1, 48.0, zTakt]], false)}" fill="none" stroke="${laserHex}" stroke-width="0.9" opacity="0.8"/>`;
+      partList.push({
+        box: [[x0, 30.6, zTakt - 0.12], [x1, 48.0, zTakt + 0.12]],
+        svg: `<g pointer-events="none">${sheetSvg}</g>`,
+      });
+
+      // Riel delantero (y = 48.0..49.6)
+      partList.push({
+        box: [[x0, 48.0, zTakt - 0.65], [x1, 49.6, zTakt + 0.65]],
+        svg: box(x0, 48.0, zTakt - 0.65, x1, 49.6, zTakt + 0.65, railMat, toneI, 0.7),
+      });
+    }
+
+    // 5. Bloque vertical dividido en zTakt para que cualquier torre que sobrepase el Takt
+    //    pinte su base debajo del plano láser y su sobrecarga encima del plano láser en los 360°
+    function pushZSplitPart(partList, x0, y0, z0, x1, y1, z1, zTakt, renderSegmentFn) {
+      if (z1 - z0 < 0.22) return;
+      const gap = 0.13;
+      if (z1 <= zTakt - gap) {
+        partList.push({
+          box: [[x0, y0, z0], [x1, y1, z1]],
+          svg: renderSegmentFn(z0, z1, false, true, true),
+        });
+      } else if (z0 >= zTakt + gap) {
+        partList.push({
+          box: [[x0, y0, z0], [x1, y1, z1]],
+          svg: renderSegmentFn(z0, z1, true, true, true),
+        });
+      } else if (z1 <= zTakt + gap) {
+        const zTopClamped = Math.max(z0 + 0.2, zTakt - gap);
+        partList.push({
+          box: [[x0, y0, z0], [x1, y1, zTopClamped]],
+          svg: renderSegmentFn(z0, zTopClamped, false, true, true),
+        });
+      } else if (z0 >= zTakt - gap) {
+        const zBotClamped = Math.min(z1 - 0.2, zTakt + gap);
+        partList.push({
+          box: [[x0, y0, zBotClamped], [x1, y1, z1]],
+          svg: renderSegmentFn(zBotClamped, z1, true, true, true),
+        });
+      } else {
+        const loTop = zTakt - gap;
+        const hiBot = zTakt + gap;
+        partList.push({
+          box: [[x0, y0, z0], [x1, y1, loTop]],
+          svg: renderSegmentFn(z0, loTop, false, true, false),
+        });
+        partList.push({
+          box: [[x0, y0, hiBot], [x1, y1, z1]],
+          svg: renderSegmentFn(hiBot, z1, true, false, true),
+        });
+      }
+    }
+
+    // 6. Zócalo y banda de estación activa (x=sx0..sx1, y=31..47, z=4..19)
+    function renderActiveStationBase(sx0, sx1, cx, stn, bal, palMat, xrK) {
+      const y0 = 31.0, y1 = 47.0, z0 = 4.0, zSub = 15.0, zTop = 19.0;
+      const isOver = stn.time > bal.TT + 1e-6;
+      const badgeBg = isOver ? '#f6e2de' : '#e3efe8';
+      const badgeInk = isOver ? '#8c2a19' : '#24573e';
+
+      const renderInternalStation = () => {
+        let ins = '';
+        // PCB controlador de estación + motor de banda + bus de precedencia inferior
+        ins += box(cx - 5.2, 34.5, 5.2, cx + 5.2, 43.5, 7.6, M_EMERALD, toneI, 0.7);
+        ins += box(cx - 3.0, 35.5, 7.6, cx + 3.0, 42.5, 13.0, DARK, toneI, 0.7);
+        ins += rod([sx0, 39.0, 9.6], [sx1, 39.0, 9.6], 0.9, M_COPPER, toneI, 0.7, 0.9, 10);
+        return ins;
+      };
+
+      const renderBaseDetails = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[sx0 + 1.8, y1 + 0.14, 7.0], [sx1 - 1.8, y1 + 0.14, 7.0], [sx1 - 1.8, y1 + 0.14, 13.6], [sx0 + 1.8, y1 + 0.14, 13.6]], badgeBg, 0.8);
+          det += txFace([cx, y1 + 0.28, 10.6], [1, 0, 0], [0, 0, -1], `${stn.label} ${stn.time}s`, 2.45, badgeInk, 800);
+          det += shape([[sx0 + 0.8, y1 + 0.14, 15.6], [sx1 - 0.8, y1 + 0.14, 15.6], [sx1 - 0.8, y1 + 0.14, 18.2], [sx0 + 0.8, y1 + 0.14, 18.2]], isOver ? '#e2483d' : '#43c25c', 0.65);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[sx0 + 2.2, y0 - 0.14, 7.0], [sx1 - 2.2, y0 - 0.14, 7.0], [sx1 - 2.2, y0 - 0.14, 13.6], [sx0 + 2.2, y0 - 0.14, 13.6]], badgeBg, 0.8);
+          det += txFace([cx, y0 - 0.28, 10.6], [-1, 0, 0], [0, 0, -1], `${stn.label} ${stn.time}s`, 2.45, badgeInk, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const ptsSub = ptsOfBox(sx0, y0, z0, sx1, y1, zTop);
+      let subSvg = '';
+      if (xrK <= 0.02) {
+        subSvg = box(sx0, y0, z0, sx1, y1, zSub, palMat, tone, 0.95)
+          + box(sx0, y0, zSub, sx1, y1, zTop, DARK, toneI, 0.9)
+          + shape(on(PZ(zTop + 0.05), rectUV(sx0 + 0.8, 33.0, sx1 - 0.8, 45.0)), '#44403a', 0.65)
+          + renderBaseDetails(1)
+          + hullInk(ptsSub, 1.5);
+      } else {
+        const nearA = 1 - 0.76 * xrK;
+        subSvg = boxFarFaces(sx0, y0, z0, sx1, y1, zSub, palMat, 0.38 * xrK)
+          + `<g opacity="${f(xrK)}">${renderInternalStation()}</g>`
+          + `<g opacity="${f(nearA)}">${box(sx0, y0, z0, sx1, y1, zSub, palMat, tone, 0.85) + box(sx0, y0, zSub, sx1, y1, zTop, DARK, toneI, 0.85) + shape(on(PZ(zTop + 0.05), rectUV(sx0 + 0.8, 33.0, sx1 - 0.8, 45.0)), '#44403a', 0.6)}</g>`
+          + renderBaseDetails(nearA)
+          + hullInk(ptsSub, 1.5);
+      }
+      return act('estacion', subSvg, `data-stn="${stn.idx}"`);
+    }
+
+    // 7. Torreta Andon trasera por estación (cx - 1.8..cx + 1.8, y=25.5..28.5, z=4..69)
+    function renderAndonMast(cx, isOver, isBottleNeck) {
+      const mMat = isOver ? M_ALERT : M_OK;
+      let out = '';
+      out += box(cx - 1.8, 25.5, 4.0, cx + 1.8, 28.5, 16.0, DARK, toneI, 0.8);
+      out += cyl(cx, 27.0, 16.0, 62.5, 1.15, M_STEEL, toneI, 0.9, 14);
+      out += cyl(cx, 27.0, 62.5, 68.5, 2.1, mMat, toneI, 1.0, 16);
+      if (isOver) {
+        const [bx, by] = P(cx, 27.0, 65.5);
+        out += `<circle cx="${f(bx)}" cy="${f(by)}" r="7.5" fill="#e2483d" opacity="0.22" pointer-events="none"/>`;
+      } else if (isBottleNeck) {
+        const [bx, by] = P(cx, 27.0, 65.5);
+        out += `<circle cx="${f(bx)}" cy="${f(by)}" r="6.2" fill="#43c25c" opacity="0.16" pointer-events="none"/>`;
+      }
+      return act('andon', out);
+    }
+
+    /* ---------- Escena 3D completa ---------- */
+    function makeLineScene(st, palMat) {
+      const xrK = ease(st.xr || 0);
+      const bal = computeBalance(st);
+      const effTT = st.visTT != null ? st.visTT : bal.TT;
+      const zTakt = 19.0 + effTT * SEC_Z;
+
+      let out = '';
+      // 1. Piso de planta
+      out += board(...LINE_BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre la plataforma (recortadas a LINE_BTOP)
+      const shadowList = [
+        // Entrada y salida
+        [[1.8, 32, 4], [8.2, 48, 4], [1.8, 32, 29], [8.2, 48, 29]],
+        [[123.6, 32, 4], [130.0, 48, 4], [123.6, 32, 29], [130.0, 48, 29]],
+        // Columnas del pórtico Takt
+        [[11.6, 26.2, 4], [13.8, 50.8, 4], [11.6, 26.2, 72], [13.8, 50.8, 72]],
+        [[118.2, 26.2, 4], [120.4, 50.8, 4], [118.2, 26.2, 72], [120.4, 50.8, 72]],
+      ];
+      for (let i = 0; i < 5; i++) {
+        const sx0 = 14.5 + i * 21.5;
+        const sx1 = sx0 + 17.0;
+        const cx = sx0 + 8.5;
+        if (i < bal.n_est) {
+          const stn = bal.stations[i];
+          const zTop = 19.0 + stn.time * SEC_Z;
+          shadowList.push([[sx0, 31, 4], [sx1, 47, 4], [cx - 5.6, 33.5, zTop], [cx + 5.6, 44.5, zTop]]);
+          shadowList.push([[cx - 2.0, 25.5, 4], [cx + 2.0, 28.5, 4], [cx - 2.0, 25.5, 68], [cx + 2.0, 28.5, 68]]);
+        } else {
+          shadowList.push([[sx0 + 1.5, 13, 4], [sx1 - 1.5, 24, 4], [sx0 + 1.5, 13, 25], [sx1 - 1.5, 24, 25]]);
+          shadowList.push([[sx0, 34, 15], [sx1, 44, 15], [sx0, 34, 19], [sx1, 44, 19]]);
+        }
+      }
+      out += clipTo(LINE_BTOP, shadowList.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Señalética de piso sobre la plataforma (después de sombras para no ser tapada)
+      out += line([[3.5, 54.0, 4.06], [128.5, 54.0, 4.06]], 0.9);
+      out += line([[3.5, 55.2, 4.06], [128.5, 55.2, 4.06]], 0.55);
+
+      // 4. Partes 3D ordenadas estrictamente por profundidad (byDepth con cajas disjuntas)
+      const partList = [];
+
+      // Consola Metrónomo entrada + Salida
+      partList.push({
+        box: [[1.8, 32.0, 4.0], [8.2, 48.0, 30.8]],
+        svg: renderMetronomeUnit(st, bal, palMat, xrK),
+      });
+      partList.push({
+        box: [[123.6, 32.0, 4.0], [130.0, 48.0, 32.0]],
+        svg: renderExitGateUnit(st, bal, palMat, xrK),
+      });
+
+      // Puentes de entrada y salida hacia S1 y desde S5 (pasan libres entre columnas)
+      partList.push({
+        box: [[8.2, 34.0, 4.0], [14.5, 44.0, 18.8]],
+        svg: (xrK > 0.02
+          ? `<g opacity="${f(1 - 0.68 * xrK)}">${box(8.2, 34.0, 15.0, 14.5, 44.0, 18.8, DARK, toneI, 0.8)}</g><g opacity="${f(xrK)}">${rod([8.2, 39.0, 8.8], [14.5, 39.0, 9.6], 0.9, M_COPPER, toneI, 0.7, 0.9, 10)}</g>`
+          : box(8.2, 34.0, 15.0, 14.5, 44.0, 18.8, DARK, toneI, 0.8)),
+      });
+      partList.push({
+        box: [[117.5, 34.0, 4.0], [123.6, 44.0, 18.8]],
+        svg: (xrK > 0.02
+          ? `<g opacity="${f(1 - 0.68 * xrK)}">${box(117.5, 34.0, 15.0, 123.6, 44.0, 18.8, DARK, toneI, 0.8)}</g><g opacity="${f(xrK)}">${rod([117.5, 39.0, 9.6], [123.6, 39.0, 8.8], 0.9, M_COPPER, toneI, 0.7, 0.9, 10)}</g>`
+          : box(117.5, 34.0, 15.0, 123.6, 44.0, 18.8, DARK, toneI, 0.8)),
+      });
+
+      // Pórtico Takt: 4 columnas divididas + travesaños laterales + viga superior trasera
+      const emitterMat = bal.meetsTakt ? M_OK : M_ALERT;
+      pushGantryColumnParts(partList, 11.6, 13.8, 26.2, 28.8, zTakt, emitterMat);
+      pushGantryColumnParts(partList, 11.6, 13.8, 48.2, 50.8, zTakt, emitterMat);
+      pushGantryColumnParts(partList, 118.2, 120.4, 26.2, 28.8, zTakt, emitterMat);
+      pushGantryColumnParts(partList, 118.2, 120.4, 48.2, 50.8, zTakt, emitterMat);
+
+      partList.push({
+        box: [[11.6, 26.2, 70.0], [13.8, 50.8, 72.4]],
+        svg: box(11.6, 26.2, 70.0, 13.8, 50.8, 72.4, DARK, toneI, 0.9),
+      });
+      partList.push({
+        box: [[118.2, 26.2, 70.0], [120.4, 50.8, 72.4]],
+        svg: box(118.2, 26.2, 70.0, 120.4, 50.8, 72.4, DARK, toneI, 0.9),
+      });
+      partList.push({
+        box: [[13.8, 26.2, 70.2], [118.2, 28.8, 72.2]],
+        svg: box(13.8, 26.2, 70.2, 118.2, 28.8, 72.2, M_STEEL, toneI, 0.85),
+      });
+
+      const lineHasAlert = !bal.meetsTakt;
+
+      // Puentes entre las 5 bahías (j=0..3)
+      for (let j = 0; j < 4; j++) {
+        const bx0 = 31.5 + j * 21.5;
+        const bx1 = bx0 + 4.5;
+        const bothActive = (j + 1) < bal.n_est;
+        let bridgeSvg = (xrK > 0.02
+          ? `<g opacity="${f(1 - 0.68 * xrK)}">${box(bx0, 34.0, 15.0, bx1, 44.0, 18.8, DARK, toneI, 0.8)}</g>`
+          : box(bx0, 34.0, 15.0, bx1, 44.0, 18.8, DARK, toneI, 0.8));
+        bridgeSvg += box(bx0 + 1.0, 36.2, 18.8, bx1 - 1.0, 41.8, 20.6, bothActive ? M_EMERALD : M_STEEL, toneI, 0.65);
+        if (xrK > 0.02) {
+          const linkCol = bothActive ? (bal.balanced ? M_EMERALD : M_COPPER) : M_PARK;
+          bridgeSvg += `<g opacity="${f(xrK)}">${rod([bx0, 39.0, 9.6], [bx1, 39.0, 9.6], 0.95, linkCol, toneI, 0.7, 0.95, 10)}</g>`;
+        }
+        partList.push({
+          box: [[bx0, 34.0, 4.0], [bx1, 44.0, 20.8]],
+          svg: bridgeSvg,
+        });
+        pushTaktPlaneSpan(partList, bx0, bx1, zTakt, false, lineHasAlert);
+      }
+
+      // 5 Bahías Modulares S1..S5
+      for (let i = 0; i < 5; i++) {
+        const sx0 = 14.5 + i * 21.5;
+        const sx1 = sx0 + 17.0;
+        const cx = sx0 + 8.5;
+
+        if (i >= bal.n_est) {
+          // Estación inactiva / aparcada al fondo (y = 13..24) + puente bypass en la línea (y = 34..44)
+          let parkSvg = box(sx0 + 1.5, 13.0, 4.0, sx1 - 1.5, 24.0, 19.0, M_PARK, toneI, 0.9);
+          parkSvg += box(sx0 + 3.0, 15.0, 19.0, sx1 - 3.0, 22.0, 21.5, DARK, toneI, 0.75);
+          parkSvg += cyl(cx, 18.5, 21.5, 31.0, 1.3, M_PARK, toneI, 0.8, 12);
+          if (vis([0, 1, 0])) {
+            parkSvg += txFace([cx, 24.2, 11.5], [1, 0, 0], [0, 0, -1], `S${i + 1} OFF`, 2.2, '#231e16', 700);
+          }
+          if (vis([0, -1, 0])) {
+            parkSvg += txFace([cx, 12.8, 11.5], [-1, 0, 0], [0, 0, -1], `S${i + 1} OFF`, 2.2, '#231e16', 700);
+          }
+          partList.push({
+            box: [[sx0 + 1.5, 13.0, 4.0], [sx1 - 1.5, 24.0, 31.0]],
+            svg: parkSvg,
+          });
+
+          // Puente bypass en y=34..44
+          let bypassSvg = box(sx0 + 1.5, 35.5, 4.0, sx0 + 3.5, 42.5, 15.0, M_STEEL, toneI, 0.75)
+            + box(sx1 - 3.5, 35.5, 4.0, sx1 - 1.5, 42.5, 15.0, M_STEEL, toneI, 0.75)
+            + box(sx0, 34.0, 15.0, sx1, 44.0, 18.8, M_PARK, toneI, 0.85);
+          if (xrK > 0.02) {
+            bypassSvg += `<g opacity="${f(xrK)}">${rod([sx0, 39.0, 9.6], [sx1, 39.0, 9.6], 0.8, M_PARK, toneI, 0.65, 0.8, 10)}</g>`;
+          }
+          partList.push({
+            box: [[sx0, 34.0, 4.0], [sx1, 44.0, 18.8]],
+            svg: bypassSvg,
+          });
+
+          pushTaktPlaneSpan(partList, sx0, sx1, zTakt, false, lineHasAlert);
+          continue;
+        }
+
+        const stn = bal.stations[i];
+        const isOver = stn.time > bal.TT + 1e-6;
+        const isBottle = stn.time === bal.C_max;
+
+        // 1. Mástil Andon trasero (y=25.5..28.5) + zapata inferior de acople (y=28.5..31.0, z=4..15)
+        partList.push({
+          box: [[cx - 1.8, 25.5, 4.0], [cx + 1.8, 28.5, 69.0]],
+          svg: renderAndonMast(cx, isOver, isBottle),
+        });
+        partList.push({
+          box: [[cx - 2.2, 28.5, 4.0], [cx + 2.2, 31.0, 15.0]],
+          svg: box(cx - 2.2, 28.5, 4.0, cx + 2.2, 31.0, 15.0, DARK, toneI, 0.8),
+        });
+
+        // 2. Zócalo + cama transportadora activa (y=31.0..47.0, z=4..19)
+        partList.push({
+          box: [[sx0, 31.0, 4.0], [sx1, 47.0, 19.0]],
+          svg: renderActiveStationBase(sx0, sx1, cx, stn, bal, palMat, xrK),
+        });
+
+        // 3. Plano láser Takt Time de la bahía (dividido para separar partes debajo vs arriba)
+        pushTaktPlaneSpan(partList, sx0, sx1, zTakt, isOver, lineHasAlert);
+
+        // 4. Bloques de tareas T1..T6 apilados en Z (19.0 .. 19.0 + time * SEC_Z)
+        let curZ = 19.0;
+        const bx0 = cx - 5.6, bx1 = cx + 5.6, by0 = 33.5, by1 = 44.5;
+        stn.tasks.forEach(task => {
+          const tz0 = curZ;
+          const tz1 = curZ + task.dur * SEC_Z;
+          curZ = tz1;
+          const tMat = matOf(task.color);
+          const midZ = (tz0 + tz1) * 0.5;
+
+          pushZSplitPart(partList, bx0, by0, tz0, bx1, by1, tz1, zTakt, (sz0, sz1, above, hasBot, hasTop) => {
+            const matToUse = above ? matOf(mix(task.color, '#e2483d', 0.25)) : tMat;
+            let bSvg = box(bx0, by0, sz0, bx1, by1, sz1, matToUse, toneI, 0.9);
+            if (above) {
+              // Borde de alerta en la porción que excede el Takt Time
+              if (!hasBot) {
+                bSvg += `<path d="${pd([[bx0, by1 + 0.08, sz0], [bx1, by1 + 0.08, sz0]], false)}" fill="none" stroke="#e2483d" stroke-width="1.6"/>`;
+              }
+            }
+            // Etiqueta de tarea sobre el segmento dominante
+            const segH = sz1 - sz0;
+            const labelOnThisSlice = (tz1 - tz0) * 0.45 <= segH || (midZ >= sz0 && midZ <= sz1);
+            if (labelOnThisSlice && segH >= 4.2) {
+              const lblZ = Math.max(sz0 + 2.2, Math.min(sz1 - 2.2, midZ)) - 0.8;
+              const lblStr = `${task.id} ${task.dur}s`;
+              if (vis([0, 1, 0])) bSvg += txFace([cx, by1 + 0.16, lblZ], [1, 0, 0], [0, 0, -1], lblStr, 2.35, INK, 800);
+              if (vis([0, -1, 0])) bSvg += txFace([cx, by0 - 0.16, lblZ], [-1, 0, 0], [0, 0, -1], lblStr, 2.35, INK, 800);
+              if (vis([1, 0, 0])) bSvg += txFace([bx1 + 0.16, 39.0, lblZ], [0, -1, 0], [0, 0, -1], lblStr, 2.3, INK, 800);
+              if (vis([-1, 0, 0])) bSvg += txFace([bx0 - 0.16, 39.0, lblZ], [0, 1, 0], [0, 0, -1], lblStr, 2.3, INK, 800);
+            }
+            return act('estacion', bSvg, `data-stn="${stn.idx}"`);
+          });
+        });
+
+        // 5. En Rayos X: volumen vacío de tiempo ocioso (C_max - t_i) o corona C_max
+        if (xrK > 0.02) {
+          const idleSec = bal.C_max - stn.time;
+          if (idleSec > 0.5) {
+            const iz0 = 19.0 + stn.time * SEC_Z;
+            const iz1 = 19.0 + bal.C_max * SEC_Z;
+            pushZSplitPart(partList, bx0 + 0.3, by0 + 0.3, iz0, bx1 - 0.3, by1 - 0.3, iz1, zTakt, (sz0, sz1) => {
+              let gSvg = dashedBoxWire(bx0 + 0.3, by0 + 0.3, sz0, bx1 - 0.3, by1 - 0.3, sz1, '#2a5885', '#cfe4f2', 0.24 * xrK);
+              if (sz1 - sz0 >= 4.5 && vis([0, 1, 0])) {
+                gSvg += txFace([cx, by1 - 0.1, (sz0 + sz1) * 0.5 - 0.7], [1, 0, 0], [0, 0, -1], `-${idleSec}s`, 2.2, '#1d4f91', 800);
+              }
+              return `<g opacity="${f(xrK)}" pointer-events="none">${gSvg}</g>`;
+            });
+          } else if (isBottle) {
+            const czTop = 19.0 + bal.C_max * SEC_Z;
+            partList.push({
+              box: [[bx0 - 0.2, by0 - 0.2, czTop + 0.1], [bx1 + 0.2, by1 + 0.2, czTop + 1.3]],
+              svg: `<g opacity="${f(xrK)}" pointer-events="none">${box(bx0 - 0.2, by0 - 0.2, czTop + 0.1, bx1 + 0.2, by1 + 0.2, czTop + 1.3, M_BRASS, toneI, 0.8)}</g>`,
+            });
+          }
+        }
+      }
+
+      out += byDepth(partList);
+      return out;
+    }
+
+    /* ---------- Diagramas SVG vivos (Yamazumi + Grafo de Precedencias) ---------- */
+    function buildLiveDiagrams(st) {
+      const bal = computeBalance(st);
+      const { demanda, n_est, balanced, stations, TT, N_min, C_max, eff, capTurno, meetsTakt, taskStation } = bal;
+
+      // ===== Panel Izquierdo (x: 12..392, y: 10..240): Gráfico Yamazumi =====
+      const yMaxSec = Math.max(C_max, TT) > 68 ? 100 : 70;
+      const pxL = 52, pxR = 304, pyTop = 58, pyBot = 202;
+      const mapYS = sec => pyBot - clampVal(sec / yMaxSec, 0, 1) * (pyBot - pyTop);
+
+      const gridTicks = yMaxSec === 100 ? [0, 20, 40, 60, 80, 100] : [0, 20, 40, 60];
+      let leftGrid = '';
+      for (const tv of gridTicks) {
+        const gy = mapYS(tv);
+        leftGrid += `<line x1="${pxL}" y1="${gy.toFixed(1)}" x2="${pxR}" y2="${gy.toFixed(1)}" stroke="#e3ddd0" stroke-width="0.9"/>`;
+        leftGrid += `<text x="${pxL - 5}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" fill="#6c6558">${tv}s</text>`;
+      }
+      leftGrid += `<line x1="${pxL}" y1="${pyTop}" x2="${pxL}" y2="${pyBot}" stroke="#231e16" stroke-width="1.1"/>`;
+      leftGrid += `<line x1="${pxL}" y1="${pyBot}" x2="${pxR}" y2="${pyBot}" stroke="#231e16" stroke-width="1.1"/>`;
+
+      // Barras apiladas Yamazumi S1..Sn
+      const slotW = (pxR - pxL) / n_est;
+      const barW = Math.min(44, Math.max(28, slotW * 0.62));
+      let barsSvg = '';
+      let barLabelsSvg = '';
+      stations.forEach((stn, idx) => {
+        const cxBar = pxL + slotW * (idx + 0.5);
+        const bx = cxBar - barW / 2;
+        const isOver = stn.time > TT + 1e-6;
+        let accSec = 0;
+
+        // Ocio arriba hasta C_max si stn.time < C_max
+        if (stn.time < C_max) {
+          const yCmaxTop = mapYS(C_max);
+          const yBarTop = mapYS(stn.time);
+          const idleH = yBarTop - yCmaxTop;
+          if (idleH > 2) {
+            barsSvg += `<rect x="${bx.toFixed(1)}" y="${yCmaxTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${idleH.toFixed(1)}" fill="#e5eef6" fill-opacity="0.5" stroke="#85a4c4" stroke-width="0.9" stroke-dasharray="3 2"/>`;
+          }
+        }
+
+        stn.tasks.forEach(task => {
+          const yBot = mapYS(accSec);
+          accSec += task.dur;
+          const yTop = mapYS(accSec);
+          const bh = Math.max(1, yBot - yTop);
+          barsSvg += `<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${task.color}" fill-opacity="0.88" stroke="#231e16" stroke-width="1"/>`;
+          if (bh >= 15) {
+            const labelTxt = barW >= 38 ? `${task.id} ${task.dur}s` : `${task.id}`;
+            barsSvg += `<text x="${cxBar.toFixed(1)}" y="${(yTop + bh / 2 + 3).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">${labelTxt}</text>`;
+          }
+        });
+
+        // Resaltar contorno rojo si excede TT
+        const totalYTop = mapYS(stn.time);
+        if (isOver) {
+          barsSvg += `<rect x="${(bx - 1).toFixed(1)}" y="${(totalYTop - 1).toFixed(1)}" width="${(barW + 2).toFixed(1)}" height="${(pyBot - totalYTop + 2).toFixed(1)}" fill="none" stroke="#b53224" stroke-width="1.8"/>`;
+        }
+
+        // Tiempo total encima de la barra (pintado después de las líneas TT/Cmax con halo papel)
+        const sumY = Math.max(48, totalYTop - 5);
+        barLabelsSvg += `<text x="${cxBar.toFixed(1)}" y="${sumY.toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${isOver ? '#8c2a19' : '#231e16'}" stroke="#fbf9f3" stroke-width="4" paint-order="stroke">${stn.time}s</text>`;
+
+        // Etiqueta de estación abajo
+        barsSvg += `<text x="${cxBar.toFixed(1)}" y="216" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${isOver ? '#8c2a19' : '#231e16'}">${stn.label}</text>`;
+      });
+
+      // Líneas horizontales TT (rojo sólido) y C_max (azul punteado) + anti-colisión en margen derecho
+      const yTT = mapYS(TT);
+      const yCmax = mapYS(C_max);
+      let yTTLbl = clampVal(yTT, 56, 198);
+      let yCmaxLbl = clampVal(yCmax, 56, 198);
+      if (Math.abs(yTTLbl - yCmaxLbl) < 20) {
+        const mid = clampVal((yTTLbl + yCmaxLbl) * 0.5, 67, 187);
+        if (yTT <= yCmax) {
+          yTTLbl = mid - 11;
+          yCmaxLbl = mid + 11;
+        } else {
+          yCmaxLbl = mid - 11;
+          yTTLbl = mid + 11;
+        }
+      }
+
+      const linesAndTags = `
+        <line x1="${pxL}" y1="${yCmax.toFixed(1)}" x2="${pxR + 4}" y2="${yCmax.toFixed(1)}" stroke="#1d4f91" stroke-width="1.5" stroke-dasharray="5 3"/>
+        <line x1="${pxL}" y1="${yTT.toFixed(1)}" x2="${pxR + 4}" y2="${yTT.toFixed(1)}" stroke="#b53224" stroke-width="1.9"/>
+        <path d="M ${pxR + 4} ${yTT.toFixed(1)} L ${pxR + 10} ${yTTLbl.toFixed(1)} L ${pxR + 13} ${yTTLbl.toFixed(1)}" fill="none" stroke="#b53224" stroke-width="1.1"/>
+        <rect x="${pxR + 13}" y="${(yTTLbl - 8.5).toFixed(1)}" width="69" height="17" rx="3" fill="#f8e7e4" stroke="#b53224" stroke-width="1"/>
+        <text x="${pxR + 47.5}" y="${(yTTLbl + 3).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#8c2a19">TT=${TT.toFixed(1)}s</text>
+        <path d="M ${pxR + 4} ${yCmax.toFixed(1)} L ${pxR + 10} ${yCmaxLbl.toFixed(1)} L ${pxR + 13} ${yCmaxLbl.toFixed(1)}" fill="none" stroke="#1d4f91" stroke-width="1.1"/>
+        <rect x="${pxR + 13}" y="${(yCmaxLbl - 8.5).toFixed(1)}" width="69" height="17" rx="3" fill="#e6eef8" stroke="#1d4f91" stroke-width="1"/>
+        <text x="${pxR + 47.5}" y="${(yCmaxLbl + 3).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#1d4f91">Cmax=${C_max}s</text>
+      `;
+
+      // ===== Panel Derecho (x: 408..728, y: 10..240): Grafo de Precedencias & Balance =====
+      const nodePos = {
+        T1: { x: 446, y: 106 },
+        T2: { x: 528, y: 74 },
+        T3: { x: 528, y: 138 },
+        T4: { x: 610, y: 74 },
+        T5: { x: 610, y: 138 },
+        T6: { x: 690, y: 106 },
+      };
+      const edges = [
+        ['T1', 'T2'], ['T1', 'T3'],
+        ['T2', 'T4'], ['T3', 'T5'],
+        ['T4', 'T6'], ['T5', 'T6'],
+      ];
+      const hw = 23, hh = 17;
+      let edgesSvg = '';
+      edges.forEach(([a, b]) => {
+        const p1 = nodePos[a], p2 = nodePos[b];
+        const x1 = p1.x + hw, y1 = p1.y;
+        const x2 = p2.x - hw - 1, y2 = p2.y;
+        edgesSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6c6558" stroke-width="1.35" marker-end="url(#bal-arr)"/>`;
+      });
+
+      let nodesSvg = '';
+      TASKS.forEach(task => {
+        const pos = nodePos[task.id];
+        const stnIdx = taskStation[task.id] || 1;
+        const stCol = STN_COLORS[stnIdx - 1];
+        nodesSvg += `
+          <rect x="${pos.x - hw}" y="${pos.y - hh}" width="${hw * 2}" height="${hh * 2}" rx="4" fill="${stCol.bg}" stroke="${stCol.border}" stroke-width="1.3"/>
+          <text x="${pos.x}" y="${pos.y - 2}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#231e16">${task.id}·${task.dur}s</text>
+          <text x="${pos.x}" y="${pos.y + 10}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="${stCol.ink}">Est. ${stCol.label}</text>
+        `;
+      });
+
+      // Leyenda compacta de colores de estación S1..Sn
+      let stnLegend = '';
+      const legStart = 420;
+      const legStep = 58;
+      for (let i = 0; i < n_est; i++) {
+        const c = STN_COLORS[i];
+        const lx = legStart + i * legStep;
+        stnLegend += `<rect x="${lx}" y="166" width="10" height="10" rx="2" fill="${c.bg}" stroke="${c.border}" stroke-width="1.1"/>`;
+        stnLegend += `<text x="${lx + 14}" y="174.5" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#231e16">${c.label} (${stations[i].time}s)</text>`;
+      }
+
+      const deficit = Math.max(0, demanda - capTurno);
+      const statusText = meetsTakt ? 'Cumple demanda' : `Faltan ${deficit} u`;
+      const statusBg = meetsTakt ? '#e7efe9' : '#f6e7e2';
+      const statusStroke = meetsTakt ? '#24573e' : '#8c2a19';
+      const statusInk = meetsTakt ? '#24573e' : '#8c2a19';
+
+      const stationSummaryText = stations.map(s => `${s.label}: ${s.time}s (${s.taskIds.join('+')})${s.time > TT + 1e-6 ? ' ▸ sobre TT' : ''}`).join(' · ');
+
+      return `
+        <div class="bal-extra-head">
+          <span class="bal-extra-title">Gráfico Yamazumi vs. Precedencias</span>
+          <span class="bal-extra-badge ${meetsTakt ? '' : 'warn'}">TT = ${TT.toFixed(1)} s · Cmax = ${C_max} s · η = ${eff.toFixed(1)}% · ${meetsTakt ? 'En Takt' : 'Sobrecarga'}</span>
+        </div>
+
+        <svg class="bal-svg" viewBox="0 0 740 250" role="img" aria-label="Gráfico Yamazumi de carga por estación y grafo de precedencias">
+          <defs>
+            <marker id="bal-arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto">
+              <path d="M 0 1 L 7 4 L 0 7 z" fill="#6c6558"/>
+            </marker>
+          </defs>
+
+          <!-- Panel Izquierdo: Yamazumi -->
+          <rect x="12" y="10" width="380" height="230" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="22" y="25" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">GRÁFICO YAMAZUMI (CARGA POR ESTACIÓN)</text>
+          <text x="22" y="38" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#6c6558">n = ${n_est} estaciones · Cmax = ${C_max} s · η = ${eff.toFixed(1)}%</text>
+          ${leftGrid}
+          ${barsSvg}
+          ${linesAndTags}
+          ${barLabelsSvg}
+          <text x="178" y="232" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">Estaciones activas (S1..S${n_est})</text>
+
+          <!-- Panel Derecho: Grafo de Precedencias & Balance -->
+          <rect x="408" y="10" width="320" height="230" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="418" y="25" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">GRAFO DE PRECEDENCIAS Y BALANCE</text>
+          <text x="418" y="38" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#6c6558">Σt = 120 s · 6 tareas · Diseño ${balanced ? 'balanceado' : 'desbalanceado'}</text>
+          ${edgesSvg}
+          ${nodesSvg}
+          ${stnLegend}
+
+          <!-- Cuadro resumen inferior -->
+          <rect x="418" y="184" width="300" height="48" rx="4" fill="${statusBg}" stroke="${statusStroke}" stroke-width="1"/>
+          <line x1="518" y1="190" x2="518" y2="226" stroke="#d4cec0" stroke-width="1"/>
+          <line x1="618" y1="190" x2="618" y2="226" stroke="#d4cec0" stroke-width="1"/>
+
+          <text x="468" y="201" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#6c6558">N_min = ⌈120/TT⌉</text>
+          <text x="468" y="219" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#231e16">⌈120/${TT.toFixed(1)}⌉ = ${N_min}</text>
+
+          <text x="568" y="201" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#6c6558">CAPACIDAD TURNO</text>
+          <text x="568" y="219" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#231e16">${capTurno} u/turno</text>
+
+          <text x="668" y="201" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#6c6558">ESTADO (${demanda} u)</text>
+          <text x="668" y="219" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${statusInk}">${statusText}</text>
+        </svg>
+
+        <div class="bal-mode-bar">
+          <span>Asignación de tareas en línea:</span>
+          <div class="bal-mode-btns" role="group" aria-label="Elegir modo de asignación">
+            <button type="button" class="bal-mode-btn" data-bal="0" aria-pressed="${!balanced}">Desbalanceada (S1 cuello)</button>
+            <button type="button" class="bal-mode-btn" data-bal="1" aria-pressed="${balanced}">Balanceada (RPW)</button>
+          </div>
+        </div>
+
+        <div class="bal-check-strip">
+          <div class="bal-check-pill ${meetsTakt ? 'ok' : 'warn'}">
+            <strong>Carga por estación vs. Takt (<span class="sym">TT = ${TT.toFixed(1)} s</span>)</strong>
+            ${stationSummaryText}
+          </div>
+          <div class="bal-check-pill">
+            <strong>Tiempo ocioso y pérdida de balance</strong>
+            Ocio total = ${n_est}×${C_max} − 120 = ${bal.idleTotal} s/unidad · Pérdida = ${bal.balanceLoss.toFixed(1)}%
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado inicial ---------- */
+    const initState = {
+      pal: 'cobalt',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      demanda: 600,
+      n_est: 4,
+      balanced: false,
+      visTT: T_DISP / 600,
+      animT: 1,
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's7_02_balanceo',
+      semester: 'Semestre 7 · Producción y Lean',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Balanceo de Línea y Takt Time',
+      subtitle: 'Ajusta el ritmo de planta al Takt Time del cliente, elimina sobrecargas en el gráfico Yamazumi y maximiza la eficiencia de balanceo.',
+      intuition: 'El Takt Time no lo decide la fábrica: lo dicta la demanda del cliente. Si una sola estación tarda más que el Takt Time, nunca cumplirás el turno aunque las demás estaciones estén ociosas la mitad del día.',
+      prev: { label: 'Pieza 13 · Push vs. Pull y TOC', href: '01-push-pull-toc.html' },
+      next: { label: 'Pieza 15 · OEE, SMED y MRP', href: '03-oee-smed-mrp.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'demanda',
+          label: 'Demanda del turno (D)',
+          min: 360, max: 960, step: 30, unit: 'u/turno',
+          format: v => `${Number(v).toFixed(0)} u/turno`,
+          onChange: (st, uiRef) => {
+            triggerLineAnim(st, uiRef);
+          },
+        },
+        {
+          key: 'n_est',
+          label: 'Número de estaciones (n)',
+          min: 2, max: 5, step: 1, unit: 'est.',
+          format: v => `${Number(v).toFixed(0)} est.`,
+          onChange: (st, uiRef) => {
+            triggerLineAnim(st, uiRef);
+          },
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_takt_sobrecarga',
+          title: 'Cumplir el Takt Time del cliente',
+          summary: 'Con D = 600 u/turno, el Takt Time es 48.0 s: si S1 tarda 52 s, la línea no entrega el turno.',
+          body: `
+            <p>El cliente exige <code>600 u</code> en un turno de <code>28 800 s</code> (480 min), lo que fija un ritmo máximo de <code>TT = 28 800 / 600 = 48.0 s/u</code>.</p>
+            <p>En la línea desbalanceada con <code>4</code> estaciones, <code>S1</code> acumula <code>T1+T2 = 52 s</code> y perfora el plano láser Takt en rojo: la fábrica solo produce <code>553 u/turno</code> (faltan <code>47 u</code>), aunque <code>S2</code> y <code>S3</code> queden medio turno ociosas.</p>
+          `,
+          buttonLabel: 'Cargar línea desbalanceada (S1 = 52 s)',
+          apply: (st, uiRef) => {
+            st.demanda = 600;
+            st.n_est = 4;
+            st.balanced = false;
+            triggerLineAnim(st, uiRef);
+          },
+          challengeTitle: 'Reto 1 · Elimina la sobrecarga sobre el Takt',
+          challengeText: 'Partiendo de la línea desbalanceada (<code>C_max = 52 s &gt; TT = 48.0 s</code>), pulsa <strong>Balancear línea (RPW)</strong> para reasignar tareas respetando precedencias y cumplir el Takt Time.',
+          check: st => {
+            const b = computeBalance(st);
+            return !!st.balanced && b.meetsTakt;
+          },
+          feedback: st => {
+            const b = computeBalance(st);
+            return `Balanceada: ${st.balanced ? 'Sí' : 'No'} · C_max = ${b.C_max} s vs. TT = ${b.TT.toFixed(1)} s · Cap = ${b.capTurno}/${b.demanda} u`;
+          },
+        },
+        {
+          id: 'l2_nmin_eficiencia',
+          title: 'Eficiencia máxima en N_min teórico',
+          summary: 'Balancear con 4 estaciones cumple el Takt, pero deja mucha capacidad ociosa (η = 78.9%).',
+          body: `
+            <p>Para <code>demanda = 600 u/turno</code> (<code>TT = 48.0 s</code>), el mínimo teórico de estaciones es <code>N_min = ⌈120 / 48.0⌉ = 3</code>.</p>
+            <p>Si eliminas la cuarta estación ociosa (<code>n = 3</code>) y balanceas por pesos posicionales (<code>S1=40s, S2=42s, S3=38s</code>), el ciclo sube apenas a <code>42 s &le; 48 s</code> y la eficiencia salta de <code>78.9%</code> a <code>95.2%</code>.</p>
+          `,
+          buttonLabel: 'Cargar línea de 4 estaciones (η = 78.9%)',
+          apply: (st, uiRef) => {
+            st.demanda = 600;
+            st.n_est = 4;
+            st.balanced = true;
+            triggerLineAnim(st, uiRef);
+          },
+          challengeTitle: 'Reto 2 · Alcanza η ≥ 90% en N_min = 3',
+          challengeText: 'Con <code>demanda = 600</code> (<code>N_min = 3</code>), ajusta el número de estaciones a <code>n = 3</code> y asegúrate de balancear la línea para lograr <strong><code>η ≥ 90%</code></strong> cumpliendo el Takt Time.',
+          check: st => {
+            const b = computeBalance(st);
+            return b.N_min === 3 && b.n_est === 3 && !!st.balanced && b.meetsTakt && b.eff >= 90;
+          },
+          feedback: st => {
+            const b = computeBalance(st);
+            return `n = ${b.n_est} (req. N_min = 3) · Balanceada: ${st.balanced ? 'Sí' : 'No'} · η = ${b.eff.toFixed(1)}% (meta ≥ 90%) · C_max = ${b.C_max} ≤ ${b.TT.toFixed(1)} s`;
+          },
+        },
+        {
+          id: 'l3_pico_demanda',
+          title: 'Absorber un pico de demanda con Rayos X',
+          summary: 'Al subir la demanda, TT cae y exige abrir más estaciones paralelas o dividir tareas.',
+          body: `
+            <p>Si el cliente sube el pedido a <code>840–900 u/turno</code>, el Takt Time se comprime a <code>≤ 34.3 s</code>. Una línea de 3 estaciones (<code>C_max = 42 s</code>) vuelve a incumplir el turno.</p>
+            <p>Activa <strong>Rayos X</strong> para inspeccionar el metrónomo bajo la banda, el volumen vacío de ocio (<code>C_max − t_i</code>) y los cables de precedencia mientras abres las <code>5</code> estaciones.</p>
+          `,
+          buttonLabel: 'Cargar escenario base (600 u, n = 3)',
+          apply: (st, uiRef) => {
+            st.demanda = 600;
+            st.n_est = 3;
+            st.balanced = true;
+            triggerLineAnim(st, uiRef);
+          },
+          challengeTitle: 'Reto 3 · Sobrevive al pico (≥ 840 u/turno)',
+          challengeText: 'Activa <strong>Rayos X</strong>, sube la demanda a <code>≥ 840 u/turno</code> (<code>TT ≤ 34.3 s</code>), abre las <code>n = 5</code> estaciones y balancea para cumplir <code>C_max ≤ TT</code>.',
+          check: st => {
+            const b = computeBalance(st);
+            return (st.xr || 0) >= 0.6 && b.demanda >= 840 && b.n_est === 5 && !!st.balanced && b.meetsTakt;
+          },
+          feedback: st => {
+            const b = computeBalance(st);
+            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Sí' : 'No'} · D = ${b.demanda} u (≥ 840) · n = ${b.n_est} (req. 5) · C_max = ${b.C_max} vs. TT = ${b.TT.toFixed(1)} s`;
+          },
+        },
+        {
+          id: 'l4_sin_sobra',
+          title: 'Eficiencia sin estaciones de sobra',
+          summary: 'A veces N_min teórico no es alcanzable por precedencias, pero tampoco hace falta sobredimensionar.',
+          body: `
+            <p>Con <code>demanda = 720 u/turno</code>, <code>TT = 40.0 s</code> y <code>N_min = ⌈120/40⌉ = 3</code>. Sin embargo, con <code>3</code> estaciones las precedencias impiden bajar de <code>42 s &gt; 40 s</code>.</p>
+            <p>¿Necesitas <code>5</code> estaciones? No: con <code>n = 4</code> balanceadas logras <code>C_max = 38 s ≤ 40.0 s</code> y una eficiencia de <code>78.9%</code> ahorrando un puesto completo.</p>
+          `,
+          buttonLabel: 'Cargar línea sobredimensionada (720 u, n = 5)',
+          apply: (st, uiRef) => {
+            st.demanda = 720;
+            st.n_est = 5;
+            st.balanced = true;
+            triggerLineAnim(st, uiRef);
+          },
+          challengeTitle: 'Reto 4 · Cumple TT ≤ 40.0 s sin usar 5 estaciones',
+          challengeText: 'Manteniendo <code>demanda ≥ 720 u/turno</code> (<code>TT ≤ 40.0 s</code>), cumple el Takt Time (<code>C_max ≤ TT</code>) logrando eficiencia <strong><code>η ≥ 78%</code></strong> con <code>n = 4</code> estaciones (sin usar 5).',
+          check: st => {
+            const b = computeBalance(st);
+            return b.demanda >= 720 && b.n_est <= 4 && !!st.balanced && b.meetsTakt && b.eff >= 78;
+          },
+          feedback: st => {
+            const b = computeBalance(st);
+            return `D = ${b.demanda} u (≥ 720) · n = ${b.n_est} (req. ≤ 4) · C_max = ${b.C_max} ≤ ${b.TT.toFixed(1)} s · η = ${b.eff.toFixed(1)}% (≥ 78%)`;
+          },
+        },
+      ],
+
+      formulaHTML: st => {
+        const b = computeBalance(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Takt Time, Estaciones y Eficiencia</div>
+            <div>Dado un turno neto disponible <code>T_disp = 28 800 s</code> (480 min) y suma de tareas <code>Σt_i = 120 s</code>:</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Takt Time (ritmo exigido por el cliente):</strong><br>
+              <code>TT = T_disp / D</code> = 28 800 / ${b.demanda} = <strong>${b.TT.toFixed(1)} s/u</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Mínimo teórico de estaciones:</strong><br>
+              <code>N_min = ⌈Σt_i / TT⌉</code> = ⌈120 / ${b.TT.toFixed(1)}⌉ = <strong>${b.N_min} estaciones</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Eficiencia de balanceo (η):</strong><br>
+              <code>η = Σt_i / (n × C_max)</code> = 120 / (${b.n_est} × ${b.C_max}) = <strong>${b.eff.toFixed(1)}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Capacidad real del turno:</strong><br>
+              <code>Cap = ⌊T_disp / C_max⌋</code> = ⌊28 800 / ${b.C_max}⌋ = <strong>${b.capTurno} u/turno</strong>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Takt Time <span class="sym">TT</span></div>
+              <div class="v">${b.TT.toFixed(1)} s</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Ciclo <span class="sym">Cmax</span></div>
+              <div class="v">${b.C_max} s</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Eficiencia <span class="sym">η</span></div>
+              <div class="v">${b.eff.toFixed(1)}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Capacidad turno</div>
+              <div class="v">${b.capTurno} u</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const b = computeBalance(st);
+        const bottleNames = b.bottleneckList.map(s => s.label).join(', ');
+        if (!b.meetsTakt) {
+          const overNames = b.overloadList.map(s => `${s.label} (${s.time} s)`).join(', ');
+          const miss = Math.max(1, b.demanda - b.capTurno);
+          return `<strong>Sobrecarga sobre el Takt Time:</strong> ${overNames} supera${b.overloadList.length > 1 ? 'n' : ''} el límite de <code>${b.TT.toFixed(1)} s</code>. Con ciclo efectivo <code>C_max = ${b.C_max} s</code> la línea solo produce <strong>${b.capTurno} u/turno</strong> (faltan <strong>${miss} u</strong> para las ${b.demanda} pedidas) y desperdicia <strong>${b.idleTotal} s/u</strong> en ocio (${b.balanceLoss.toFixed(1)}% pérdida).`;
+        }
+        if (b.eff >= 90) {
+          return `<strong>Balance óptimo en ${b.n_est} estaciones:</strong> el cuello <code>${bottleNames}</code> marca <code>C_max = ${b.C_max} s ≤ TT (${b.TT.toFixed(1)} s)</code>, logrando una eficiencia de <strong>${b.eff.toFixed(1)}%</strong> y una capacidad de <strong>${b.capTurno} u/turno</strong> con solo <strong>${b.idleTotal} s</strong> de ocio por unidad.`;
+        }
+        return `<strong>Takt Time cumplido (con holgura):</strong> todas las <code>${b.n_est}</code> estaciones operan bajo <code>TT = ${b.TT.toFixed(1)} s</code> (<code>${bottleNames}</code> manda con <code>C_max = ${b.C_max} s</code>). Sin embargo, el tiempo ocioso acumulado es <strong>${b.idleTotal} s/unidad</strong> (<code>η = ${b.eff.toFixed(1)}%</code>): evalúa si puedes consolidar estaciones sin rebasar el Takt.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_takt_origen',
+          q: 'En una línea con 28 800 s disponibles por turno, ¿qué determina el Takt Time (TT) y cómo debe responder la planta?',
+          options: [
+            'Lo fija el tiempo estándar promedio de las tareas dividido entre el número de operarios.',
+            'Lo dicta la demanda del cliente (TT = T_disp / D); ninguna estación puede tardar más que TT si se quiere cumplir el turno.',
+            'Lo determina la estación más rápida de la línea para minimizar el inventario en proceso.'
+          ],
+          answer: 1,
+          explain: 'El Takt Time es el latido de la demanda del cliente (28 800 / D). Si una sola estación supera TT, la capacidad del turno cae por debajo del pedido aunque otras estaciones sobren tiempo.'
+        },
+        {
+          id: 'q2_eficiencia',
+          q: 'Las 6 tareas suman Σt_i = 120 s y se reparten en n = 3 estaciones con cargas de 40 s, 42 s y 38 s. ¿Cuál es el ciclo C_max y la eficiencia η?',
+          options: [
+            'C_max = 40 s (el promedio) y η = 100.0%.',
+            'C_max = 42 s (la estación más lenta) y η = 120 / (3 × 42) = 95.2%.',
+            'C_max = 38 s (la más rápida) y η = 38 / 120 = 31.7%.'
+          ],
+          answer: 1,
+          explain: 'El ritmo real de una línea en serie lo impone el cuello de botella (C_max = max(40, 42, 38) = 42 s). La eficiencia compara el trabajo útil (120 s) contra el tiempo pagado (3 × 42 = 126 s): 95.2%.'
+        },
+        {
+          id: 'q3_nmin_real',
+          q: 'Para demanda D = 720 u/turno, TT = 40.0 s y N_min = ⌈120 / 40.0⌉ = 3 estaciones. ¿Por qué en nuestra línea 3 estaciones no logran cumplir y se necesitan 4?',
+          options: [
+            'Porque las precedencias e indivisibilidad de las 6 tareas dejan el mejor ciclo de 3 estaciones en 42 s > 40.0 s.',
+            'Porque el número de estaciones de una línea siempre debe ser par para balancear.',
+            'Porque 4 estaciones siempre tienen mayor eficiencia porcentual que 3 estaciones.'
+          ],
+          answer: 0,
+          explain: 'N_min = ⌈Σt_i / TT⌉ supone tareas perfectamente divisibles sin restricciones. En la práctica, las precedencias impiden bajar de C_max = 42 s con 3 estaciones, por lo que se requiere n = 4 (C_max = 38 s ≤ 40.0 s).'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Consola Metrónomo Takt (TT)',
+          role: 'Calcula TT = 28 800 / D según la demanda del cliente y ajusta la altura del plano láser.',
+          focus: (st, uiRef) => {
+            const b = computeBalance(st);
+            uiRef.camTo(28, 34);
+            uiRef.flash(`Metrónomo Takt: 28 800 / ${b.demanda} = ${b.TT.toFixed(1)} s/u`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Plano Láser Takt Time',
+          role: 'Plano horizontal a altura TT segundos: cualquier bloque que lo atraviesa señala sobrecarga del turno.',
+          focus: (st, uiRef) => {
+            const b = computeBalance(st);
+            uiRef.camTo(45, 24);
+            uiRef.flash(`Plano láser calibrado en TT = ${b.TT.toFixed(1)} s`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Estaciones y Bloques T1–T6',
+          role: 'Estaciones activas S1..Sn apilan bloques proporcionales a su duración en segundos; las sobrantes se aparcan al fondo.',
+          focus: (st, uiRef) => {
+            const b = computeBalance(st);
+            uiRef.camTo(52, 32);
+            uiRef.flash(`${b.n_est} estaciones activas · C_max = ${b.C_max} s`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Torres Andon y Salida Turno',
+          role: 'Balizas rojas si t_i > TT o verdes si C_max ≤ TT, conectadas al contador de salida real por turno.',
+          focus: (st, uiRef) => {
+            const b = computeBalance(st);
+            uiRef.camTo(72, 34);
+            uiRef.flash(`Salida turno: ${b.capTurno} u/t (${b.meetsTakt ? 'Cumple' : 'Faltan ' + (b.demanda - b.capTurno) + ' u'})`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Ocio y Red (Rayos X)',
+          role: 'Activa Rayos X para inspeccionar el reloj metrónomo inferior, el ocio (C_max − t_i) y los cables de precedencia.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(45, 36);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X: metrónomo TT, volumen de ocio y red de precedencias');
+          }
+        }
+      ],
+    });
+
+    /* ---------- Delegación para selector rápido en extraHTML ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-bal]');
+        if (!btn || !ui) return;
+        const nextBal = btn.dataset.bal === '1';
+        if (ui.st.balanced === nextBal) return;
+        ui.st.balanced = nextBal;
+        triggerLineAnim(ui.st, ui);
+        const b = computeBalance(ui.st);
+        ui.flash(`${nextBal ? 'Línea balanceada (RPW)' : 'Línea desbalanceada'}: C_max = ${b.C_max} s · η = ${b.eff.toFixed(1)}%`);
+        ui.render();
+      });
+    }
+
+    /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeLineScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: LINE_BOUNDS,
+      inside: st => {
+        const b = computeBalance(st);
+        const bn = b.bottleneckList[0] || b.stations[0];
+        const bnCx = 23 + (bn.idx - 1) * 21.5;
+        const minStn = b.stations.reduce((m, s) => (s.time < m.time ? s : m), b.stations[0]);
+        const idleCx = 23 + (minStn.idx - 1) * 21.5;
+        const idleMidZ = 19.0 + ((minStn.time + b.C_max) * 0.5) * SEC_Z;
+        return [
+          { at: [5.0, 39.5, 16.0], text: 'METRÓNOMO TT', on: true },
+          { at: [bnCx, 39.0, 19.0 + b.C_max * SEC_Z], text: 'ESTACIÓN Cmax', on: true },
+          { at: [idleCx, 39.0, idleMidZ], text: 'OCIO / ESPERA', on: b.idleTotal > 0 },
+          { at: [55.0, 39.0, 9.6], text: 'RED PRECEDENCIAS', on: !!st.balanced },
+          { at: [126.8, 40.0, 18.0], text: 'SALIDA TURNO', on: b.meetsTakt },
+        ];
+      },
+      surface: st => {
+        const b = computeBalance(st);
+        const bn = b.bottleneckList[0] || b.stations[0];
+        const bnCx = 23 + (bn.idx - 1) * 21.5;
+        const effTT = st.visTT != null ? st.visTT : b.TT;
+        return [
+          { at: [5.0, 48.0, 22.0], text: 'CONSOLA TAKT', on: true },
+          { at: [13.0, 49.0, 19.0 + effTT * SEC_Z], text: 'PLANO TAKT TT', on: !b.meetsTakt },
+          { at: [bnCx, 44.5, 19.0 + b.C_max * SEC_Z], text: 'ESTACIÓN Cmax', on: !b.meetsTakt },
+          { at: [bnCx, 27.0, 66.0], text: 'TORRE ANDON', on: !b.meetsTakt },
+          { at: [126.8, 48.0, 22.0], text: 'SALIDA TURNO', on: b.meetsTakt },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '14',
+      turn: 'full',
+      title: 'Línea de Ensamble · Takt Time y Yamazumi',
+      credit: false,
+      palette: 'cobalt',
+      size: [LINE_W, LINE_D, LINE_H],
+      center: [66, 38],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const b = computeBalance(st);
+        return `D=${b.demanda} u/t · TT=${b.TT.toFixed(1)} s · n=${b.n_est} · C_max=${b.C_max} s · η=${b.eff.toFixed(1)}% · ${b.meetsTakt ? 'Cumple Takt' : 'Sobrecarga'}`;
+      },
+
+      stats: st => {
+        const b = computeBalance(st);
+        return [
+          { label: "TAKT TIME (<span style='text-transform:none'>TT</span>)", value: `${b.TT.toFixed(1)} s` },
+          { label: "CICLO LÍNEA <span style='text-transform:none'>Cmax</span>", value: `${b.C_max} s`, small: true },
+          { label: "EFICIENCIA <span style='text-transform:none'>η</span>", value: `${b.eff.toFixed(1)}%`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Balancear línea (RPW)',
+          onClick: (st, uiRef) => {
+            st.balanced = true;
+            triggerLineAnim(st, uiRef);
+            const b = computeBalance(st);
+            uiRef.flash(`Balanceada (n=${b.n_est}): C_max=${b.C_max} s · η=${b.eff.toFixed(1)}%`);
+          },
+        },
+        {
+          label: 'Cargar línea desbalanceada',
+          onClick: (st, uiRef) => {
+            st.balanced = false;
+            triggerLineAnim(st, uiRef);
+            const b = computeBalance(st);
+            uiRef.flash(`Desbalanceada: S1=${b.stations[0].time} s · C_max=${b.C_max} s · η=${b.eff.toFixed(1)}%`);
+          },
+        },
+        {
+          label: 'Ajustar a N_min teórico',
+          onClick: (st, uiRef) => {
+            const b0 = computeBalance(st);
+            st.n_est = clampVal(b0.N_min, 2, 5);
+            triggerLineAnim(st, uiRef);
+            const b1 = computeBalance(st);
+            uiRef.flash(`Ajustado a N_min = ${b0.N_min} estaciones (C_max=${b1.C_max} s · η=${b1.eff.toFixed(1)}%)`);
+          },
+        },
+        {
+          label: 'Pico de demanda (900 u/turno)',
+          onClick: (st, uiRef) => {
+            st.demanda = 900;
+            triggerLineAnim(st, uiRef);
+            const b = computeBalance(st);
+            uiRef.flash(`Pico 900 u/t → TT = ${b.TT.toFixed(1)} s (${b.meetsTakt ? 'Cumple' : 'Sobrecarga'})`);
+          },
+        },
+      ],
+
+      acts: {
+        metronomo: (st, _el, uiRef) => {
+          const b = computeBalance(st);
+          uiRef.flash(`Metrónomo TT = 28 800 / ${b.demanda} = ${b.TT.toFixed(1)} s/u`);
+        },
+        estacion: (st, el, uiRef) => {
+          const idx = +el.dataset.stn || 1;
+          const b = computeBalance(st);
+          const stn = b.stations[idx - 1];
+          if (!stn) return;
+          const listTxt = stn.tasks.map(t => `${t.id}(${t.dur}s)`).join('+');
+          uiRef.flash(`${stn.label}: ${listTxt} = ${stn.time} s ${stn.time > b.TT + 1e-6 ? '> TT (Sobrecarga)' : '≤ TT (OK)'}`);
+        },
+        andon: (st, _el, uiRef) => {
+          const b = computeBalance(st);
+          uiRef.flash(b.meetsTakt ? `Andon Verde: todas ≤ ${b.TT.toFixed(1)} s` : `Andon Rojo: sobrecarga en ${b.overloadList.map(s => s.label).join(', ')}`);
+        },
+        salida: (st, _el, uiRef) => {
+          st.balanced = !st.balanced;
+          triggerLineAnim(st, uiRef);
+          const b = computeBalance(st);
+          uiRef.flash(`Salida: ${b.capTurno} u/turno (${st.balanced ? 'Balanceada' : 'Desbalanceada'})`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('demanda')) st.demanda = clampVal(Math.round(+q.get('demanda') || 600), 360, 960);
+        if (q.has('n_est')) st.n_est = clampVal(Math.round(+q.get('n_est') || 4), 2, 5);
+        if (q.has('balanced')) st.balanced = q.get('balanced') === '1';
+        st.visTT = T_DISP / st.demanda;
+        st.animT = 1;
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const b = computeBalance(st);
+      return `Rayos X activo: metrónomo Takt (${b.TT.toFixed(1)} s), volumen de ocio total (${b.idleTotal} s/u bajo C_max=${b.C_max} s) y red de precedencias entre ${b.n_est} estaciones.`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
