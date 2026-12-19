@@ -1,0 +1,1752 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EOQ, Punto de Reorden y Stock de Seguridad — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .eoq-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .eoq-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .eoq-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .eoq-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .eoq-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .eoq-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .eoq-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .eoq-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .eoq-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .eoq-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .eoq-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .eoq-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .eoq-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (min-width: 601px) {
+      .cf-host .stats { gap: 4px; }
+      .cf-host .stat .k { font-size: 9.5px; }
+      .cf-host .stat .v { font-size: 24px; line-height: 1.02; }
+      .cf-host .stat.small .v { font-size: 16px; }
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .eoq-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Almacén EOQ · Silo Graduado + Sensor ROP + Balanza 3D + Camión
+       Verdad física y despiece 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Plataforma industrial (SC_BRD: x=4..128, y=6..74, z=0..4) con carriles
+          pintados de recepción, despacho y canalización de datos hacia la balanza.
+       2. Poste Graduado y Sensor Fotoeléctrico ROP (x=10..21, y=20..34, z=4..67):
+          - Zócalo con motor paso a paso interno (visible en Rayos X).
+          - Regla graduada + 2 columnas guía cromadas + cabezal emisor móvil a la
+            altura física exacta de ROP = d·LT + SS.
+          - Baliza superior (verde normal, ámbar/rojo al cruzar ROP o con Q < ROP).
+          - Segmento láser óptico (x=21.1..25.9) visible en Rayos X o disparo ROP.
+       3. Silo / Rack Central de Inventario (x=22..64, y=13..41, z=4..65):
+          - Pedestal con celdas de carga internas en Rayos X y pantalla frontal.
+          - 4 postes estructurales en esquinas (cajas disjuntas).
+          - Carcasa de vidrio translúcido ordenada (caras lejanas → interior → caras cercanas).
+          - Bloque base sólido verde menta (SS protegido; en Rayos X revela núcleo
+            con resortes amortiguadores y cajas blindadas de reserva).
+          - Pila discreta superior de cajas cobalto (lote de ciclo Q; en ciclo animado
+            desciende linealmente a tasa -d hasta activar ROP y reponerse +Q).
+       4. Banda de Despacho / Consumo (-d u/día) (x=28..58, y=47..63, z=4..14):
+          - Rodillos transportadores y cajas saliendo hacia -x; en Rayos X revela
+            motorreductor y cadena de transmisión.
+       5. Balanza de Costos 3D (x=70..118, y=14..32, z=4..54):
+          - Pedestal con pantalla dual Ordenar vs. Mantener; en Rayos X revela el
+            mecanismo interno de palanca basculante y cilindros de carga.
+          - Columna izquierda tomate: Costo de Ordenar (D·S/Q).
+          - Pivote central con brazo basculante y testigo verde en EOQ* (x=87..101).
+          - Columna derecha azul: Costo de Mantener (Q·H/2). Ambas se igualan al
+            anillo de equilibrio zStar cuando Q ≈ EOQ*.
+       6. Muelle de Recepción y Camión de Reposición (x=68..125, y=46..66, z=4..26):
+          - Rampa con topes de muelle y nivelador hidráulico en Rayos X.
+          - Camión isométrico completo (ruedas 3D con llantas, chasis, furgón con
+            pallets +Q en Rayos X y cabina con motor en Rayos X) que avanza al
+            muelle cuando se dispara el pedido en ROP.
+       ============================================================ */
+
+    const DAYS_YR = 300;
+    const Z_TABLE = {
+      90: 1.282,
+      91: 1.341,
+      92: 1.405,
+      93: 1.476,
+      94: 1.555,
+      95: 1.645,
+      96: 1.751,
+      97: 1.881,
+      98: 2.054,
+      99: 2.326,
+    };
+
+    const SC_W = 132;
+    const SC_D = 80;
+    const SC_H = 82;
+    const SC_BRD = [2, 6, 128, 74, 4, 5];
+    const SC_BTOP = boardTop(...SC_BRD);
+    const SC_BOUNDS = [6, 124, 12, 66, 4, 68];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_EMERALD = { l: '#4eb37c', m: '#328258', d: '#1d4f34' };
+    const M_BLUE = { l: '#5a94d6', m: '#3b74b8', d: '#21487a' };
+    const M_AMBER = { l: '#f0ac3a', m: '#cf891d', d: '#7c4e0d' };
+    const M_TOMATO = matOf('#d6453a');
+    const M_COPPER = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_MINT = PALS.mint;
+    const M_GOOD = matOf('#43c25c');
+    const M_ALERT = matOf('#e2483d');
+
+    const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const snapStep = (v, step, lo, hi) => clampNum(Math.round(Number(v) / step) * step, lo, hi);
+    const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    function computeInv(st) {
+      const demAnual = st.D != null ? snapStep(st.D, 300, 1200, 9600) : 3600;
+      const costOrd = st.S != null ? snapStep(st.S, 10, 20, 200) : 80;
+      const costMant = st.H != null ? snapStep(st.H, 1, 2, 24) : 8;
+      const loteQ = st.Q != null ? snapStep(st.Q, 10, 50, 600) : 140;
+      const leadT = st.LT != null ? snapStep(st.LT, 1, 2, 12) : 5;
+      const sigDia = st.sig_d != null ? snapStep(st.sig_d, 1, 1, 6) : 3;
+      const slPct = st.sl_pct != null ? snapStep(st.sl_pct, 1, 90, 99) : 95;
+
+      const dDia = demAnual / DAYS_YR;
+      const zVal = Z_TABLE[slPct] || 1.645;
+      const eoq = Math.sqrt((2 * demAnual * costOrd) / costMant);
+      const costOrder = (demAnual / loteQ) * costOrd;
+      const costHold = (loteQ / 2) * costMant;
+      const costTotal = costOrder + costHold;
+      const costStar = Math.sqrt(2 * demAnual * costOrd * costMant);
+      const savingPct = ((costTotal - costStar) / Math.max(1, costTotal)) * 100;
+      const ss = zVal * sigDia * Math.sqrt(leadT);
+      const rop = dDia * leadT + ss;
+      const ordersYr = demAnual / loteQ;
+      const cycleDays = loteQ / dDia;
+      const gapEOQ = (Math.abs(loteQ - eoq) / eoq) * 100;
+
+      return {
+        d: demAnual,
+        s: costOrd,
+        h: costMant,
+        q: loteQ,
+        lt: leadT,
+        sigD: sigDia,
+        slPct,
+        dDia,
+        zVal,
+        eoq,
+        costOrder,
+        costHold,
+        costTotal,
+        costStar,
+        savingPct,
+        ss,
+        rop,
+        ordersYr,
+        cycleDays,
+        gapEOQ,
+      };
+    }
+
+    /* Escala monótona única u -> z para Silo, Sensor ROP y Stock de Seguridad */
+    function uToZ(units) {
+      const zFloor = 11.0;
+      const siloH = 48.0;
+      const uClamped = clampNum(units, 0, 660);
+      return zFloor + siloH * Math.pow(uClamped / 660, 0.65);
+    }
+
+    /* Estado de simulación de ciclo de consumo (~4.0s finito) */
+    function getSimMetrics(st, inv) {
+      const t = st.simPhase != null ? clampNum(st.simPhase, 0, 1) : null;
+      if (t == null) {
+        return {
+          active: false,
+          t: 0,
+          stockLevel: inv.q + inv.ss,
+          ropAlert: inv.q + inv.ss <= inv.rop,
+          truckX0: 95,
+          truckMoving: false,
+          delivering: false,
+          convOffset: 0,
+        };
+      }
+      // Fracción de ciclo al disparar ROP (visible claramente incluso cuando Q < d*LT)
+      const rawFrac = inv.q > inv.dDia * inv.lt + 2
+        ? (inv.q - inv.dDia * inv.lt) / inv.q
+        : 0.34;
+      const tTrigger = clampNum(rawFrac * 0.86, 0.24, 0.66);
+      const tArrive = 0.87;
+
+      let stockLevel = inv.q + inv.ss;
+      let truckX0 = 95;
+      let ropAlert = false;
+      let truckMoving = false;
+      let delivering = false;
+
+      if (t < tTrigger) {
+        const u = t / tTrigger;
+        const targetAtTrig = Math.min(inv.q + inv.ss, Math.max(inv.ss + 1, inv.rop));
+        stockLevel = (inv.q + inv.ss) - u * ((inv.q + inv.ss) - targetAtTrig);
+        ropAlert = stockLevel <= inv.rop + 0.5;
+      } else if (t < tArrive) {
+        const u = (t - tTrigger) / (tArrive - tTrigger);
+        const startLvl = Math.min(inv.q + inv.ss, Math.max(inv.ss + 1, inv.rop));
+        stockLevel = startLvl - u * (startLvl - inv.ss);
+        ropAlert = true;
+        truckMoving = true;
+        truckX0 = 95 - ease(clampNum(u * 1.15, 0, 1)) * 8.0; // llega hasta x=87
+      } else {
+        const u = (t - tArrive) / (1 - tArrive);
+        stockLevel = inv.ss + ease(u) * inv.q;
+        ropAlert = u < 0.35;
+        delivering = true;
+        truckX0 = 87 + ease(clampNum((u - 0.55) / 0.45, 0, 1)) * 8.0;
+      }
+
+      return {
+        active: true,
+        t,
+        stockLevel,
+        ropAlert,
+        truckX0,
+        truckMoving,
+        delivering,
+        convOffset: (t * 28) % 8,
+      };
+    }
+
+    let simAnimId = 0;
+    function startCycleSim(st, uiRef) {
+      if (!uiRef) return;
+      const myId = ++simAnimId;
+      st.simPhase = 0;
+      uiRef.animate(dt => {
+        if (myId !== simAnimId || st.simPhase == null) return false;
+        st.simPhase = Math.min(1, st.simPhase + dt / 4.0);
+        if (st.simPhase >= 1) {
+          st.simPhase = null;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    /* ---------- Utilidades Geométricas 3D ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, mat, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), mat), '#f2efe7', 0.55);
+          out += fill(pd(quad), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(pt, Dv(CAM_R[0], CAM_R[1], 0), Dv(-CAM_V[0] / vLen, -CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function wheelY(wx, y0, y1, zc, rOuter, rRim) {
+      let s = '';
+      s += rod([wx, y0, zc], [wx, y1, zc], rOuter, DARK, toneI, 0.9, rOuter, 14);
+      s += rod([wx, y0 - 0.15, zc], [wx, y1 + 0.15, zc], rRim, M_STEEL, toneI, 0.65, rRim, 12);
+      return s;
+    }
+
+    /* ---------- Módulos 3D del Almacén EOQ ---------- */
+
+    // 1. Poste Graduado y Sensor Fotoeléctrico ROP (x=5..16, y=20..34, z=4..67)
+    function renderROPPole(inv, sim, k) {
+      const zROP = clampNum(uToZ(inv.rop), 13.0, 58.5);
+      const alertOn = sim.ropAlert;
+      const lensMat = alertOn ? M_ALERT : M_AMBER;
+      const beaconMat = alertOn ? M_ALERT : M_GOOD;
+
+      let s = '';
+      // Base del poste (x=6..14, y=22..32, z=4..10) — despejada a la izq. del poste del Silo
+      const basePts = ptsOfBox(6, 22, 4, 14, 32, 10);
+      if (k <= 0.02) {
+        s += box(6, 22, 4, 14, 32, 10, DARK, tone, 1.0) + hullInk(basePts, 1.5);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(6, 22, 4, 14, 32, 10, DARK, 0.42 * k);
+        s += `<g opacity="${f(k)}">${cyl(10, 27, 4.8, 9.4, 2.3, M_BLUE, toneI, 0.7, 14)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(6, 22, 4, 14, 32, 10, DARK, tone, 0.95)}</g>`;
+        s += hullInk(basePts, 1.5);
+      }
+
+      // Columna graduada trasera y varillas guía cromadas (z=10..61.5)
+      s += box(6.6, 25.4, 10, 8.2, 28.6, 61.5, M_STEEL, toneI, 0.85);
+      s += cyl(10.2, 23.8, 10, 61.5, 0.75, M_STEEL, toneI, 0.7, 10);
+      s += cyl(10.2, 30.2, 10, 61.5, 0.75, M_STEEL, toneI, 0.7, 10);
+
+      // Marcas graduadas en la regla (50, 150, 300, 500 u)
+      for (const tk of [50, 150, 300, 500]) {
+        const tz = uToZ(tk);
+        s += box(8.2, 26.2, tz - 0.25, 9.3, 27.8, tz + 0.25, DARK, toneI, 0.45);
+      }
+
+      // Cabezal fotoeléctrico móvil a la altura física zROP
+      const hz0 = zROP - 2.4, hz1 = zROP + 2.4;
+      const headPts = ptsOfBox(7.2, 22.8, hz0, 15.6, 31.2, hz1);
+      if (k <= 0.02) {
+        s += box(7.2, 22.8, hz0, 15.6, 31.2, hz1, DARK, toneI, 1.0);
+        if (vis([1, 0, 0])) {
+          s += shape(on(PX(15.72), ellUV(27, zROP, 1.35, 1.35, 12)), lensMat.l, 0.8);
+        }
+        if (vis([0, 1, 0])) {
+          s += shape([[7.8, 31.32, hz0 + 0.65], [15.0, 31.32, hz0 + 0.65], [15.0, 31.32, hz1 - 0.65], [7.8, 31.32, hz1 - 0.65]], '#1d2a26', 0.7);
+          s += txY(11.4, 31.46, zROP - 0.75, `ROP ${Math.round(inv.rop)}`, 1.75, alertOn ? '#ff9b8f' : '#f4b829', 800);
+        }
+        if (vis([0, -1, 0])) {
+          s += shape([[7.8, 22.68, hz0 + 0.65], [15.0, 22.68, hz0 + 0.65], [15.0, 22.68, hz1 - 0.65], [7.8, 22.68, hz1 - 0.65]], '#1d2a26', 0.7);
+          s += txNegY(11.4, 22.54, zROP - 0.75, `ROP ${Math.round(inv.rop)}`, 1.75, alertOn ? '#ff9b8f' : '#f4b829', 800);
+        }
+        s += hullInk(headPts, 1.35);
+      } else {
+        const nearA = 1 - 0.74 * k;
+        s += boxFarFaces(7.2, 22.8, hz0, 15.6, 31.2, hz1, DARK, 0.42 * k);
+        s += `<g opacity="${f(k)}">${cylX(8.2, 15.3, 27, zROP, 1.4, lensMat, toneI, 0.75, 12)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(7.2, 22.8, hz0, 15.6, 31.2, hz1, DARK, toneI, 0.9)}</g>`;
+        if (vis([1, 0, 0])) {
+          s += shape(on(PX(15.72), ellUV(27, zROP, 1.35, 1.35, 12)), lensMat.l, 0.8);
+        }
+        s += hullInk(headPts, 1.35);
+      }
+
+      // Corona superior y baliza de estado
+      s += box(6.4, 22.4, 61.5, 13.6, 31.6, 63.6, DARK, tone, 0.9);
+      s += cyl(10.0, 27.0, 63.6, 67.0, 2.1, beaconMat, toneI, 0.9, 14);
+      return act('rop', s);
+    }
+
+    // 2. Pedestal del Silo (x=22..64, y=13..41, z=4..11)
+    function renderSiloPedestal(inv, sim, k) {
+      const x0 = 22, x1 = 64, y0 = 13, y1 = 41, z0 = 4, z1 = 11;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderInternals = () => {
+        let ins = '';
+        for (const lx of [28, 58]) {
+          for (const ly of [18, 36]) {
+            ins += box(lx - 2.2, ly - 2.2, 5.2, lx + 2.2, ly + 2.2, 9.8, M_BRASS, toneI, 0.7);
+          }
+        }
+        ins += rod([28, 27, 7.5], [58, 27, 7.5], 0.8, M_COPPER, toneI, 0.65, 0.8, 10);
+        return ins;
+      };
+
+      const renderFaces = (alpha) => {
+        let det = '';
+        const stTxt = `STK ${Math.round(sim.stockLevel)}u  Q ${inv.q}`;
+        const colTxt = sim.ropAlert ? '#ff9b8f' : '#8af0ae';
+        if (vis([0, 1, 0])) {
+          det += shape([[27, y1 + 0.14, 5.2], [59, y1 + 0.14, 5.2], [59, y1 + 0.14, 9.8], [27, y1 + 0.14, 9.8]], '#1d2a26', 0.85);
+          det += txY(43, y1 + 0.28, 6.6, stTxt, 2.2, colTxt, 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[27, y0 - 0.14, 5.2], [59, y0 - 0.14, 5.2], [59, y0 - 0.14, 9.8], [27, y0 - 0.14, 9.8]], '#1d2a26', 0.85);
+          det += txNegY(43, y0 - 0.28, 6.6, `EOQ* ${inv.eoq.toFixed(1)}u`, 2.2, '#f4b829', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.05) + renderFaces(1) + hullInk(pts8, 1.8);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternals()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}</g>`
+          + renderFaces(nearA)
+          + hullInk(pts8, 1.8);
+      }
+      return act('silo', s);
+    }
+
+    // 3. Carcasa de Vidrio + Bloque SS + Pila Q + Haz ROP (x=28.6..57.4, y=18.6..35.4, z=11..60)
+    function renderSiloCoreAndGlass(inv, sim, palMat, k) {
+      const gx0 = 28.8, gx1 = 57.2, gy0 = 18.8, gy1 = 35.2, gz0 = 11.0, gz1 = 60.0;
+      const zSS = Math.max(12.8, uToZ(inv.ss));
+      const zStock = Math.max(zSS, uToZ(sim.stockLevel));
+      const zROP = clampNum(uToZ(inv.rop), 13.0, 58.5);
+      const alertOn = sim.ropAlert;
+
+      // Caras del vidrio (separadas en lejanas y cercanas)
+      const glassWalls = [
+        [[0, 1, 0],  [[gx0, gy1, gz0], [gx1, gy1, gz0], [gx1, gy1, gz1], [gx0, gy1, gz1]]],
+        [[1, 0, 0],  [[gx1, gy0, gz0], [gx1, gy1, gz0], [gx1, gy1, gz1], [gx1, gy0, gz1]]],
+        [[0, -1, 0], [[gx0, gy0, gz0], [gx1, gy0, gz0], [gx1, gy0, gz1], [gx0, gy0, gz1]]],
+        [[-1, 0, 0], [[gx0, gy0, gz0], [gx0, gy1, gz0], [gx0, gy1, gz1], [gx0, gy0, gz1]]],
+      ];
+
+      let farGlass = '';
+      let nearGlass = '';
+      for (const [nr, quad] of glassWalls) {
+        const col = mix(toneI(nr, CLEAR), '#ffffff', 0.25);
+        if (!vis(nr)) farGlass += fill(pd(quad), col);
+        else nearGlass += fill(pd(quad), col);
+      }
+
+      // Interior 1: Bloque Base Stock de Seguridad (SS) en menta protegido
+      const ix0 = 30.8, ix1 = 55.2, iy0 = 20.8, iy1 = 33.2;
+      let ssSvg = '';
+      const ssPts = ptsOfBox(ix0, iy0, gz0, ix1, iy1, zSS);
+      if (k <= 0.02) {
+        ssSvg += box(ix0, iy0, gz0, ix1, iy1, zSS, M_MINT, toneI, 0.9);
+        if (vis([0, 1, 0]) && zSS - gz0 >= 2.2) {
+          ssSvg += txY(43, iy1 + 0.14, gz0 + (zSS - gz0) * 0.35, `SS ${inv.ss.toFixed(0)}u`, 1.9, INK, 800);
+        }
+        if (vis([0, -1, 0]) && zSS - gz0 >= 2.2) {
+          ssSvg += txNegY(43, iy0 - 0.14, gz0 + (zSS - gz0) * 0.35, `SS ${inv.ss.toFixed(0)}u`, 1.9, INK, 800);
+        }
+      } else {
+        const nearA = 1 - 0.72 * k;
+        ssSvg += boxFarFaces(ix0, iy0, gz0, ix1, iy1, zSS, M_MINT, 0.42 * k);
+        ssSvg += `<g opacity="${f(k)}">`;
+        // Núcleo interno protegido: 2 cajas blindadas + amortiguadores dorados de seguridad
+        ssSvg += box(33, 22.5, gz0 + 0.3, 41.5, 31.5, zSS - 0.3, M_EMERALD, toneI, 0.7);
+        ssSvg += box(44.5, 22.5, gz0 + 0.3, 53, 31.5, zSS - 0.3, M_BRASS, toneI, 0.7);
+        ssSvg += `</g>`;
+        ssSvg += `<g opacity="${f(nearA)}">${box(ix0, iy0, gz0, ix1, iy1, zSS, M_MINT, toneI, 0.85)}</g>`;
+        ssSvg += hullInk(ssPts, 1.3);
+      }
+
+      // Interior 2: Pila discreta de cajas de inventario de ciclo Q (zSS .. zStock)
+      let qSvg = '';
+      const qSpan = zStock - zSS;
+      if (qSpan > 0.6) {
+        const layerStep = 4.6;
+        const nLayers = Math.max(1, Math.min(9, Math.ceil(qSpan / layerStep)));
+        const actualLayerH = qSpan / nLayers;
+        const boxOpacity = k > 0.02 ? 1 - 0.42 * k : 1;
+        const qBoxParts = [];
+        for (let li = 0; li < nLayers; li++) {
+          const lz0 = zSS + li * actualLayerH + 0.12;
+          const lz1 = zSS + (li + 1) * actualLayerH - 0.12;
+          if (lz1 <= lz0 + 0.2) continue;
+          const rowDefs = [
+            [31.2, 21.2, 42.6, 26.6],
+            [43.4, 21.2, 54.8, 26.6],
+            [31.2, 27.4, 42.6, 32.8],
+            [43.4, 27.4, 54.8, 32.8],
+          ];
+          for (const [bx0, by0, bx1, by1] of rowDefs) {
+            const boxMat = (li % 2 === 0) ? palMat : matOf(mix(palMat.l, '#ffffff', 0.18));
+            qBoxParts.push({
+              box: [[bx0, by0, lz0], [bx1, by1, lz1]],
+              svg: box(bx0, by0, lz0, bx1, by1, lz1, boxMat, toneI, 0.72),
+            });
+          }
+        }
+        qSvg = `<g opacity="${f(boxOpacity)}">${byDepth(qBoxParts)}</g>`;
+      }
+
+      // Anillo de referencia ROP alrededor del vidrio en zROP
+      const ropRing = [[gx0, gy0, zROP], [gx1, gy0, zROP], [gx1, gy1, zROP], [gx0, gy1, zROP]];
+      const ropInkCol = alertOn ? '#c8281e' : '#c85a17';
+      let ropLineSvg = `<path d="${pd(ropRing)}" fill="none" stroke="${ropInkCol}" stroke-width="1.35" stroke-dasharray="3.2 2.2"/>`;
+
+      // Haz óptico láser ROP interior (en Rayos X o alerta ROP)
+      let laserSvg = '';
+      if (k > 0.05 || alertOn) {
+        const lOp = alertOn ? Math.max(0.75, k) : k;
+        const beamCol = alertOn ? '#e2483d' : '#f4b829';
+        const beamCore = alertOn ? '#ffb8ad' : '#fff4c2';
+        laserSvg += `<g opacity="${f(lOp)}">`;
+        laserSvg += `<path d="${pd([[gx0, 27, zROP], [gx1, 27, zROP]], false)}" fill="none" stroke="${beamCol}" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.45"/>`;
+        laserSvg += `<path d="${pd([[gx0, 27, zROP], [gx1, 27, zROP]], false)}" fill="none" stroke="${beamCore}" stroke-width="1.3" stroke-linecap="round"/>`;
+        // Receptor óptico en el poste derecho (x=57.2)
+        laserSvg += shape(on(PX(gx1 + 0.1), ellUV(27, zROP, 1.2, 1.2, 10)), beamCol, 0.7);
+        laserSvg += `</g>`;
+      }
+
+      // Reflejo sutil en caras cercanas del vidrio + silueta
+      let streaks = '';
+      if (vis([0, 1, 0])) {
+        streaks += `<path d="${pd([[33, gy1 + 0.06, 15], [35.5, gy1 + 0.06, 56]], false)}" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.38"/>`;
+      }
+      if (vis([1, 0, 0])) {
+        streaks += `<path d="${pd([[gx1 + 0.06, 22, 18], [gx1 + 0.06, 24.5, 54]], false)}" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.35"/>`;
+      }
+
+      let s = '';
+      s += `<g opacity="${f(0.42 * (1 - 0.32 * k))}">${farGlass}</g>`;
+      s += act('ss_block', ssSvg);
+      s += act('silo', qSvg);
+      s += laserSvg;
+      s += `<g opacity="${f(0.22 * (1 - 0.45 * k))}">${nearGlass}</g>`;
+      s += streaks + ropLineSvg;
+      s += hullInk(ptsOfBox(gx0, gy0, gz0, gx1, gy1, gz1), 1.0);
+      return s;
+    }
+
+    // 4. Corona Superior del Silo (x=25..61, y=15..39, z=60..64.5)
+    function renderSiloCrown(inv, sim) {
+      let s = box(25, 15, 60, 61, 39, 64.2, DARK, tone, 1.0);
+      if (vis([0, 0, 1])) {
+        s += txTop(43, 27, 64.4, `CAP ${Math.round(sim.stockLevel)}u`, 2.6, '#fbfaf3', 800);
+      }
+      if (vis([0, 1, 0])) {
+        s += txY(43, 39.2, 61.3, `SILO INVENTARIO`, 2.1, '#fbfaf3', 800);
+      }
+      if (vis([0, -1, 0])) {
+        s += txNegY(43, 14.8, 61.3, `SILO INVENTARIO`, 2.1, '#fbfaf3', 800);
+      }
+      return act('silo', s);
+    }
+
+    // 5. Banda de Despacho / Consumo Diario -d (x=28..58, y=47..63, z=4..14)
+    function renderDispatchConveyor(inv, sim, palMat, k) {
+      const x0 = 28, x1 = 58, y0 = 49, y1 = 61, z0 = 4, z1 = 9.2;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+
+      if (k <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.95);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k);
+        s += `<g opacity="${f(k)}">`;
+        s += cylX(32, 42, 55, 6.6, 1.7, M_EMERALD, toneI, 0.75, 12);
+        s += rod([42, 55, 6.6], [54, 55, 6.6], 0.7, M_COPPER, toneI, 0.6, 0.7, 10);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.9)}</g>`;
+        s += hullInk(pts8, 1.4);
+      }
+
+      // Rodillos superiores
+      for (let rx = 30.5; rx <= 55.5; rx += 5) {
+        s += box(rx - 0.9, y0 + 1.2, z1, rx + 0.9, y1 - 1.2, z1 + 0.9, M_STEEL, toneI, 0.55);
+      }
+      // Cajas saliendo por consumo diario
+      const boxParts = [];
+      for (let idx = 0; idx < 3; idx++) {
+        const bx = 32 + ((idx * 9 - sim.convOffset + 24) % 21);
+        boxParts.push({
+          box: [[bx, 52.5, 10.1], [bx + 4.4, 57.5, 13.8]],
+          svg: box(bx, 52.5, 10.1, bx + 4.4, 57.5, 13.8, palMat, toneI, 0.75),
+        });
+      }
+      s += byDepth(boxParts);
+
+      if (vis([0, 1, 0])) {
+        s += shape([[33, y1 + 0.14, 5.0], [53, y1 + 0.14, 5.0], [53, y1 + 0.14, 8.4], [33, y1 + 0.14, 8.4]], '#1d2a26', 0.75);
+        s += txY(43, y1 + 0.28, 5.8, `DEM -${inv.dDia.toFixed(1)} u/d`, 1.95, '#f4b829', 800);
+      }
+      return s;
+    }
+
+    // 6. Balanza de Costos 3D — Pedestal (x=70..118, y=14..32, z=4..13)
+    function renderCostBalancePedestal(inv, k) {
+      const x0 = 70, x1 = 118, y0 = 14, y1 = 32, z0 = 4, z1 = 13;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      const isBalanced = inv.gapEOQ <= 5;
+      const tilt = clampNum((inv.costOrder - inv.costHold) / Math.max(1, inv.costStar * 0.5), -1, 1);
+
+      const renderInternals = () => {
+        let ins = '';
+        // Barra de balanza mecánica interna + 2 cilindros hidráulicos bajo las columnas
+        ins += cyl(80, 23, 5.2, 12.2, 2.5, M_TOMATO, toneI, 0.7, 14);
+        ins += cyl(108, 23, 5.2, 12.2, 2.5, M_BLUE, toneI, 0.7, 14);
+        ins += cyl(94, 23, 5.0, 9.2, 1.5, M_BRASS, toneI, 0.7, 12);
+        ins += rod([80, 23, 8.5 - tilt * 1.4], [108, 23, 8.5 + tilt * 1.4], 0.9, M_BRASS, toneI, 0.7, 0.9, 10);
+        return ins;
+      };
+
+      const renderFaces = (alpha) => {
+        let det = '';
+        const eqCol = isBalanced ? '#8af0ae' : '#f4b829';
+        if (vis([0, 1, 0])) {
+          det += shape([[73, y1 + 0.14, 5.5], [115, y1 + 0.14, 5.5], [115, y1 + 0.14, 11.4], [73, y1 + 0.14, 11.4]], '#1d2a26', 0.9);
+          det += txY(80, y1 + 0.28, 7.65, `ORD $${fmtInt(inv.costOrder)}`, 1.85, '#ff9b8f', 800);
+          det += txY(94, y1 + 0.28, 7.65, isBalanced ? '= EOQ*' : 'DESB.', 1.75, eqCol, 800);
+          det += txY(108, y1 + 0.28, 7.65, `MAN $${fmtInt(inv.costHold)}`, 1.85, '#8abef7', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[76, y0 - 0.14, 5.8], [112, y0 - 0.14, 5.8], [112, y0 - 0.14, 11.2], [76, y0 - 0.14, 11.2]], '#1d2a26', 0.85);
+          det += txNegY(94, y0 - 0.28, 7.65, `CT $${fmtInt(inv.costTotal)}/a`, 2.05, eqCol, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.05) + renderFaces(1) + hullInk(pts8, 1.8);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternals()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}</g>`
+          + renderFaces(nearA)
+          + hullInk(pts8, 1.8);
+      }
+      return act('balanza', s);
+    }
+
+    // 7. Columna Individual de Costo (Ordenar o Mantener)
+    function renderCostColumn(cx, label, valDollars, maxBar, eqCost, colMat, k) {
+      const cy = 23;
+      const rGlass = 5.4;
+      const rFill = 3.8;
+      const zBot = 15.0;
+      const zTop = 50.5;
+      const span = zTop - zBot - 1.0;
+
+      const ratio = clampNum(valDollars / maxBar, 0.06, 1.0);
+      const zFillTop = zBot + ratio * span;
+      const ratioEq = clampNum(eqCost / maxBar, 0.08, 0.96);
+      const zEq = zBot + ratioEq * span;
+
+      const Aglass = on(PZ(zBot), ellUV(cx, cy, rGlass, rGlass, 20));
+      const Bglass = on(PZ(zTop), ellUV(cx, cy, rGlass, rGlass, 20));
+      const ringEq = on(PZ(zEq), ellUV(cx, cy, rGlass + 0.25, rGlass + 0.25, 20));
+
+      let inside = '';
+      if (k > 0.02) {
+        inside += `<g opacity="${f(k)}">`;
+        inside += cyl(cx, cy, 13.5, zTop - 0.6, 0.8, M_STEEL, toneI, 0.6, 10);
+        inside += cyl(cx, cy, zFillTop - 1.1, zFillTop + 0.8, 2.2, M_BRASS, toneI, 0.7, 12);
+        inside += `</g>`;
+      }
+      inside += `<g opacity="${f(k > 0.02 ? 1 - 0.35 * k : 0.92)}">`;
+      inside += cyl(cx, cy, zBot, zFillTop, rFill, colMat, toneI, 0.9, 16);
+      inside += `</g>`;
+
+      let s = '';
+      s += cyl(cx, cy, 13, zBot, 5.9, DARK, toneI, 0.9, 18);
+      s += `<g opacity="${f(0.42 * (1 - 0.32 * k))}">`;
+      s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.24), true);
+      s += `</g>`;
+      s += inside;
+      s += `<g opacity="${f(0.22 * (1 - 0.45 * k))}">`;
+      s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.36), false);
+      s += `</g>`;
+      // Anillo de igualdad en EOQ*
+      s += `<path d="${pd(ringEq)}" fill="none" stroke="#24573e" stroke-width="1.3" stroke-dasharray="2.5 2"/>`;
+      s += hullInk([...Aglass, ...Bglass], 1.1);
+      s += cyl(cx, cy, zTop, 54.4, 5.9, DARK, toneI, 0.9, 18);
+      if (vis([0, 0, 1])) {
+        s += txTop(cx, cy, 54.6, label, 2.9, '#f4b829', 800);
+      }
+      const valTxt = `$${fmtInt(valDollars)}`;
+      if (vis([0, 1, 0])) s += txY(cx, cy + 5.9, 51.6, valTxt, 1.75, '#fbfaf3', 800);
+      if (vis([0, -1, 0])) s += txNegY(cx, cy - 5.9, 51.6, valTxt, 1.75, '#fbfaf3', 800);
+      return act('balanza', s);
+    }
+
+    // 8. Pivote Central y Brazo Mecánico de Balanza (x=87..101, y=17..29, z=13..34)
+    function renderBalanceFulcrum(inv, k) {
+      const isBalanced = inv.gapEOQ <= 5;
+      const tilt = clampNum((inv.costOrder - inv.costHold) / Math.max(1, inv.costStar * 0.55), -1, 1);
+      const dz = tilt * 2.2; // positivo cuando Ordenar > Mantener (baja lado izq x=87.5? No: peso mayor baja! -> z_left = 26.5 - dz)
+
+      let s = '';
+      // Columna central de soporte
+      s += box(92.4, 21.4, 13, 95.6, 24.6, 26.5, DARK, toneI, 0.9);
+      // Brazo basculante (baja hacia la columna con mayor costo!)
+      s += rod([87.4, 23, 26.5 - dz], [100.6, 23, 26.5 + dz], 0.9, M_BRASS, toneI, 0.8, 0.9, 12);
+      // Plato izquierdo y derecho sobre el brazo
+      s += cyl(88.2, 23, 26.5 - dz, 28.0 - dz, 1.7, M_TOMATO, toneI, 0.75, 12);
+      s += cyl(99.8, 23, 26.5 + dz, 28.0 + dz, 1.7, M_BLUE, toneI, 0.75, 12);
+      // Testigo luminoso central (verde en EOQ*, ámbar fuera de óptimo)
+      s += cyl(94.0, 23, 26.5, 31.2, 1.45, isBalanced ? M_GOOD : M_AMBER, toneI, 0.85, 12);
+      if (k > 0.05) {
+        s += `<g opacity="${f(k)}">${rod([94, 23, 13], [94, 23, 26.5], 0.5, M_COPPER, toneI, 0.6, 0.5, 8)}</g>`;
+      }
+      return act('balanza', s);
+    }
+
+    // 9. Muelle de Recepción (x=68..86, y=46..66, z=4..15)
+    function renderReceivingDock(sim, palMat, k) {
+      const x0 = 68, x1 = 86, y0 = 46, y1 = 66, z0 = 4, z1 = 9.5;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+
+      if (k <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, M_STEEL, tone, 0.95) + hullInk(pts8, 1.5);
+      } else {
+        const nearA = 1 - 0.75 * k;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, M_STEEL, 0.4 * k);
+        s += `<g opacity="${f(k)}">${rod([71, 56, 5.5], [84, 56, 8.2], 1.1, M_BRASS, toneI, 0.7, 1.1, 10)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, M_STEEL, tone, 0.9)}</g>`;
+        s += hullInk(pts8, 1.5);
+      }
+
+      // Topes amarillos de muelle en +x = 86
+      s += box(85.2, 48.5, 5.8, 86.4, 51.5, 9.5, M_AMBER, toneI, 0.75);
+      s += box(85.2, 60.5, 5.8, 86.4, 63.5, 9.5, M_AMBER, toneI, 0.75);
+
+      // Pallets recibidos sobre el muelle (activos al llegar el camión)
+      const crateMat = sim.delivering ? palMat : BOARD;
+      s += box(70, 51, 9.5, 76, 56, 13.8, crateMat, toneI, 0.8);
+      s += box(77, 51, 9.5, 83, 56, 13.8, crateMat, toneI, 0.8);
+      if (vis([0, 1, 0])) {
+        s += txY(77, y1 + 0.25, 5.7, 'MUELLE +Q', 2.0, INK, 800);
+      }
+      return act('camion', s);
+    }
+
+    // 10. Camión de Reposición Isométrico (x=truckX0..truckX0+30, y=48..64, z=4..25)
+    function renderTruck(inv, sim, palMat, k) {
+      const tx0 = sim.truckX0;
+      const y0 = 49, y1 = 63;
+      let s = '';
+
+      // 4 ruedas 3D sobre el piso (z=4..9.6 -> centro z=6.8, r=2.8)
+      const wXs = [tx0 + 6, tx0 + 23];
+      for (const wx of wXs) {
+        s += wheelY(wx, y0 - 0.5, y0 + 2.3, 6.8, 2.8, 1.5);
+        s += wheelY(wx, y1 - 2.3, y1 + 0.5, 6.8, 2.8, 1.5);
+      }
+
+      // Chasis inferior (z=6.8..9.6)
+      s += box(tx0 + 0.5, y0 + 1.2, 6.8, tx0 + 29.5, y1 - 1.2, 9.6, DARK, toneI, 0.85);
+
+      // Furgón de carga (x=tx0..tx0+20, y=49..63, z=9.6..24.2)
+      const cx0 = tx0, cx1 = tx0 + 20, cz0 = 9.6, cz1 = 24.2;
+      const cargoPts = ptsOfBox(cx0, y0, cz0, cx1, y1, cz1);
+      const cargoInside = () => {
+        let ins = '';
+        for (const px of [cx0 + 2.5, cx0 + 10.5]) {
+          ins += box(px, y0 + 2.2, cz0 + 0.6, px + 6.5, y1 - 2.2, cz0 + 6.4, palMat, toneI, 0.7);
+          ins += box(px, y0 + 2.2, cz0 + 6.6, px + 6.5, y1 - 2.2, cz0 + 12.2, M_MINT, toneI, 0.7);
+        }
+        return ins;
+      };
+      const cargoFaces = (alpha) => {
+        let det = '';
+        const qTxt = `+Q ${inv.q}u`;
+        if (vis([0, 1, 0])) {
+          det += shape([[cx0 + 2, y1 + 0.14, 13], [cx1 - 2, y1 + 0.14, 13], [cx1 - 2, y1 + 0.14, 18], [cx0 + 2, y1 + 0.14, 18]], palMat.l, 0.8);
+          det += txY((cx0 + cx1) / 2, y1 + 0.28, 14.3, qTxt, 2.3, '#fbfaf3', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[cx0 + 2, y0 - 0.14, 13], [cx1 - 2, y0 - 0.14, 13], [cx1 - 2, y0 - 0.14, 18], [cx0 + 2, y0 - 0.14, 18]], palMat.l, 0.8);
+          det += txNegY((cx0 + cx1) / 2, y0 - 0.28, 14.3, qTxt, 2.3, '#fbfaf3', 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[cx0 - 0.14, y0 + 2, 11], [cx0 - 0.14, y1 - 2, 11], [cx0 - 0.14, y1 - 2, 22.5], [cx0 - 0.14, y0 + 2, 22.5]], M_STEEL.m, 0.8);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        s += box(cx0, y0, cz0, cx1, y1, cz1, CERAMIC, tone, 1.0) + cargoFaces(1) + hullInk(cargoPts, 1.6);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s += boxFarFaces(cx0, y0, cz0, cx1, y1, cz1, CERAMIC, 0.42 * k)
+          + `<g opacity="${f(k)}">${cargoInside()}</g>`
+          + `<g opacity="${f(nearA)}">${box(cx0, y0, cz0, cx1, y1, cz1, CERAMIC, tone, 0.9)}</g>`
+          + cargoFaces(nearA)
+          + hullInk(cargoPts, 1.6);
+      }
+
+      // Cabina del camión (x=tx0+20.4..tx0+27.4, z=9.6..21.5) y cofre delantero (tx0+27.4..tx0+30.2, z=9.6..15.8)
+      const bx0 = tx0 + 20.4, bx1 = tx0 + 27.4;
+      const cabPts = ptsOfBox(bx0, y0 + 0.5, 9.6, bx1, y1 - 0.5, 21.5);
+      if (k <= 0.02) {
+        s += box(bx0, y0 + 0.5, 9.6, bx1, y1 - 0.5, 21.5, palMat, tone, 0.95);
+        s += box(bx1, y0 + 0.8, 9.6, tx0 + 30.2, y1 - 0.8, 15.8, palMat, tone, 0.9);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        s += boxFarFaces(bx0, y0 + 0.5, 9.6, bx1, y1 - 0.5, 21.5, palMat, 0.4 * k);
+        s += `<g opacity="${f(k)}">${box(bx1 - 1, y0 + 3, 10.5, tx0 + 29.4, y1 - 3, 14.8, M_BRASS, toneI, 0.7)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(bx0, y0 + 0.5, 9.6, bx1, y1 - 0.5, 21.5, palMat, tone, 0.9)}${box(bx1, y0 + 0.8, 9.6, tx0 + 30.2, y1 - 0.8, 15.8, palMat, tone, 0.85)}</g>`;
+        s += hullInk(cabPts, 1.4);
+      }
+
+      // Parabrisas y ventanas laterales de cabina
+      if (vis([1, 0, 0])) {
+        s += shape([[bx1 + 0.12, y0 + 1.6, 16.0], [bx1 + 0.12, y1 - 1.6, 16.0], [bx1 + 0.12, y1 - 1.6, 20.2], [bx1 + 0.12, y0 + 1.6, 20.2]], '#2c3d4f', 0.8);
+        // Faros delanteros en +x
+        s += shape([[tx0 + 30.3, y0 + 1.6, 10.6], [tx0 + 30.3, y0 + 3.4, 10.6], [tx0 + 30.3, y0 + 3.4, 12.4], [tx0 + 30.3, y0 + 1.6, 12.4]], '#fff4c2', 0.7);
+        s += shape([[tx0 + 30.3, y1 - 3.4, 10.6], [tx0 + 30.3, y1 - 1.6, 10.6], [tx0 + 30.3, y1 - 1.6, 12.4], [tx0 + 30.3, y1 - 3.4, 12.4]], '#fff4c2', 0.7);
+      }
+      if (vis([0, 1, 0])) {
+        s += shape([[bx0 + 1.4, y1 - 0.36, 15.8], [bx1 - 1.0, y1 - 0.36, 15.8], [bx1 - 1.0, y1 - 0.36, 20.0], [bx0 + 1.4, y1 - 0.36, 20.0]], '#2c3d4f', 0.75);
+      }
+      if (vis([0, -1, 0])) {
+        s += shape([[bx0 + 1.4, y0 + 0.36, 15.8], [bx1 - 1.0, y0 + 0.36, 15.8], [bx1 - 1.0, y0 + 0.36, 20.0], [bx0 + 1.4, y0 + 0.36, 20.0]], '#2c3d4f', 0.75);
+      }
+
+      return act('camion', s);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeEOQScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const inv = computeInv(st);
+      const sim = getSimMetrics(st, inv);
+      const zROP = clampNum(uToZ(inv.rop), 13.0, 58.5);
+
+      let s = '';
+      // 1. Plataforma industrial base
+      s += board(...SC_BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre el tablero (recortadas a SC_BTOP)
+      const shadows = [
+        // Poste ROP
+        ptsOfBox(6, 22, 4, 14, 32, 66),
+        // Silo Central
+        ptsOfBox(22, 13, 4, 64, 41, 64),
+        // Banda de Consumo -d
+        ptsOfBox(28, 49, 4, 58, 61, 13.5),
+        // Balanza de Costos 3D
+        ptsOfBox(70, 14, 4, 118, 32, 13).concat(
+          ptsOfBox(74, 17, 13, 86, 29, 54),
+          ptsOfBox(102, 17, 13, 114, 29, 54)
+        ),
+        // Muelle de Recepción
+        ptsOfBox(68, 46, 4, 86, 66, 13.8),
+        // Camión de Reposición
+        ptsOfBox(sim.truckX0, 49, 4, sim.truckX0 + 30, 63, 24.2),
+      ];
+      s += clipTo(SC_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Carriles y líneas técnicas en el piso (sobre la sombra, z=4.04)
+      s += fill(pd(on(PZ(4.04), rectUV(86, 47, 125, 65))), '#ded8ca');
+      s += line([[86, 47, 4.06], [125, 47, 4.06], [125, 65, 4.06], [86, 65, 4.06], [86, 47, 4.06]], 0.7);
+      s += fill(pd(on(PZ(4.04), rectUV(26, 47, 60, 63))), '#ece6d8');
+      s += line([[26, 47, 4.06], [60, 47, 4.06], [60, 63, 4.06], [26, 63, 4.06], [26, 47, 4.06]], 0.65);
+      // Ductos de señal en piso
+      s += line([[14, 27, 4.06], [22, 27, 4.06]], 1.0);
+      s += line([[64, 24, 4.06], [70, 24, 4.06]], 1.0);
+      s += line([[68, 55, 4.06], [62, 55, 4.06], [62, 34, 4.06]], 0.9);
+
+      // 4. Piezas disjuntas ordenadas por profundidad 360°
+      const maxBar = Math.max(inv.costStar * 1.05, Math.max(inv.costOrder, inv.costHold) * 1.06, 1200);
+      const eqCost = inv.costStar / 2;
+
+      const sceneParts = [
+        // Poste sensor ROP
+        {
+          box: [[5, 20, 4], [16, 34, 67]],
+          svg: renderROPPole(inv, sim, k),
+        },
+        // Segmento de haz láser entre cabezal ROP y cristal del Silo (en Rayos X o alerta ROP)
+        (k > 0.05 || sim.ropAlert) ? {
+          box: [[16.1, 26, zROP - 0.8], [28.4, 28, zROP + 0.8]],
+          svg: `<g opacity="${f(sim.ropAlert ? Math.max(0.8, k) : k)}">`
+            + `<path d="${pd([[15.8, 27, zROP], [28.6, 27, zROP]], false)}" fill="none" stroke="${sim.ropAlert ? '#e2483d' : '#f4b829'}" stroke-width="3.0" stroke-opacity="0.45"/>`
+            + `<path d="${pd([[15.8, 27, zROP], [28.6, 27, zROP]], false)}" fill="none" stroke="${sim.ropAlert ? '#ffb8ad' : '#fff4c2'}" stroke-width="1.2"/>`
+            + `</g>`,
+        } : null,
+        // Pedestal Silo
+        {
+          box: [[22, 13, 4], [64, 41, 11]],
+          svg: renderSiloPedestal(inv, sim, k),
+        },
+        // 4 postes estructurales del Silo (estrictamente disjuntos del núcleo 28.6..57.4, 18.6..35.4)
+        { box: [[26, 16, 11], [28.5, 18.5, 60]], svg: box(26, 16, 11, 28.5, 18.5, 60, DARK, toneI, 0.85) },
+        { box: [[57.5, 16, 11], [60, 18.5, 60]], svg: box(57.5, 16, 11, 60, 18.5, 60, DARK, toneI, 0.85) },
+        { box: [[26, 35.5, 11], [28.5, 38, 60]], svg: box(26, 35.5, 11, 28.5, 38, 60, DARK, toneI, 0.85) },
+        { box: [[57.5, 35.5, 11], [60, 38, 60]], svg: box(57.5, 35.5, 11, 60, 38, 60, DARK, toneI, 0.85) },
+        // Núcleo del Silo: vidrio + SS + Q + haz ROP
+        {
+          box: [[28.6, 18.6, 11], [57.4, 35.4, 60]],
+          svg: renderSiloCoreAndGlass(inv, sim, palMat, k),
+        },
+        // Corona superior del Silo
+        {
+          box: [[25, 15, 60], [61, 39, 64.5]],
+          svg: renderSiloCrown(inv, sim),
+        },
+        // Banda de Consumo (-d)
+        {
+          box: [[28, 47, 4], [58, 63, 14]],
+          svg: renderDispatchConveyor(inv, sim, palMat, k),
+        },
+        // Balanza de Costos 3D: pedestal + 2 columnas + pivote
+        {
+          box: [[70, 14, 4], [118, 32, 13]],
+          svg: renderCostBalancePedestal(inv, k),
+        },
+        {
+          box: [[74, 17, 13], [86, 29, 54]],
+          svg: renderCostColumn(80, 'ORD', inv.costOrder, maxBar, eqCost, M_TOMATO, k),
+        },
+        {
+          box: [[87, 17, 13], [101, 29, 34]],
+          svg: renderBalanceFulcrum(inv, k),
+        },
+        {
+          box: [[102, 17, 13], [114, 29, 54]],
+          svg: renderCostColumn(108, 'MAN', inv.costHold, maxBar, eqCost, M_BLUE, k),
+        },
+        // Muelle de recepción
+        {
+          box: [[68, 46, 4], [86, 66, 14.5]],
+          svg: renderReceivingDock(sim, palMat, k),
+        },
+        // Camión de reposición
+        {
+          box: [[sim.truckX0, 48, 4], [sim.truckX0 + 30.5, 64, 25]],
+          svg: renderTruck(inv, sim, palMat, k),
+        },
+      ];
+
+      s += byDepth(sceneParts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial (caso base subóptimo Q=140 frente a EOQ*=268.3) ---------- */
+    const initState = {
+      pal: 'cobalt',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      D: 3600,
+      S: 80,
+      H: 8,
+      Q: 140,
+      LT: 5,
+      sig_d: 3,
+      sl_pct: 95,
+      simPhase: null,
+    };
+
+    let ui = null;
+
+    /* ---------- Diagramas SVG Duales Vivos (viewBox="0 0 740 248") ---------- */
+    function buildLiveDiagrams(st) {
+      const inv = computeInv(st);
+      const sim = getSimMetrics(st, inv);
+
+      /* Panel Izquierdo (x: 10..356): Curvas de Costo Anual vs Lote Q */
+      const qMin = 50;
+      const qMaxPlot = Math.max(600, Math.ceil((inv.eoq * 1.25) / 100) * 100);
+      const px0 = 58, px1 = 342, py0 = 54, py1 = 198;
+      const pW = px1 - px0, pH = py1 - py0;
+
+      const xOfQ = q => px0 + ((q - qMin) / (qMaxPlot - qMin)) * pW;
+      const yMaxCost = Math.max(inv.costStar * 2.25, inv.costTotal * 1.15, 3000);
+      const yOfC = cost => py1 - clampNum(cost / yMaxCost, 0, 1.08) * pH;
+
+      const nPts = 55;
+      const ptsOrd = [], ptsHold = [], ptsTot = [];
+      for (let i = 0; i <= nPts; i++) {
+        const qv = qMin + (qMaxPlot - qMin) * (i / nPts);
+        const co = (inv.d / qv) * inv.s;
+        const ch = (qv / 2) * inv.h;
+        const ct = co + ch;
+        const xq = xOfQ(qv).toFixed(1);
+        ptsOrd.push(`${xq},${yOfC(co).toFixed(1)}`);
+        ptsHold.push(`${xq},${yOfC(ch).toFixed(1)}`);
+        ptsTot.push(`${xq},${yOfC(ct).toFixed(1)}`);
+      }
+
+      const xCur = xOfQ(inv.q);
+      const yCurOrd = yOfC(inv.costOrder);
+      const yCurHold = yOfC(inv.costHold);
+      const yCurTot = yOfC(inv.costTotal);
+      const xStar = xOfQ(inv.eoq);
+      const yStarEq = yOfC(inv.costStar / 2);
+      const yStarTot = yOfC(inv.costStar);
+
+      // Ticks limpios de X (evitando solape entre 50 y qMaxPlot)
+      const qTickMid = Math.round((qMin + qMaxPlot) / 2 / 25) * 25;
+      const qTicks = [qMin, qTickMid, qMaxPlot];
+
+      /* Panel Derecho (x: 374..730): Diente de Sierra Inventario(t) (~2.4 ciclos) */
+      const sx0 = 420, sx1 = 716, sy0 = 54, sy1 = 194;
+      const sW = sx1 - sx0, sH = sy1 - sy0;
+      const cycDays = inv.cycleDays;
+      const tMax = 2.4 * cycDays;
+      const yInvMax = Math.max((inv.q + inv.ss) * 1.14, inv.rop * 1.18, 120);
+
+      const xOfT = t => sx0 + clampNum(t / tMax, 0, 1) * sW;
+      const yOfI = u => sy1 - clampNum(u / yInvMax, 0, 1) * sH;
+
+      const ySS = yOfI(inv.ss);
+      const yROP = yOfI(inv.rop);
+
+      // Trazado del diente de sierra durante 2.4 ciclos
+      const sawPts = [];
+      for (let cIdx = 0; cIdx < 3; cIdx++) {
+        const tStart = cIdx * cycDays;
+        const tEnd = Math.min(tMax, (cIdx + 1) * cycDays);
+        if (tStart >= tMax) break;
+        const endLvl = cIdx < 2
+          ? inv.ss
+          : (inv.q + inv.ss) - ((tMax - tStart) / cycDays) * inv.q;
+        sawPts.push(`${xOfT(tStart).toFixed(1)},${yOfI(inv.q + inv.ss).toFixed(1)}`);
+        sawPts.push(`${xOfT(tEnd).toFixed(1)},${yOfI(endLvl).toFixed(1)}`);
+        if (cIdx < 2 && tEnd < tMax - 1e-4) {
+          sawPts.push(`${xOfT(tEnd).toFixed(1)},${yOfI(inv.q + inv.ss).toFixed(1)}`);
+        }
+      }
+
+      // Cota horizontal del Lead Time LT (entre cruce ROP y llegada del lote)
+      const tArrival = inv.lt <= cycDays + 1e-6 ? cycDays : Math.min(tMax, 2 * cycDays);
+      const tOrder = tArrival - inv.lt;
+      const xOrd = tOrder >= 0 ? xOfT(tOrder) : sx0;
+      const xArr = xOfT(tArrival);
+      const ltClipped = tOrder < 0;
+
+      // Posición de etiqueta ROP sin chocar con límites
+      const yRopLbl = clampNum(yROP - 4, sy0 + 10, sy1 - 14);
+      const eoqAnchor = xStar > px1 - 36 ? 'end' : xStar < px0 + 36 ? 'start' : 'middle';
+
+      const isBalanced = inv.gapEOQ <= 5;
+      const badgeText = isBalanced
+        ? `Equilibrio EOQ* ✓ · CT $${fmtInt(inv.costTotal)}/año · ROP ${inv.rop.toFixed(1)} u`
+        : `Sobrecosto +$${fmtInt(inv.costTotal - inv.costStar)}/año (${inv.savingPct.toFixed(1)}% ahorrable en EOQ*)`;
+      const badgeCls = isBalanced ? 'eoq-extra-badge' : 'eoq-extra-badge warn';
+
+      // Marcador vivo en el diente de sierra si corre la simulación
+      let simDotSvg = '';
+      if (sim.active) {
+        const simT_days = sim.t * cycDays;
+        const sxSim = xOfT(simT_days);
+        const sySim = yOfI(sim.stockLevel);
+        simDotSvg = `<circle cx="${sxSim.toFixed(1)}" cy="${sySim.toFixed(1)}" r="4.5" fill="${sim.ropAlert ? '#e2483d' : '#43c25c'}" stroke="#231e16" stroke-width="1.2"/>`;
+      }
+
+      return `
+        <div class="eoq-extra-head">
+          <span class="eoq-extra-title">Curvas de Costo <span style="text-transform:none">EOQ</span> &amp; Dinámica Diente de Sierra (<span style="text-transform:none">ROP / SS</span>)</span>
+          <span class="${badgeCls}">${badgeText}</span>
+        </div>
+
+        <svg class="eoq-svg" viewBox="0 0 740 248" role="img" aria-label="Curvas de costo anual EOQ a la izquierda y gráfica diente de sierra de inventario, ROP y stock de seguridad a la derecha">
+          <defs>
+            <clipPath id="eoq-cost-clip">
+              <rect x="${px0}" y="${py0}" width="${pW}" height="${pH}"/>
+            </clipPath>
+            <clipPath id="eoq-saw-clip">
+              <rect x="${sx0}" y="${sy0}" width="${sW}" height="${sH}"/>
+            </clipPath>
+          </defs>
+
+          <!-- PANEL IZQUIERDO: Curvas de Costo EOQ (x: 10..356) -->
+          <rect x="10" y="8" width="346" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">COSTO ANUAL vs. LOTE Q ($/año)</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">EOQ* = ${inv.eoq.toFixed(1)} u · Óptimo CT* = $${fmtInt(inv.costStar)}/año</text>
+
+          <!-- Ejes y grilla izquierda -->
+          <line x1="${px0}" y1="${py0}" x2="${px0}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${px0}" y1="${py1}" x2="${px1}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${px0}" y1="${yOfC(yMaxCost * 0.5).toFixed(1)}" x2="${px1}" y2="${yOfC(yMaxCost * 0.5).toFixed(1)}" stroke="#e6e1d4" stroke-width="0.8"/>
+
+          <text x="${px0 - 5}" y="${py1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">$0</text>
+          <text x="${px0 - 5}" y="${(yOfC(yMaxCost * 0.5) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">$${fmtInt(yMaxCost * 0.5)}</text>
+          <text x="${px0 - 5}" y="${py0 + 6}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">$${fmtInt(yMaxCost)}</text>
+
+          ${qTicks.map(qt => `
+            <line x1="${xOfQ(qt).toFixed(1)}" y1="${py1}" x2="${xOfQ(qt).toFixed(1)}" y2="${py1 + 3}" stroke="#857d6e" stroke-width="0.9"/>
+            <text x="${xOfQ(qt).toFixed(1)}" y="${py1 + 13}" text-anchor="${qt === qMaxPlot ? 'end' : qt === qMin ? 'start' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">${qt}u</text>
+          `).join('')}
+
+          <!-- Curvas recortadas al rectángulo del gráfico -->
+          <g clip-path="url(#eoq-cost-clip)">
+            <polyline fill="none" stroke="#d6453a" stroke-width="1.6" points="${ptsOrd.join(' ')}"/>
+            <polyline fill="none" stroke="#3b74b8" stroke-width="1.6" points="${ptsHold.join(' ')}"/>
+            <polyline fill="none" stroke="#231e16" stroke-width="2.1" points="${ptsTot.join(' ')}"/>
+            <line x1="${xStar.toFixed(1)}" y1="${py0}" x2="${xStar.toFixed(1)}" y2="${py1}" stroke="#24573e" stroke-width="1.1" stroke-dasharray="3 2.5"/>
+            <circle cx="${xStar.toFixed(1)}" cy="${yStarEq.toFixed(1)}" r="3.6" fill="#e7efe9" stroke="#24573e" stroke-width="1.3"/>
+            <circle cx="${xStar.toFixed(1)}" cy="${yStarTot.toFixed(1)}" r="3.0" fill="#24573e"/>
+            <line x1="${xCur.toFixed(1)}" y1="${py0}" x2="${xCur.toFixed(1)}" y2="${py1}" stroke="#231e16" stroke-width="0.85" stroke-opacity="0.35" stroke-dasharray="2 2"/>
+            <circle cx="${xCur.toFixed(1)}" cy="${yCurOrd.toFixed(1)}" r="3.0" fill="#d6453a"/>
+            <circle cx="${xCur.toFixed(1)}" cy="${yCurHold.toFixed(1)}" r="3.0" fill="#3b74b8"/>
+            <circle cx="${xCur.toFixed(1)}" cy="${yCurTot.toFixed(1)}" r="4.2" fill="#f4b829" stroke="#231e16" stroke-width="1.3"/>
+          </g>
+
+          <text x="${xStar.toFixed(1)}" y="${py0 - 3}" text-anchor="${eoqAnchor}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#24573e">EOQ* ${inv.eoq.toFixed(0)}u</text>
+
+          <!-- Leyenda inferior separada con regla fina -->
+          <line x1="20" y1="217" x2="346" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
+          <rect x="20" y="224" width="8" height="8" rx="1" fill="#d6453a"/>
+          <text x="32" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#231e16">Ordenar D·S/Q</text>
+          <rect x="132" y="224" width="8" height="8" rx="1" fill="#3b74b8"/>
+          <text x="144" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#231e16">Mantener Q·H/2</text>
+          <rect x="248" y="224" width="8" height="8" rx="1" fill="#231e16"/>
+          <text x="260" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#231e16">Total (Q=${inv.q})</text>
+
+          <!-- PANEL DERECHO: Diente de Sierra Inventario(t) (x: 374..730) -->
+          <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">INVENTARIO(t) · DIENTE DE SIERRA</text>
+          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Ciclo T = ${cycDays.toFixed(1)} d (−${inv.dDia.toFixed(1)} u/d) · ${inv.ordersYr.toFixed(1)} ped./año</text>
+
+          <!-- Ejes derecha -->
+          <line x1="${sx0}" y1="${sy0}" x2="${sx0}" y2="${sy1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${sx0}" y1="${sy1}" x2="${sx1}" y2="${sy1}" stroke="#857d6e" stroke-width="1"/>
+          <text x="${sx0 - 5}" y="${sy1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">0</text>
+          <text x="${sx0 - 5}" y="${(yOfI(inv.q + inv.ss) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#231e16">${Math.round(inv.q + inv.ss)}u</text>
+
+          <g clip-path="url(#eoq-saw-clip)">
+            <!-- Franja verde inferior Stock de Seguridad (SS) -->
+            <rect x="${sx0}" y="${ySS.toFixed(1)}" width="${sW}" height="${Math.max(1, sy1 - ySS).toFixed(1)}" fill="#93d3b0" fill-opacity="0.38"/>
+            <line x1="${sx0}" y1="${ySS.toFixed(1)}" x2="${sx1}" y2="${ySS.toFixed(1)}" stroke="#24573e" stroke-width="1.0" stroke-dasharray="3 2"/>
+
+            <!-- Línea horizontal punteada ROP -->
+            <line x1="${sx0}" y1="${yROP.toFixed(1)}" x2="${sx1}" y2="${yROP.toFixed(1)}" stroke="#c85a17" stroke-width="1.2" stroke-dasharray="4 2.5"/>
+
+            <!-- Onda diente de sierra -->
+            <polyline fill="none" stroke="#3b74b8" stroke-width="2.0" stroke-linejoin="round" points="${sawPts.join(' ')}"/>
+            ${simDotSvg}
+          </g>
+
+          <!-- Etiquetas claras sobre bandas ROP y SS (con halo para evitar cruces de línea) -->
+          <rect x="${sx1 - 92}" y="${(yRopLbl - 9).toFixed(1)}" width="90" height="12" rx="2" fill="#fbf9f3" fill-opacity="0.92"/>
+          <text x="${sx1 - 4}" y="${yRopLbl.toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#c85a17">ROP ${inv.rop.toFixed(1)}u</text>
+          <rect x="${sx0 + 3}" y="${(ySS - 13).toFixed(1)}" width="58" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.92"/>
+          <text x="${sx0 + 6}" y="${(ySS - 4).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#24573e">SS ${inv.ss.toFixed(1)}u</text>
+
+          <!-- Cota horizontal inferior del Lead Time LT -->
+          <line x1="${xOrd.toFixed(1)}" y1="${yROP.toFixed(1)}" x2="${xOrd.toFixed(1)}" y2="208" stroke="#c85a17" stroke-width="0.9" stroke-dasharray="2.5 2"/>
+          <line x1="${xArr.toFixed(1)}" y1="${ySS.toFixed(1)}" x2="${xArr.toFixed(1)}" y2="208" stroke="#231e16" stroke-width="0.9" stroke-dasharray="2.5 2"/>
+          <line x1="${xOrd.toFixed(1)}" y1="205" x2="${xArr.toFixed(1)}" y2="205" stroke="#231e16" stroke-width="1.2"/>
+          <line x1="${xOrd.toFixed(1)}" y1="201.5" x2="${xOrd.toFixed(1)}" y2="208.5" stroke="#231e16" stroke-width="1.2"/>
+          <line x1="${xArr.toFixed(1)}" y1="201.5" x2="${xArr.toFixed(1)}" y2="208.5" stroke="#231e16" stroke-width="1.2"/>
+          <text x="${((xOrd + xArr) / 2).toFixed(1)}" y="216" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#231e16">${ltClipped ? '← ' : ''}LT = ${inv.lt}d</text>
+
+          <!-- Leyenda inferior derecha -->
+          <line x1="384" y1="221" x2="720" y2="221" stroke="#d4cec0" stroke-width="0.9"/>
+          <text x="384" y="233" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#231e16">Q+SS = ${(inv.q + inv.ss).toFixed(1)}u máx.</text>
+          <text x="720" y="233" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#24573e">Servicio ${inv.slPct}% (z=${inv.zVal.toFixed(3)})</text>
+        </svg>
+
+        <div class="eoq-check-strip">
+          <div class="eoq-check-pill ${isBalanced ? 'ok' : 'warn'}">
+            <strong>Ordenar vs. Mantener</strong>
+            $${fmtInt(inv.costOrder)}/año vs. $${fmtInt(inv.costHold)}/año · ${isBalanced ? 'Equilibrio óptimo EOQ* ✓' : `Desbalanceado: ahorra $${fmtInt(inv.costTotal - inv.costStar)}/año (${inv.savingPct.toFixed(1)}%)`}
+          </div>
+          <div class="eoq-check-pill">
+            <strong>Cobertura <span class="sym">ROP = d·LT + SS</span></strong>
+            ${inv.dDia.toFixed(1)} u/d × ${inv.lt} d + ${inv.ss.toFixed(1)} u = ${inv.rop.toFixed(1)} u (${inv.slPct}% · z=${inv.zVal.toFixed(3)})
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's8_01_eoq',
+      semester: 'Semestre 8 · Inventarios y Cadena',
+      stepLabel: 'Pieza 1 de 3',
+      title: 'EOQ, Punto de Reorden y Stock de Seguridad',
+      subtitle: 'Equilibra el costo de ordenar frente al costo de mantener con EOQ*, fija cuándo pedir con ROP y protege quiebres con Stock de Seguridad.',
+      intuition: 'Pedir lotes pequeños dispara los costos de emitir órdenes; pedir lotes gigantes inmoviliza capital en almacén. El mínimo total ocurre exactamente donde ambos costos se cruzan (EOQ* = √(2DS/H)), mientras ROP = d·LT + SS separa el tamaño del pedido de la incertidumbre durante la espera.',
+      prev: { label: 'Pieza 15 · OEE, SMED y MRP', href: '../semestre-07/03-oee-smed-mrp.html' },
+      next: { label: 'Pieza 17 · Efecto Látigo', href: '02-efecto-latigo.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'D',
+          label: 'Demanda anual (D)',
+          min: 1200, max: 9600, step: 300, unit: 'u/año',
+          format: v => `${fmtInt(v)} u/año`,
+        },
+        {
+          key: 'S',
+          label: 'Costo por orden (S)',
+          min: 20, max: 200, step: 10, unit: '$/orden',
+          format: v => `$${Math.round(v)}/orden`,
+        },
+        {
+          key: 'H',
+          label: 'Costo de mantener (H)',
+          min: 2, max: 24, step: 1, unit: '$/(u·año)',
+          format: v => `$${Math.round(v)}/(u·año)`,
+        },
+        {
+          key: 'Q',
+          label: 'Tamaño de lote elegido (Q)',
+          min: 50, max: 600, step: 10, unit: 'u',
+          format: v => `${Math.round(v)} u`,
+        },
+        {
+          key: 'LT',
+          label: 'Lead Time proveedor (LT)',
+          min: 2, max: 12, step: 1, unit: 'días',
+          format: v => `${Math.round(v)} días`,
+        },
+        {
+          key: 'sig_d',
+          label: 'Desviación diaria demanda (σ_d)',
+          min: 1, max: 6, step: 1, unit: 'u/día',
+          format: v => `${Math.round(v)} u/día`,
+        },
+        {
+          key: 'sl_pct',
+          label: 'Nivel de servicio de ciclo',
+          min: 90, max: 99, step: 1, unit: '%',
+          format: v => `${Math.round(v)}%`,
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_eoq_cross',
+          title: 'El cruce de costos (EOQ*)',
+          summary: 'Equilibra el costo anual de emitir pedidos contra el costo de almacenar inventario.',
+          body: `
+            <p>En el caso base (<code>D = 3,600 u/año</code>, <code>S = $80</code>, <code>H = $8</code>), elegir <code>Q = 140 u</code> obliga a emitir <code>25.7</code> órdenes al año: gastas <strong><code>$2,057</code></strong> en ordenar y solo <strong><code>$560</code></strong> en mantener (<code>$2,617</code> totales).</p>
+            <p>Observa las columnas gemelas de la <strong>balanza 3D</strong> y la gráfica izquierda: cuando acercas <code>Q</code> a <code>EOQ* = 268.3 u</code>, ambas columnas se igualan en <code>$1,073/año</code> y ahorras casi <code>18%</code>.</p>
+          `,
+          buttonLabel: 'Cargar caso base (Q = 140 u subóptimo)',
+          apply: (st, uiRef) => {
+            st.D = 3600; st.S = 80; st.H = 8; st.Q = 140;
+            st.LT = 5; st.sig_d = 3; st.sl_pct = 95;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Caso base: Q=140 u vs. EOQ*=268.3 u (sobrecosto +$471/año)');
+          },
+          challengeTitle: 'Reto 1 · Iguala la balanza de costos',
+          challengeText: 'Ajusta el tamaño de lote <code>Q</code> hasta quedar dentro de <strong><code>±5%</code> de <code>EOQ*</code></strong> para nivelar el brazo de la balanza 3D.',
+          check: st => {
+            const inv = computeInv(st);
+            return Math.abs(inv.q - inv.eoq) / inv.eoq <= 0.05;
+          },
+          feedback: st => {
+            const inv = computeInv(st);
+            return `Q = ${inv.q} u · EOQ* = ${inv.eoq.toFixed(1)} u · Desviación = ${inv.gapEOQ.toFixed(1)}% (req. ≤ 5.0%) · Ord $${fmtInt(inv.costOrder)} vs Man $${fmtInt(inv.costHold)}`;
+          },
+        },
+        {
+          id: 'l2_sqrt_demand',
+          title: 'Sensibilidad del lote ante la demanda (√D)',
+          summary: 'Duplicar la demanda anual NO duplica el tamaño del lote óptimo: solo crece √2 ≈ 41.4%.',
+          body: `
+            <p>Muchos planificadores asumen que si las ventas se duplican (<code>D: 3,600 → 7,200 u/año</code>), el lote de compra también debe duplicarse. Pero <code>EOQ* = √(2DS/H)</code> tiene raíz cuadrada.</p>
+            <p>Al duplicar <code>D</code>, la frecuencia de pedidos sube <code>√2</code> veces y el lote óptimo <code>EOQ*</code> pasa de <code>268.3 u</code> a <code>379.5 u</code> (economía de escala en inventarios).</p>
+          `,
+          buttonLabel: 'Cargar demanda normal óptima (D = 3,600, Q = 270)',
+          apply: (st, uiRef) => {
+            st.D = 3600; st.S = 80; st.H = 8; st.Q = 270;
+            st.LT = 5; st.sig_d = 3; st.sl_pct = 95;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Ahora sube D ≥ 7,200 u/año y reajusta Q hacia √2·EOQ*');
+          },
+          challengeTitle: 'Reto 2 · Economía de escala √D',
+          challengeText: 'Sube la demanda anual a <strong><code>D ≥ 7,200 u/año</code></strong> y reajusta <code>Q</code> dentro de <strong><code>±6%</code> del nuevo <code>EOQ*</code></strong>.',
+          check: st => {
+            const inv = computeInv(st);
+            return inv.d >= 7200 && Math.abs(inv.q - inv.eoq) / inv.eoq <= 0.06;
+          },
+          feedback: st => {
+            const inv = computeInv(st);
+            return `D = ${fmtInt(inv.d)} u/año (req. ≥ 7,200) · Nuevo EOQ* = ${inv.eoq.toFixed(1)} u · Q = ${inv.q} u (brecha ${inv.gapEOQ.toFixed(1)}%, req. ≤ 6.0%)`;
+          },
+        },
+        {
+          id: 'l3_rop_lt',
+          title: 'Cuándo pedir: Punto de Reorden (ROP)',
+          summary: 'Dispara la orden antes de vaciar el silo para cubrir el consumo durante el Lead Time.',
+          body: `
+            <p>Mientras <code>EOQ*</code> responde <em>cuánto</em> pedir, el <strong>Punto de Reorden (<code>ROP</code>)</strong> responde <em>cuándo</em> disparar el pedido: <code>ROP = d·LT + SS</code>.</p>
+            <p>En la escena 3D, el cabezal fotoeléctrico lateral sube o baja a la altura exacta de <code>ROP</code>. Activa <strong>Rayos X</strong> o simula el ciclo para ver el haz óptico disparar el camión de reposición justo al cruzar <code>ROP</code>.</p>
+          `,
+          buttonLabel: 'Cargar proveedor rápido (LT = 3 días, 92%)',
+          apply: (st, uiRef) => {
+            st.D = 3600; st.S = 80; st.H = 8; st.Q = 270;
+            st.LT = 3; st.sig_d = 3; st.sl_pct = 92;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Proveedor rápido (LT=3 d): sube LT ≥ 8 días y servicio ≥ 95%');
+          },
+          challengeTitle: 'Reto 3 · Cobertura ante proveedor lento',
+          challengeText: 'Simula un proveedor lento con <strong><code>LT ≥ 8 días</code></strong> y garantiza al menos <strong><code>95%</code> de nivel de servicio</strong> manteniendo <code>ROP ≥ d·LT + SS</code>.',
+          check: st => {
+            const inv = computeInv(st);
+            return inv.lt >= 8 && inv.slPct >= 95 && inv.rop >= inv.dDia * inv.lt + inv.ss - 1e-6;
+          },
+          feedback: st => {
+            const inv = computeInv(st);
+            return `LT = ${inv.lt} d (req. ≥ 8) · Servicio = ${inv.slPct}% (req. ≥ 95%) · ROP = ${inv.rop.toFixed(1)} u (${(inv.dDia * inv.lt).toFixed(1)} + ${inv.ss.toFixed(1)})`;
+          },
+        },
+        {
+          id: 'l4_safety_stock',
+          title: 'Colchón probabilístico: Stock de Seguridad (SS)',
+          summary: 'Absorbe picos aleatorios de demanda diaria (σ_d) durante el tiempo de entrega √LT.',
+          body: `
+            <p>Si la demanda fuera constante, bastaría pedir al llegar a <code>d·LT</code>. Como varía con desviación diaria <code>σ_d</code>, la incertidumbre acumulada en <code>LT</code> días independientes crece como <code>σ_d · √LT</code>.</p>
+            <p>Multiplicar por el factor normal <code>z</code> del nivel de servicio define el colchón verde inferior <code>SS = z · σ_d · √LT</code>. Pasarlo de <code>95%</code> (<code>z=1.645</code>) a <code>99%</code> (<code>z=2.326</code>) exige un <code>41%</code> más de reserva.</p>
+          `,
+          buttonLabel: 'Cargar demanda tranquila (σ_d = 2, servicio 90%)',
+          apply: (st, uiRef) => {
+            st.D = 3600; st.S = 80; st.H = 8; st.Q = 270;
+            st.LT = 5; st.sig_d = 2; st.sl_pct = 90;
+            st.simPhase = null;
+            if (uiRef) uiRef.flash('Demanda tranquila: sube volatilidad σ_d ≥ 5 y servicio ≥ 98%');
+          },
+          challengeTitle: 'Reto 4 · Blindaje contra demanda volátil',
+          challengeText: 'Con demanda volátil (<strong><code>σ_d ≥ 5 u/día</code></strong>) y <strong><code>servicio ≥ 98%</code></strong>, supera un colchón <strong><code>SS ≥ 24 u</code></strong> manteniendo <code>Q</code> dentro de <strong><code>±8%</code> de <code>EOQ*</code></strong>.',
+          check: st => {
+            const inv = computeInv(st);
+            return inv.sigD >= 5 && inv.slPct >= 98 && inv.ss >= 24 - 1e-6 && Math.abs(inv.q - inv.eoq) / inv.eoq <= 0.08;
+          },
+          feedback: st => {
+            const inv = computeInv(st);
+            return `σ_d=${inv.sigD} (≥5) · Serv=${inv.slPct}% (≥98%) · SS=${inv.ss.toFixed(1)}u (≥24) · brecha EOQ*=${inv.gapEOQ.toFixed(1)}% (≤8%)`;
+          },
+        },
+      ],
+
+      formulaHTML: st => {
+        const inv = computeInv(st);
+        const eoq2D = inv.eoq * Math.SQRT2;
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Modelo EOQ + ROP Probabilístico</div>
+            <div>Año operativo: <code>300 días/año</code> → demanda diaria media <code>d = ${inv.d} / 300 = ${inv.dDia.toFixed(1)} u/día</code>.</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Lote Económico de Pedido (EOQ*):</strong><br>
+              <code>EOQ* = √(2·D·S / H) = √(2·${inv.d}·${inv.s} / ${inv.h})</code> = <strong>${inv.eoq.toFixed(1)} u</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Costo Total Anual de Inventario:</strong><br>
+              <code>Ordenar = (D/Q)·S = (${inv.d}/${inv.q})·${inv.s} = $${fmtInt(inv.costOrder)}</code><br>
+              <code>Mantener = (Q/2)·H = (${inv.q}/2)·${inv.h} = $${fmtInt(inv.costHold)}</code><br>
+              <code>CT(Q) = $${fmtInt(inv.costTotal)}/año</code> vs. óptimo <code>CT* = √(2·D·S·H) = $${fmtInt(inv.costStar)}/año</code>
+            </div>
+            <div class="formula-var">
+              <strong>3. Stock de Seguridad (SS) y Punto de Reorden (ROP):</strong><br>
+              <code>SS = z·σ_d·√LT = ${inv.zVal.toFixed(3)} · ${inv.sigD} · √${inv.lt}</code> = <strong>${inv.ss.toFixed(1)} u</strong> (${inv.slPct}%)<br>
+              <code>ROP = d·LT + SS = ${(inv.dDia * inv.lt).toFixed(1)} + ${inv.ss.toFixed(1)}</code> = <strong>${inv.rop.toFixed(1)} u</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Propiedad de escala √D (si duplicas D → 2·D):</strong><br>
+              <code>EOQ*(2·D) = √2 · EOQ*(D) = 1.4142 · ${inv.eoq.toFixed(1)} = ${eoq2D.toFixed(1)} u</code> (+41.4%, no +100%).
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Pedidos / Año</div>
+              <div class="v">${inv.ordersYr.toFixed(1)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Duración de Ciclo</div>
+              <div class="v">${inv.cycleDays.toFixed(1)} d</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Ahorro en <span class="sym">EOQ*</span></div>
+              <div class="v">${inv.savingPct.toFixed(1)}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Factor <span class="sym">z</span> (${inv.slPct}%)</div>
+              <div class="v">${inv.zVal.toFixed(3)}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const inv = computeInv(st);
+        const sim = getSimMetrics(st, inv);
+        if (sim.active) {
+          return `<strong>Simulación en curso (${Math.round(sim.t * 100)}%):</strong> inventario actual en silo = <strong>${sim.stockLevel.toFixed(1)} u</strong>. ${sim.ropAlert ? 'El haz <code>ROP</code> disparó la orden de reposición y el camión avanza al muelle.' : `Consumo diario a −${inv.dDia.toFixed(1)} u/día hacia el nivel <code>ROP = ${inv.rop.toFixed(1)} u</code>.`}`;
+        }
+        if (inv.gapEOQ <= 5) {
+          return `<strong>Equilibrio óptimo EOQ* alcanzado (brecha ${inv.gapEOQ.toFixed(1)}%):</strong> ordenar (<code>$${fmtInt(inv.costOrder)}</code>) y mantener (<code>$${fmtInt(inv.costHold)}</code>) nivelan la balanza 3D con un mínimo de <code>$${fmtInt(inv.costTotal)}/año</code>. Cada ciclo dura <strong>${inv.cycleDays.toFixed(1)} días</strong> y se reordena al bajar a <strong>${inv.rop.toFixed(1)} u</strong>.`;
+        }
+        const sideMsg = inv.costOrder > inv.costHold
+          ? `pides lotes muy pequeños (${inv.ordersYr.toFixed(1)} pedidos/año): el costo de ordenar ($${fmtInt(inv.costOrder)}) supera al de mantener ($${fmtInt(inv.costHold)})`
+          : `pides lotes demasiado grandes (${inv.ordersYr.toFixed(1)} pedidos/año): el costo de mantener ($${fmtInt(inv.costHold)}) supera al de ordenar ($${fmtInt(inv.costOrder)})`;
+        return `<strong>Lote subóptimo (Q=${inv.q} u vs. EOQ*=${inv.eoq.toFixed(1)} u):</strong> ${sideMsg}. Ajustar hacia <code>EOQ*</code> ahorra <strong>$${fmtInt(inv.costTotal - inv.costStar)}/año (${inv.savingPct.toFixed(1)}%)</strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_eoq_scale',
+          q: 'Si una planta mantiene constantes S y H pero cuadruplica su demanda anual (4·D), ¿qué ocurre con el tamaño de lote óptimo EOQ*?',
+          options: [
+            'También se cuadruplica (4×) para mantener el mismo número de pedidos al año.',
+            'Se duplica (√4 = 2×), porque EOQ* crece con la raíz cuadrada de la demanda.',
+            'Se reduce a la mitad (0.5×) porque hay más rotación diaria.'
+          ],
+          answer: 1,
+          explain: 'Como EOQ* = √(2·D·S / H), multiplicar D por 4 multiplica EOQ* por √4 = 2. Las otras 2× de incremento en demanda se absorben duplicando el número de órdenes al año (D/EOQ*).',
+        },
+        {
+          id: 'q2_eoq_balance',
+          q: 'En el punto exacto Q = EOQ* de la curva de costos anuales, ¿qué relación cumplen el costo de ordenar (D·S/Q) y el costo de mantener (Q·H/2)?',
+          options: [
+            'El costo de ordenar es exactamente el doble del costo de mantener.',
+            'El costo de mantener se vuelve cero al optimizar el lote.',
+            'Ambos costos son exactamente iguales (D·S/Q = Q·H/2), nivelando la balanza.'
+          ],
+          answer: 2,
+          explain: 'Al derivar CT(Q) = (D/Q)S + (Q/2)H respecto a Q e igualar a cero se obtiene (D/Q²)S = H/2, lo cual equivale a (D/Q)S = (Q/2)H justo en Q = EOQ*.',
+        },
+        {
+          id: 'q3_ss_lt',
+          q: 'Para un mismo nivel de servicio (z) y desviación diaria de demanda (σ_d), ¿por qué el Stock de Seguridad es z·σ_d·√LT y no z·σ_d·LT?',
+          options: [
+            'Porque las varianzas diarias independientes (σ_d²) se suman durante los LT días, y la desviación resultante es √(LT·σ_d²) = σ_d·√LT.',
+            'Porque el proveedor entrega la mitad del pedido antes del Lead Time.',
+            'Porque las desviaciones positivas y negativas siempre se cancelan linealmente.'
+          ],
+          answer: 0,
+          explain: 'En días independientes se suman las varianzas: Var(demanda en LT) = LT·σ_d². Al tomar la raíz cuadrada para volver a unidades físicas, la desviación estándar en el Lead Time es σ_d·√LT.',
+        },
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Silo graduado de ciclo (Q + SS)',
+          role: 'Almacena cajas cobalto del lote de ciclo Q sobre la base protegida SS; su nivel baja durante la simulación.',
+          focus: (st, uiRef) => {
+            const inv = computeInv(st);
+            uiRef.camTo(45, 35);
+            uiRef.flash(`Silo: Q=${inv.q} u + SS=${inv.ss.toFixed(1)} u = ${(inv.q + inv.ss).toFixed(1)} u máx.`);
+          },
+        },
+        {
+          badge: '02',
+          name: 'Colchón verde de Stock de Seguridad (SS)',
+          role: 'Reserva intocable calculada como z·σ_d·√LT para absorber picos aleatorios de demanda durante el Lead Time.',
+          focus: (st, uiRef) => {
+            const inv = computeInv(st);
+            uiRef.camTo(52, 30);
+            uiRef.flash(`SS = ${inv.ss.toFixed(1)} u (Servicio ${inv.slPct}% · z=${inv.zVal.toFixed(3)} · σ_d=${inv.sigD})`);
+          },
+        },
+        {
+          badge: '03',
+          name: 'Poste y sensor fotoeléctrico ROP',
+          role: 'Cabezal móvil a la altura física de ROP = d·LT + SS; su haz láser dispara la orden al proveedor.',
+          focus: (st, uiRef) => {
+            const inv = computeInv(st);
+            uiRef.camTo(70, 34);
+            uiRef.flash(`Sensor ROP = ${inv.rop.toFixed(1)} u (d·LT=${(inv.dDia * inv.lt).toFixed(1)} + SS=${inv.ss.toFixed(1)})`);
+          },
+        },
+        {
+          badge: '04',
+          name: 'Balanza de costos 3D (Ordenar vs. Mantener)',
+          role: 'Compara D·S/Q (izquierda) contra Q·H/2 (derecha); el brazo central se nivela en verde al alcanzar EOQ*.',
+          focus: (st, uiRef) => {
+            const inv = computeInv(st);
+            uiRef.camTo(24, 34);
+            uiRef.flash(`Ordenar $${fmtInt(inv.costOrder)} vs Mantener $${fmtInt(inv.costHold)} (EOQ*=${inv.eoq.toFixed(1)} u)`);
+          },
+        },
+        {
+          badge: '05',
+          name: 'Muelle, camión (+Q) y Rayos X internos',
+          role: 'Camión de reposición que atraca en el muelle tras LT días; activa Rayos X para ver haz ROP, núcleos y palanca.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(38, 36);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X: haz ROP, reserva blindada SS, palanca de balanza y carga +Q');
+          },
+        },
+      ],
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    function eoqCallouts(items, boxB) {
+      const pts = [];
+      for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
+      const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const colL = [], colR = [];
+      const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
+      const btn = document.getElementById('btns');
+      const vsetEl = document.querySelector('.cf-host .vset');
+      const wMax = u ? hgt * 1.3 + 12 * k : Math.max(...items.map(it => it.text.length)) * fs * 0.60 + fs * 1.4 + 8 * k;
+      const roomL = xmin - vb.x >= wMax * 0.72, roomR = vb.x + vb.width - xmax >= wMax * 0.72;
+      for (const it of items) {
+        const [px, py] = P(...it.at);
+        ((px < cx && roomL) || !roomR ? colL : colR).push({ ...it, X: px, Y: py });
+      }
+      const topLimit = { [-1]: fs, [1]: fs + 30 * k };
+      if (btn && svgEl.getScreenCTM()) {
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const qPt = new DOMPoint(r.right, r.bottom + 44).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qPt.y > 0 && isFinite(qPt.y)) topLimit[-1] = qPt.y + hgt;
+        }
+      }
+      if (vsetEl && svgEl.getScreenCTM() && getComputedStyle(vsetEl).position === 'absolute') {
+        const rv = vsetEl.getBoundingClientRect();
+        if (rv.width > 0 && rv.height > 0) {
+          const qv = new DOMPoint(rv.left, rv.bottom + 18).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qv.y > 0 && qv.y < vb.y + vb.height * 0.75 && isFinite(qv.y)) topLimit[1] = Math.max(topLimit[1], qv.y + hgt * 0.6);
+        }
+      }
+      let out = '';
+      for (const [colArr, side] of [[colL, -1], [colR, 1]]) {
+        colArr.sort((a, b) => a.Y - b.Y);
+        let yy = -1e9;
+        for (const cIt of colArr) {
+          cIt.py = Math.max(cIt.Y, yy + gap, topLimit[side]);
+          yy = cIt.py;
+        }
+        const shift = colArr.length ? Math.max(0, colArr.reduce((acc, cIt) => acc + cIt.py - cIt.Y, 0) / colArr.length) : 0;
+        const room = colArr.length ? colArr[0].py - topLimit[side] : 0;
+        for (const cIt of colArr) cIt.py -= Math.min(shift, room);
+        for (const cIt of colArr) {
+          cIt.n = ((window.__ln || (window.__ln = {}))[cIt.text] || (__ln[cIt.text] = Object.keys(__ln).length + 1));
+          const wPill = u ? hgt * (cIt.n > 9 ? 1.3 : 1) : cIt.text.length * fs * 0.60 + fs * 1.4;
+          let px = side < 0 ? xmin - 10 * k - wPill / 2 : xmax + 10 * k + wPill / 2;
+          px = Math.max(vb.x + wPill / 2 + 2 * k, Math.min(vb.x + vb.width - wPill / 2 - 2 * k, px));
+          const ex = px - side * wPill / 2;
+          out += `<g class="tag${cIt.on ? ' on' : ''}" data-n="${cIt.n}" data-t="${cIt.text}"><path d="M${f(cIt.X)} ${f(cIt.Y)}L${f(ex + side * -4 * k)} ${f(cIt.py)}L${f(ex)} ${f(cIt.py)}" fill="none" stroke="${INK}" stroke-width="1"/>`
+            + `<circle cx="${f(cIt.X)}" cy="${f(cIt.Y)}" r="${f(1.4 * k)}" fill="${INK}"/>`
+            + `<rect x="${f(px - wPill / 2)}" y="${f(cIt.py - hgt / 2)}" width="${f(wPill)}" height="${f(hgt)}" rx="${f(hgt / 2)}" fill="${cIt.on ? 'var(--accent,#f4b829)' : '#fff4d6'}" stroke="${INK}" stroke-width="1.2"/>`
+            + `<text x="${f(px)}" y="${f(cIt.py + fs * 0.36)}" font-size="${f(fs)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em" fill="${INK}">${u ? cIt.n : cIt.text}</text></g>`;
+        }
+      }
+      return out;
+    }
+
+    function sceneWithXR(st, palMat) {
+      const k = ease(st.xr || 0);
+      let s = makeEOQScene(st, palMat);
+      const inv = computeInv(st);
+      const sim = getSimMetrics(st, inv);
+      const zROP = clampNum(uToZ(inv.rop), 13.0, 58.5);
+      const items = k > 0.6 ? [
+        { at: [22.0, 27, zROP], text: 'HAZ ÓPTICO ROP', on: sim.ropAlert },
+        { at: [43, 27, 12.5], text: 'RESERVA SEGURA SS', on: inv.slPct >= 98 },
+        { at: [43, 27, 36], text: 'CAJAS CICLO Q', on: !sim.ropAlert },
+        { at: [94, 23, 27], text: 'ORDENAR = MANTENER', on: inv.gapEOQ <= 5 },
+        { at: [sim.truckX0 + 10, 56, 17], text: 'CARGA EN TRÁNSITO', on: sim.truckMoving || sim.delivering },
+      ] : [
+        { at: [43, 27, 40], text: 'SILO LOTE Q', on: inv.gapEOQ <= 5 },
+        { at: [43, 27, 12.5], text: 'COLCHÓN SS', on: inv.slPct >= 98 },
+        { at: [10.0, 27, zROP], text: 'SENSOR ROP', on: sim.ropAlert },
+        { at: [94, 23, 30], text: 'BALANZA COSTOS', on: inv.gapEOQ <= 5 },
+        { at: [sim.truckX0 + 15, 56, 20], text: 'CAMIÓN +Q', on: sim.truckMoving || sim.delivering },
+      ];
+      return s + (items.length ? eoqCallouts(items, SC_BOUNDS) : '');
+    }
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '16',
+      turn: 'full',
+      title: 'Almacén EOQ, Sensor ROP, Colchón SS y Balanza de Costos',
+      credit: false,
+      palette: 'cobalt',
+      size: [SC_W, SC_D, SC_H],
+      center: [66, 40],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const inv = computeInv(st);
+        return `EOQ*=${inv.eoq.toFixed(1)}u · Q=${inv.q}u · CT=$${fmtInt(inv.costTotal)}/año · ROP=${inv.rop.toFixed(1)}u · SS=${inv.ss.toFixed(1)}u`;
+      },
+
+      stats: st => {
+        const inv = computeInv(st);
+        return [
+          { label: "LOTE ÓPTIMO (<span style='text-transform:none'>EOQ*</span>)", value: `${inv.eoq.toFixed(1)} u` },
+          { label: "COSTO TOTAL (<span style='text-transform:none'>$/año</span>)", value: `$${fmtInt(inv.costTotal)}`, small: true },
+          { label: "PUNTO REORDEN (<span style='text-transform:none'>ROP</span>)", value: `${inv.rop.toFixed(1)} u`, small: true },
+          { label: "STOCK SEG. (<span style='text-transform:none'>SS</span>)", value: `${inv.ss.toFixed(1)} u`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Ajustar a lote óptimo (EOQ*)',
+          onClick: (st, uiRef) => {
+            const invBefore = computeInv(st);
+            st.Q = snapStep(invBefore.eoq, 10, 50, 600);
+            st.simPhase = null;
+            const inv = computeInv(st);
+            uiRef.flash(`Q ajustado a ${inv.q} u (EOQ*=${inv.eoq.toFixed(1)} u): CT=$${fmtInt(inv.costTotal)}/año`);
+          },
+        },
+        {
+          label: 'Simular ciclo de consumo',
+          onClick: (st, uiRef) => {
+            const inv = computeInv(st);
+            startCycleSim(st, uiRef);
+            uiRef.flash(`Ciclo ${inv.cycleDays.toFixed(1)} d: consumo −${inv.dDia.toFixed(1)} u/d hasta ROP ${inv.rop.toFixed(1)} u`);
+          },
+        },
+        {
+          label: 'Subir servicio al 99%',
+          onClick: (st, uiRef) => {
+            st.sl_pct = 99;
+            const inv = computeInv(st);
+            uiRef.flash(`Servicio 99% (z=2.326): SS=${inv.ss.toFixed(1)} u · ROP=${inv.rop.toFixed(1)} u`);
+          },
+        },
+        {
+          label: 'Reiniciar caso base',
+          onClick: (st, uiRef) => {
+            st.D = 3600;
+            st.S = 80;
+            st.H = 8;
+            st.Q = 140;
+            st.LT = 5;
+            st.sig_d = 3;
+            st.sl_pct = 95;
+            st.simPhase = null;
+            const inv = computeInv(st);
+            uiRef.flash(`Caso base: Q=140 u (EOQ*=${inv.eoq.toFixed(1)} u) · CT=$${fmtInt(inv.costTotal)}/año`);
+          },
+        },
+      ],
+
+      acts: {
+        silo: (st, _el, uiRef) => {
+          const inv = computeInv(st);
+          uiRef.flash(`Silo ciclo Q=${inv.q} u (EOQ*=${inv.eoq.toFixed(1)} u) · ${inv.ordersYr.toFixed(1)} pedidos/año`);
+        },
+        ss_block: (st, _el, uiRef) => {
+          const inv = computeInv(st);
+          uiRef.flash(`Colchón SS=${inv.ss.toFixed(1)} u (z=${inv.zVal.toFixed(3)} · σ_d=${inv.sigD} · LT=${inv.lt}d)`);
+        },
+        rop: (st, _el, uiRef) => {
+          const inv = computeInv(st);
+          uiRef.flash(`Sensor ROP=${inv.rop.toFixed(1)} u = ${(inv.dDia * inv.lt).toFixed(1)} (d·LT) + ${inv.ss.toFixed(1)} (SS)`);
+        },
+        balanza: (st, _el, uiRef) => {
+          const inv = computeInv(st);
+          uiRef.flash(`Balanza: Ordenar $${fmtInt(inv.costOrder)} vs Mantener $${fmtInt(inv.costHold)} (CT $${fmtInt(inv.costTotal)}/año)`);
+        },
+        camion: (st, _el, uiRef) => {
+          startCycleSim(st, uiRef);
+          const inv = computeInv(st);
+          uiRef.flash(`Camión +${inv.q} u en ruta (Lead Time ${inv.lt} días)`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('D') && isFinite(+q.get('D'))) st.D = snapStep(+q.get('D'), 300, 1200, 9600);
+        if (q.has('S') && isFinite(+q.get('S'))) st.S = snapStep(+q.get('S'), 10, 20, 200);
+        if (q.has('H') && isFinite(+q.get('H'))) st.H = snapStep(+q.get('H'), 1, 2, 24);
+        if (q.has('Q') && isFinite(+q.get('Q'))) st.Q = snapStep(+q.get('Q'), 10, 50, 600);
+        if (q.has('LT') && isFinite(+q.get('LT'))) st.LT = snapStep(+q.get('LT'), 1, 2, 12);
+        if (q.has('sig') && isFinite(+q.get('sig'))) st.sig_d = snapStep(+q.get('sig'), 1, 1, 6);
+        if (q.has('sl') && isFinite(+q.get('sl'))) st.sl_pct = snapStep(+q.get('sl'), 1, 90, 99);
+        if (q.has('sim') && isFinite(+q.get('sim'))) st.simPhase = clampNum(+q.get('sim'), 0, 1);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const inv = computeInv(st);
+      return `Rayos X activo: haz fotoeléctrico ROP (${inv.rop.toFixed(1)} u), reserva protegida SS (${inv.ss.toFixed(1)} u), palanca interna de balanza ($${fmtInt(inv.costOrder)} vs $${fmtInt(inv.costHold)}) y carga +${inv.q} u en camión.`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
