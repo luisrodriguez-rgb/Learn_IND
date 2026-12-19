@@ -1,0 +1,1604 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ergonomía y Diseño de Puesto de Trabajo — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .erg-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .erg-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .erg-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .erg-extra-badge.ok { color: var(--ok-ink); }
+    .erg-extra-badge.caution { color: #8a5a14; }
+    .erg-extra-badge.high { color: var(--warn-ink); }
+
+    .erg-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+
+    .erg-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .erg-check-item {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .erg-check-item:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    @media (max-width: 680px) {
+      .erg-check-item:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+    .erg-check-item strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .erg-check-item.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .erg-check-item.ok strong { color: var(--ok-ink); }
+    .erg-check-item.caution {
+      border-left-color: #8a5a14;
+      color: #8a5a14;
+    }
+    .erg-check-item.caution strong { color: #8a5a14; }
+    .erg-check-item.high {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .erg-check-item.high strong { color: var(--warn-ink); }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Estación Ergonómica Regulable en Altura (Colorfigures 3D)
+       Verdad física y geometría exacta (1 unidad ≈ 1 cm):
+       - Plataforma de taller: x = 6..142, y = 8..160, z = 0..4 (Z_FLOOR = 4).
+       - Tapete antifatiga frontal: x = 91..132, y = 54..108, z = 4..5.4.
+         Eje lumbar / vertical del operario (H = 0): x = 100, y = 81.
+       - Banco de trabajo regulable: x = 16..88 (prof. 72 cm), y = 22..140 (ancho 118 cm).
+         Altura dinámica superior: Z_TOP = 4 + altura_cm (75..115 cm -> z = 79..119).
+         Faldón estructural bajo tablero: z = (Z_TOP - 9)..(Z_TOP - 4).
+       - 4 Columnas telescópicas en [23, 30], [81, 30], [23, 132], [81, 132]:
+         - Patines inferiores laterales (z = 4..7.5) + puente motriz trasero (x = 20..26, y = 34..128).
+         - Camisa exterior fija (z = 7.5..69) + vástago cromado interior (hasta Z_APRON).
+         - En Rayos X: motor eléctrico trasero + barra de torsión + ejes laterales +
+           4 pares cónicos + 4 husillos roscados fijos + tuercas viajeras en la base del vástago.
+       - Arcos de Barnes sobre el tablero (centrados en (100, 81)):
+         - Alcance Normal: radio 35 cm (verde salvia).
+         - Alcance Máximo: radio 55 cm (ocre suave).
+       - Guías lineales y bandejas deslizantes (y = 59 y y = 103) + Caja de carga central (y = 81):
+         - Se desplazan en X desde el borde frontal según dist_h (25..63 cm).
+       - Regla / Poste antropométrico lateral en (90, 150):
+         - Marca fija de CODO = 102 cm (z = 106), banda verde de rango óptimo de tarea,
+           y puntero deslizante acoplado a la altura actual del tablero.
+       ============================================================ */
+
+    const SCENE_W = 156;
+    const SCENE_D = 176;
+    const SCENE_H = 186;
+    const Z_FLOOR = 4;
+    const BRD = [6, 8, 142, 160, Z_FLOOR, 6];
+    const BTOP = boardTop(...BRD);
+    const SCENE_BOUNDS = [12, 138, 16, 156, 4, 134];
+
+    const ELBOW_CM = 102;
+    const NIOSH_LC = 23;
+
+    const X_BACK = 16;
+    const X_FRONT = 88;
+    const Y_MIN = 22;
+    const Y_MAX = 140;
+    const Y_C = 81;
+    const X_SPINE = 100; // H = 0 (12 cm frente al borde frontal del banco)
+
+    const TASKS = {
+      precision: {
+        key: 'precision',
+        label: 'Trabajo de precisión',
+        short: 'Precisión',
+        code: 'PRECISIÓN',
+        rel: '+2 a +10 cm sobre codo',
+        min: 104,
+        max: 112,
+        next: 'fuerza',
+      },
+      ligero: {
+        key: 'ligero',
+        label: 'Ensamble ligero',
+        short: 'Ligero',
+        code: 'LIGERO',
+        rel: '−10 a −2 cm bajo codo',
+        min: 92,
+        max: 100,
+        next: 'precision',
+      },
+      fuerza: {
+        key: 'fuerza',
+        label: 'Trabajo pesado / fuerza',
+        short: 'Fuerza',
+        code: 'FUERZA',
+        rel: '−22 a −12 cm bajo codo',
+        min: 80,
+        max: 90,
+        next: 'ligero',
+      },
+    };
+
+    const FM_TABLE = [
+      [0.5, 0.97],
+      [1.0, 0.94],
+      [2.0, 0.91],
+      [3.0, 0.88],
+      [4.0, 0.84],
+      [5.0, 0.80],
+      [6.0, 0.75],
+      [7.0, 0.70],
+      [8.0, 0.60],
+    ];
+
+    const M_STEEL = { l: '#dde2e3', m: '#b5bec1', d: '#808a8e' };
+    const M_CHROME = { l: '#f4f6f6', m: '#cfd5d7', d: '#9aa2a6' };
+    const M_LAMINATE = { l: '#efe8d6', m: '#d5ccb6', d: '#aba18c' };
+    const M_BRASS = { l: '#e7be6a', m: '#c59944', d: '#8a6623' };
+    const M_BOX_SAFE = matOf('#88c4a0');
+    const M_BOX_CAUTION = matOf('#e6b65c');
+    const M_BOX_HIGH = matOf('#e66c53');
+    const M_CARDBOARD = matOf('#d9b17b');
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const lerp3 = (a, b, t) => [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+
+    function interpFM(frec) {
+      const fVal = clamp(Number(frec) || 0.5, 0.5, 8);
+      if (fVal <= FM_TABLE[0][0]) return FM_TABLE[0][1];
+      const last = FM_TABLE[FM_TABLE.length - 1];
+      if (fVal >= last[0]) return last[1];
+      for (let i = 0; i < FM_TABLE.length - 1; i++) {
+        const [f0, m0] = FM_TABLE[i];
+        const [f1, m1] = FM_TABLE[i + 1];
+        if (fVal >= f0 && fVal <= f1) {
+          const t = (fVal - f0) / (f1 - f0);
+          return m0 + (m1 - m0) * t;
+        }
+      }
+      return last[1];
+    }
+
+    function getTask(st) {
+      return TASKS[st.tarea] || TASKS.ligero;
+    }
+
+    function isOptimalHeight(st) {
+      const t = getTask(st);
+      return st.altura_cm >= t.min && st.altura_cm <= t.max;
+    }
+
+    function computeErgo(st) {
+      const task = getTask(st);
+      const altura = clamp(Number(st.altura_cm) || 86, 75, 115);
+      const distH = clamp(Number(st.dist_h) || 50, 25, 63);
+      const peso = clamp(Number(st.peso_kg) || 12, 2, 25);
+      const frec = clamp(Number(st.frec_min) || 3, 0.5, 8);
+
+      const HM = Math.min(1, 25 / distH);
+      const VM = Math.max(0.5, 1 - 0.003 * Math.abs(altura - 75));
+      const FM = interpFM(frec);
+      const rwl = NIOSH_LC * HM * VM * FM;
+      const LI = peso / rwl;
+
+      let zone = 'Fuera de alcance';
+      let zoneKey = 'out';
+      let zoneColor = '#8c2a19';
+      let zoneHint = 'Exige inclinar el tronco (> 55 cm)';
+      if (distH <= 35) {
+        zone = 'Normal';
+        zoneKey = 'normal';
+        zoneColor = '#24573e';
+        zoneHint = 'Óptimo dentro del antebrazo (≤ 35 cm)';
+      } else if (distH <= 55) {
+        zone = 'Máximo';
+        zoneKey = 'max';
+        zoneColor = '#8a5a14';
+        zoneHint = 'Extensión de brazo aceptable ocasional (36–55 cm)';
+      }
+
+      let riskLabel = 'Riesgo alto';
+      let riskKey = 'high';
+      let riskColor = '#8c2a19';
+      let riskHex = '#d94e38';
+      if (LI <= 1.00) {
+        riskLabel = 'Seguro';
+        riskKey = 'ok';
+        riskColor = '#24573e';
+        riskHex = '#389962';
+      } else if (LI <= 1.50) {
+        riskLabel = 'Precaución';
+        riskKey = 'caution';
+        riskColor = '#8a5a14';
+        riskHex = '#d6972c';
+      }
+
+      const optOk = altura >= task.min && altura <= task.max;
+      const diffElbow = altura - ELBOW_CM;
+
+      return {
+        task,
+        altura,
+        distH,
+        peso,
+        frec,
+        HM,
+        VM,
+        FM,
+        rwl,
+        LI,
+        zone,
+        zoneKey,
+        zoneColor,
+        zoneHint,
+        riskLabel,
+        riskKey,
+        riskColor,
+        riskHex,
+        optOk,
+        diffElbow,
+      };
+    }
+
+    /* ---------- Utilidades 3D seguras en 360° ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [n, q] of faces) {
+        if (!vis(n)) {
+          const col = mix(toneI(n.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    // Texto orientado sobre cara -x (frente opuesto) o -y (lateral opuesto), nunca espejado
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    // Husillo roscado vertical con anillos de rosca (z0..z1)
+    function renderLeadScrew(cx, cy, z0, z1) {
+      if (z1 <= z0 + 0.5) return '';
+      let out = cyl(cx, cy, z0, z1, 0.95, M_STEEL, toneI, 0.7, 12);
+      for (let tz = Math.ceil(z0 + 2); tz < z1 - 1; tz += 3.2) {
+        const ring = on(PZ(tz), ellUV(cx, cy, 1.15, 1.15, 10));
+        out += ink(pd(ring), 0.55);
+      }
+      return out;
+    }
+
+    // Trayectoria radial sincronizada de bandejas en Y_C ± 22
+    function trayCenterX(distH) {
+      const rTarget = distH <= 35 ? 29 + (distH - 25) * 0.6 : distH;
+      const dx = Math.sqrt(Math.max(16, rTarget * rTarget - 22 * 22));
+      return X_SPINE - dx;
+    }
+
+    function boxWidthForWeight(peso) {
+      return 16 + 0.34 * peso;
+    }
+
+    function boxHeightForWeight(peso) {
+      return 12 + 0.25 * peso;
+    }
+
+    /* ---------- Constructores de partes 3D ---------- */
+
+    function renderMatAndFloor(ergo) {
+      let s = '';
+      // Tapete antifatiga en x = 91..132, y = 54..108, z = 4..5.4
+      s += box(91, 54, Z_FLOOR, 132, 108, Z_FLOOR + 1.4, DARK, toneI, 1.0);
+      // Ribete perimetral de seguridad en superficie del tapete
+      const borderPoly = [[92.5, 55.5, Z_FLOOR + 1.46], [130.5, 55.5, Z_FLOOR + 1.46], [130.5, 106.5, Z_FLOOR + 1.46], [92.5, 106.5, Z_FLOOR + 1.46]];
+      s += ink(pd(borderPoly), 0.9).replace(INK, '#d49c1f');
+      // Huellas de postura del operario sobre el tapete (eje H = 0 en x = 100)
+      s += shape([[96, 70, Z_FLOOR + 1.48], [104, 70, Z_FLOOR + 1.48], [104, 76, Z_FLOOR + 1.48], [96, 76, Z_FLOOR + 1.48]], '#6c6558', 0.6);
+      s += shape([[96, 86, Z_FLOOR + 1.48], [104, 86, Z_FLOOR + 1.48], [104, 92, Z_FLOOR + 1.48], [96, 92, Z_FLOOR + 1.48]], '#6c6558', 0.6);
+      // Línea de referencia H = 0 en x = 100
+      s += line([[100, 56, Z_FLOOR + 1.5], [100, 106, Z_FLOOR + 1.5]], 0.9).replace(INK, ergo.zoneColor);
+      return s;
+    }
+
+    function renderTelescopicLeg(lx, ly, zTop, k) {
+      const zApron = zTop - 9;
+      const ramBot = zTop - 48; // 31..71
+      const splitZ = 69;
+      const parts = [];
+
+      // Segmento inferior: camisa exterior fija (z = 7.5..69)
+      {
+        const x0 = lx - 4, x1 = lx + 4, y0 = ly - 4, y1 = ly + 4;
+        const pts8 = [];
+        for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [7.5, splitZ]) pts8.push([px, py, pz]);
+
+        let svg = '';
+        if (k <= 0.02) {
+          svg = box(x0, y0, 7.5, x1, y1, splitZ, DARK, toneI, 0.95) + hullInk(pts8, 1.4);
+        } else {
+          let inner = '';
+          // Engranaje cónico inferior en z = 13
+          inner += cyl(lx, ly, 11.5, 14.2, 2.6, M_BRASS, toneI, 0.75, 14);
+          // Husillo roscado fijo
+          inner += renderLeadScrew(lx, ly, 14.2, splitZ);
+          // Si la base del vástago está por debajo de 69, muestra tuerca viajera y tramo de vástago
+          if (ramBot < splitZ) {
+            inner += cyl(lx, ly, ramBot - 2.2, ramBot + 1.2, 2.1, M_BRASS, toneI, 0.75, 14);
+            inner += box(lx - 2.5, ly - 2.5, ramBot + 1.2, lx + 2.5, ly + 2.5, splitZ, M_CHROME, toneI, 0.7);
+          }
+          svg = boxFarFaces(x0, y0, 7.5, x1, y1, splitZ, DARK, 0.42 * k)
+            + `<g opacity="${f(k)}">${inner}</g>`
+            + `<g opacity="${f(1 - 0.78 * k)}">${box(x0, y0, 7.5, x1, y1, splitZ, DARK, toneI, 0.9)}</g>`
+            + hullInk(pts8, 1.4);
+        }
+        parts.push({ box: [[x0, y0, 7.5], [x1, y1, splitZ]], svg });
+      }
+
+      // Segmento superior: vástago cromado móvil (z = 69..zApron)
+      {
+        const x0 = lx - 2.7, x1 = lx + 2.7, y0 = ly - 2.7, y1 = ly + 2.7;
+        let svg = '';
+        if (k > 0.02 && ramBot > splitZ) {
+          // Por debajo de ramBot, el husillo queda expuesto dentro de la camisa superior
+          svg += `<g opacity="${f(k)}">${renderLeadScrew(lx, ly, splitZ, Math.min(zApron, ramBot))}</g>`;
+          if (ramBot < zApron) {
+            svg += `<g opacity="${f(k)}">${cyl(lx, ly, ramBot - 1.5, Math.min(zApron, ramBot + 1.5), 2.1, M_BRASS, toneI, 0.7, 12)}</g>`;
+            svg += box(x0, y0, ramBot, x1, y1, zApron, M_CHROME, toneI, 0.85);
+          }
+        } else {
+          svg = box(x0, y0, splitZ, x1, y1, zApron, M_CHROME, toneI, 0.85);
+          if (k > 0.02) {
+            // Anillo sutil del husillo visible tras vástago semitransparente
+            const screwIn = `<g opacity="${f(k)}">${renderLeadScrew(lx, ly, splitZ, zApron)}</g>`;
+            svg = screwIn + `<g opacity="${f(1 - 0.45 * k)}">${svg}</g>`;
+          }
+        }
+        // Collar superior de acople al faldón
+        svg += box(lx - 3.3, ly - 3.3, Math.max(splitZ, zApron - 2.2), lx + 3.3, ly + 3.3, zApron, M_STEEL, toneI, 0.8);
+        parts.push({ box: [[lx - 3.4, ly - 3.4, splitZ], [lx + 3.4, ly + 3.4, zApron]], svg });
+      }
+
+      return parts;
+    }
+
+    function renderDriveRailY(x0, x1, y0, y1, k) {
+      const z0 = 10.5, z1 = 15.5;
+      const yc = (y0 + y1) / 2, zc = 13;
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.85);
+      }
+      const shaft = cylX(x0, x1, yc, zc, 1.15, M_CHROME, toneI, 0.75, 12);
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.40 * k)
+        + `<g opacity="${f(k)}">${shaft}</g>`
+        + `<g opacity="${f(1 - 0.78 * k)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.8)}</g>`;
+    }
+
+    function renderRearCrossbarSegment(y0, y1, k) {
+      const x0 = 20.5, x1 = 25.5, z0 = 10.5, z1 = 15.5;
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.85);
+      }
+      const A = on(PY(y0), ellUV(23, 13, 1.2, 1.2, 12));
+      const B = on(PY(y1), ellUV(23, 13, 1.2, 1.2, 12));
+      const shaft = loft(A, B, nr => toneI(nr, M_CHROME)) + hullInk([...A, ...B], 0.8);
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.40 * k)
+        + `<g opacity="${f(k)}">${shaft}</g>`
+        + `<g opacity="${f(1 - 0.78 * k)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.8)}</g>`;
+    }
+
+    function renderMotorBox(k) {
+      const x0 = 18.5, x1 = 27.5, y0 = 69, y1 = 93, z0 = 8, z1 = 16.5;
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.95);
+      }
+      // Motor eléctrico interno + caja reductora + barra de torsión cruzando
+      let inner = '';
+      const mA = on(PY(72), ellUV(23, 12.6, 3.1, 3.1, 16));
+      const mB = on(PY(84), ellUV(23, 12.6, 3.1, 3.1, 16));
+      inner += loft(mA, mB, nr => toneI(nr, matOf('#5a82c6'))) + hullInk([...mA, ...mB], 0.9);
+      // Reductor central
+      inner += box(20.5, 84, 10, 25.5, 90, 15.2, M_BRASS, toneI, 0.8);
+      // Barra de torsión saliendo por ambos extremos
+      const sA = on(PY(69), ellUV(23, 13, 1.25, 1.25, 12));
+      const sB = on(PY(93), ellUV(23, 13, 1.25, 1.25, 12));
+      inner += loft(sA, sB, nr => toneI(nr, M_CHROME)) + hullInk([...sA, ...sB], 0.8);
+
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k)
+        + `<g opacity="${f(k)}">${inner}</g>`
+        + `<g opacity="${f(1 - 0.78 * k)}">${box(x0, y0, z0, x1, y1, z1, DARK, toneI, 0.9)}</g>`;
+    }
+
+    function renderApron(st, m, ergo, zTop) {
+      const z0 = zTop - 9, z1 = zTop - 4;
+      let s = box(18, 24, z0, 86, 138, z1, m, tone, 1.0);
+
+      // Panel digital de elevación y rótulo de tarea en la cara frontal (+x = 86)
+      if (vis([1, 0, 0])) {
+        s += shape([[86.12, 111, z0 + 0.8], [86.12, 131, z0 + 0.8], [86.12, 131, z1 - 0.8], [86.12, 111, z1 - 0.8]], '#2d2822', 0.8);
+        s += shape([[86.2, 113.5, z0 + 1.2], [86.2, 124.5, z0 + 1.2], [86.2, 124.5, z1 - 1.2], [86.2, 113.5, z1 - 1.2]], '#1d2a26', 0.5);
+        s += tx(86.3, 119, z0 + 1.7, `${st.altura_cm}cm`, 2.9, '#8af0ae', 800);
+        // Botoncitos ▲ ▼ del actuador
+        s += shape([[86.22, 126.2, z0 + 2.7], [86.22, 129.4, z0 + 2.7], [86.22, 129.4, z1 - 1.1], [86.22, 126.2, z1 - 1.1]], '#e3e0d2', 0.5);
+        s += shape([[86.22, 126.2, z0 + 1.1], [86.22, 129.4, z0 + 1.1], [86.22, 129.4, z0 + 2.4], [86.22, 126.2, z0 + 2.4]], '#e3e0d2', 0.5);
+
+        // Rótulo de tipo de tarea actual en centro-frente
+        const badgeFill = ergo.optOk ? '#d7ebdf' : '#fff4d6';
+        s += shape([[86.15, 67, z0 + 0.9], [86.15, 95, z0 + 0.9], [86.15, 95, z1 - 0.9], [86.15, 67, z1 - 0.9]], badgeFill, 0.75);
+        s += tx(86.28, 81, z0 + 1.75, ergo.task.code, 2.9, INK, 800);
+      }
+      if (vis([-1, 0, 0])) {
+        s += shape([[17.88, 69, z0 + 1.1], [17.88, 93, z0 + 1.1], [17.88, 93, z1 - 1.1], [17.88, 69, z1 - 1.1]], '#e3e0d2', 0.7);
+        s += txNegX(17.76, 81, z0 + 1.8, `${st.altura_cm}cm`, 2.9, INK, 800);
+      }
+      return s;
+    }
+
+    function renderTabletop(st, ergo, zTop) {
+      const z0 = zTop - 4, z1 = zTop;
+      const prof = rrUV(X_BACK, Y_MIN, X_FRONT, Y_MAX, 3);
+      const A = on(PZ(z0), prof);
+      const B = on(PZ(z1), prof);
+
+      let s = loft(A, B, nr => toneI(nr, WOOD));
+      s += fill(pd(B), M_LAMINATE.l);
+
+      // Arcos concéntricos de Barnes proyectados al ras sobre la superficie superior (recortados al tablero)
+      const clipBoard = on(PZ(z1 + 0.06), rrUV(X_BACK + 0.8, Y_MIN + 0.8, X_FRONT - 0.8, Y_MAX - 0.8, 2.4));
+      const normPoly = on(PZ(z1 + 0.08), ellUV(X_SPINE, Y_C, 35, 35, 48));
+      const maxPoly  = on(PZ(z1 + 0.07), ellUV(X_SPINE, Y_C, 55, 55, 56));
+
+      let arcs = '';
+      // Zona máxima (ocre suave)
+      arcs += fill(pd(maxPoly), '#f4dfb1');
+      arcs += ink(pd(maxPoly), 1.05).replace(INK, '#8a5a14');
+      // Zona normal (verde salvia)
+      arcs += fill(pd(normPoly), '#c8e6d3');
+      arcs += ink(pd(normPoly), 1.15).replace(INK, '#24573e');
+
+      // Pulso visual suave al pulsar "Probar alcance actual"
+      if ((st.reachPulse || 0) > 0.02) {
+        const rp = st.reachPulse;
+        const rActive = ergo.distH <= 35 ? 35 : ergo.distH <= 55 ? 55 : ergo.distH;
+        const pCol = ergo.zoneColor;
+        const rExpand = rActive * (0.72 + 0.34 * rp);
+        const pulseRing = on(PZ(z1 + 0.12), ellUV(X_SPINE, Y_C, rExpand, rExpand, 48));
+        arcs += `<g opacity="${f(0.75 * rp)}">${fill(pd(pulseRing), ergo.distH <= 35 ? '#93d3b0' : '#f4b829', 'fill-opacity="0.28"')}<path d="${pd(pulseRing)}" fill="none" stroke="${pCol}" stroke-width="2.2"/></g>`;
+      }
+
+      // Línea guía central del brazo de palanca H sobre el tablero
+      arcs += line([[X_FRONT - 0.5, Y_C, z1 + 0.1], [X_SPINE - ergo.distH, Y_C, z1 + 0.1]], 1.1).replace(INK, ergo.zoneColor);
+
+      s += clipTo(clipBoard, arcs);
+
+      // Rieles lineales de guía para bandejas (y = 59 y y = 103, x = 32..85)
+      for (const ry of [59, 103]) {
+        s += box(32, ry - 1.1, z1, 85, ry + 1.1, z1 + 0.65, M_STEEL, toneI, 0.7);
+      }
+
+      // Tope trasero bajo del banco
+      s += box(X_BACK + 0.6, Y_MIN + 4, z1, X_BACK + 2.8, Y_MAX - 4, z1 + 2.8, DARK, toneI, 0.75);
+
+      s += ink(pd(B), 1.0) + hullInk([...A, ...B], 1.9);
+      return act('mesa', s);
+    }
+
+    function renderTray(yc, xCenter, zTop, isTools, ergo) {
+      const x0 = xCenter - 4.5, x1 = xCenter + 4.5;
+      const y0 = yc - 5.5, y1 = yc + 5.5;
+      const z0 = zTop + 0.65, z1 = zTop + 4.4;
+      const trayMat = ergo.zoneKey === 'normal'
+        ? matOf('#7fc49c')
+        : ergo.zoneKey === 'max'
+          ? matOf('#e6be6c')
+          : matOf('#df7761');
+
+      let s = '';
+      // Cuerpo de bandeja + borde interno
+      const walls = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+      ];
+      for (const [n, q] of walls) {
+        if (!vis(n)) s += shape(q, toneI(n.map(v => -v), trayMat), 0.65);
+      }
+      // Contenido interno (herramientas o piezas)
+      s += box(x0 + 0.8, y0 + 0.8, z0 + 0.4, x1 - 0.8, y1 - 0.8, z0 + 1.8, M_STEEL, toneI, 0.55);
+      if (isTools) {
+        s += rod([x0 + 1.8, yc - 2.6, z0 + 2.4], [x1 - 1.8, yc + 2.6, z0 + 2.6], 0.75, matOf('#5a82c6'), toneI, 0.65, 0.75, 10);
+      } else {
+        s += box(x0 + 1.8, yc - 3.2, z0 + 1.8, x0 + 4.3, yc - 0.6, z0 + 3.4, M_BRASS, toneI, 0.6);
+        s += box(x1 - 4.3, yc + 0.6, z0 + 1.8, x1 - 1.8, yc + 3.2, z0 + 3.4, matOf('#ef6a4c'), toneI, 0.6);
+      }
+      for (const [n, q] of walls) {
+        if (vis(n)) s += shape(q, tone(n, trayMat), 0.8);
+      }
+      const rimOut = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+      const rimIn = [[x0 + 0.9, y0 + 0.9, z1], [x1 - 0.9, y0 + 0.9, z1], [x1 - 0.9, y1 - 0.9, z1], [x0 + 0.9, y1 - 0.9, z1]];
+      s += `<path d="${pd(rimOut)}${pd(rimIn)}" fill="${trayMat.l}" fill-rule="evenodd"/>` + ink(pd(rimOut), 0.85) + ink(pd(rimIn), 0.65);
+      return act('alcance', s);
+    }
+
+    function renderLoadBox(st, ergo, zTop) {
+      const xC = X_SPINE - ergo.distH;
+      const wBox = boxWidthForWeight(ergo.peso);
+      const hBox = boxHeightForWeight(ergo.peso);
+      const hw = wBox / 2;
+      const x0 = xC - 7, x1 = xC + 7;
+      const y0 = Y_C - hw, y1 = Y_C + hw;
+      const z0 = zTop, z1 = zTop + hBox;
+
+      const bandMat = ergo.riskKey === 'ok'
+        ? M_BOX_SAFE
+        : ergo.riskKey === 'caution'
+          ? M_BOX_CAUTION
+          : M_BOX_HIGH;
+
+      let s = '';
+      // Caja principal (paredes externas + interior abierto con bloques de peso)
+      const walls = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1 - 1.8], [x0, y1, z1 - 1.8]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1 - 1.8], [x1, y0, z1 - 1.8]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1 - 1.8], [x0, y0, z1 - 1.8]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1 - 1.8], [x0, y0, z1 - 1.8]]],
+      ];
+      for (const [n, q] of walls) {
+        if (!vis(n)) s += shape(q, toneI(n.map(v => -v), M_CARDBOARD), 0.7);
+      }
+      // Bloques de carga interna proporcionales al peso
+      const fillZ = z0 + 1.5 + (hBox - 3.6) * clamp(ergo.peso / 25, 0.15, 1);
+      s += box(x0 + 1.2, y0 + 1.2, z0 + 0.6, x1 - 1.2, y1 - 1.2, fillZ, M_STEEL, toneI, 0.65);
+
+      for (const [n, q] of walls) {
+        if (vis(n)) s += shape(q, tone(n, M_CARDBOARD), 0.9);
+      }
+      // Cuello / borde superior codificado por color de riesgo LI
+      const rimWalls = [
+        [[0, 1, 0],  [[x0 - 0.3, y1 + 0.3, z1 - 1.8], [x1 + 0.3, y1 + 0.3, z1 - 1.8], [x1 + 0.3, y1 + 0.3, z1], [x0 - 0.3, y1 + 0.3, z1]]],
+        [[1, 0, 0],  [[x1 + 0.3, y0 - 0.3, z1 - 1.8], [x1 + 0.3, y1 + 0.3, z1 - 1.8], [x1 + 0.3, y1 + 0.3, z1], [x1 + 0.3, y0 - 0.3, z1]]],
+        [[0, -1, 0], [[x0 - 0.3, y0 - 0.3, z1 - 1.8], [x1 + 0.3, y0 - 0.3, z1 - 1.8], [x1 + 0.3, y0 - 0.3, z1], [x0 - 0.3, y0 - 0.3, z1]]],
+        [[-1, 0, 0], [[x0 - 0.3, y0 - 0.3, z1 - 1.8], [x0 - 0.3, y1 + 0.3, z1 - 1.8], [x0 - 0.3, y1 + 0.3, z1], [x0 - 0.3, y0 - 0.3, z1]]],
+      ];
+      for (const [n, q] of rimWalls) {
+        if (vis(n)) s += shape(q, tone(n, bandMat), 0.85);
+      }
+      const rOut = [[x0 - 0.3, y0 - 0.3, z1], [x1 + 0.3, y0 - 0.3, z1], [x1 + 0.3, y1 + 0.3, z1], [x0 - 0.3, y1 + 0.3, z1]];
+      const rIn  = [[x0 + 1.0, y0 + 1.0, z1], [x1 - 1.0, y0 + 1.0, z1], [x1 - 1.0, y1 - 1.0, z1], [x0 + 1.0, y1 - 1.0, z1]];
+      s += `<path d="${pd(rOut)}${pd(rIn)}" fill="${bandMat.l}" fill-rule="evenodd"/>` + ink(pd(rOut), 1.0) + ink(pd(rIn), 0.75);
+
+      // Agarraderas y rótulos de peso en caras visibles
+      if (vis([0, 1, 0])) {
+        s += shape([[xC - 3, y1 + 0.12, z1 - 5.2], [xC + 3, y1 + 0.12, z1 - 5.2], [xC + 3, y1 + 0.12, z1 - 3.2], [xC - 3, y1 + 0.12, z1 - 3.2]], '#2c251d', 0.7);
+        s += shape([[xC - 4.8, y1 + 0.12, z0 + 2], [xC + 4.8, y1 + 0.12, z0 + 2], [xC + 4.8, y1 + 0.12, z0 + 7.2], [xC - 4.8, y1 + 0.12, z0 + 7.2]], '#fff4d6', 0.7);
+        s += txY(xC, y1 + 0.25, z0 + 3.4, `${ergo.peso}kg`, 3.1, INK, 800);
+      }
+      if (vis([0, -1, 0])) {
+        s += shape([[xC - 3, y0 - 0.12, z1 - 5.2], [xC + 3, y0 - 0.12, z1 - 5.2], [xC + 3, y0 - 0.12, z1 - 3.2], [xC - 3, y0 - 0.12, z1 - 3.2]], '#2c251d', 0.7);
+        s += shape([[xC - 4.8, y0 - 0.12, z0 + 2], [xC + 4.8, y0 - 0.12, z0 + 2], [xC + 4.8, y0 - 0.12, z0 + 7.2], [xC - 4.8, y0 - 0.12, z0 + 7.2]], '#fff4d6', 0.7);
+        s += txNegY(xC, y0 - 0.25, z0 + 3.4, `${ergo.peso}kg`, 3.1, INK, 800);
+      }
+      if (vis([1, 0, 0])) {
+        s += shape([[x1 + 0.12, Y_C - 5.2, z0 + 2.2], [x1 + 0.12, Y_C + 5.2, z0 + 2.2], [x1 + 0.12, Y_C + 5.2, z0 + 8.0], [x1 + 0.12, Y_C - 5.2, z0 + 8.0]], '#fff4d6', 0.75);
+        s += tx(x1 + 0.25, Y_C, z0 + 3.9, `${ergo.peso}kg`, 3.3, INK, 800);
+      }
+      if (vis([-1, 0, 0])) {
+        s += shape([[x0 - 0.12, Y_C - 5.2, z0 + 2.2], [x0 - 0.12, Y_C + 5.2, z0 + 2.2], [x0 - 0.12, Y_C + 5.2, z0 + 8.0], [x0 - 0.12, Y_C - 5.2, z0 + 8.0]], '#fff4d6', 0.75);
+        s += txNegX(x0 - 0.25, Y_C, z0 + 3.9, `${ergo.peso}kg`, 3.3, INK, 800);
+      }
+      const pts8 = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) pts8.push([px, py, pz]);
+      s += hullInk(pts8, 1.6);
+      return act('carga', s);
+    }
+
+    // Poste antropométrico lateral en (60, 152), dividido en 3 niveles Z para ordenamiento estricto
+    const POST_X = 60, POST_Y = 152;
+
+    function renderPostLower(ergo, zCut) {
+      const px = POST_X, py = POST_Y;
+      let s = '';
+      // Base pesada sobre el piso (z = 4..6.5)
+      s += box(px - 6, py - 6, Z_FLOOR, px + 6, py + 6, Z_FLOOR + 2.5, DARK, toneI, 0.95);
+      // Tramo inferior del mástil hasta zCut (zTop - 4)
+      s += box(px - 1.6, py - 1.6, Z_FLOOR + 2.5, px + 1.6, py + 1.6, zCut, M_STEEL, toneI, 0.95);
+      const zMinOpt = Z_FLOOR + ergo.task.min;
+      const zMaxOpt = Math.min(zCut, Z_FLOOR + ergo.task.max);
+      if (zMaxOpt > zMinOpt) {
+        s += box(px - 2.15, py - 2.15, zMinOpt, px + 2.15, py + 2.15, zMaxOpt, matOf('#6bc18d'), toneI, 0.85);
+      }
+      for (let hCm = 75; hCm <= 115; hCm += 5) {
+        const tz = Z_FLOOR + hCm;
+        if (tz > zCut) continue;
+        const wTick = hCm % 10 === 0 ? 1.8 : 1.0;
+        if (vis([1, 0, 0])) s += line([[px + 2.2, py - wTick, tz], [px + 2.2, py + wTick, tz]], 0.75);
+        if (vis([0, 1, 0])) s += line([[px - wTick, py + 2.2, tz], [px + wTick, py + 2.2, tz]], 0.75);
+      }
+      return act('codo', s);
+    }
+
+    function renderPostMid(ergo, z0, z1) {
+      const px = POST_X, py = POST_Y;
+      let s = box(px - 1.6, py - 1.6, z0, px + 1.6, py + 1.6, z1, M_STEEL, toneI, 0.95);
+      const zMinOpt = Math.max(z0, Z_FLOOR + ergo.task.min);
+      const zMaxOpt = Math.min(z1, Z_FLOOR + ergo.task.max);
+      if (zMaxOpt > zMinOpt) {
+        s += box(px - 2.15, py - 2.15, zMinOpt, px + 2.15, py + 2.15, zMaxOpt, matOf('#6bc18d'), toneI, 0.85);
+      }
+      // Puntero móvil de altura actual del tablero centrado en z1 (zTop) apuntando al borde del banco (-y)
+      const flagMat = ergo.optOk ? matOf('#3aa169') : matOf('#df7748');
+      s += box(px - 2.5, py - 2.5, z1 - 1.5, px + 2.5, py + 2.5, z1 + 1.0, flagMat, toneI, 0.9);
+      s += box(px - 1.1, py - 9.5, z1 - 0.9, px + 1.1, py - 2.5, z1 + 0.7, flagMat, toneI, 0.75);
+      return act('codo', s);
+    }
+
+    function renderPostUpper(ergo, zStart) {
+      const px = POST_X, py = POST_Y;
+      let s = box(px - 1.6, py - 1.6, zStart, px + 1.6, py + 1.6, 128, M_STEEL, toneI, 0.95);
+      const zMinOpt = Math.max(zStart, Z_FLOOR + ergo.task.min);
+      const zMaxOpt = Z_FLOOR + ergo.task.max;
+      if (zMaxOpt > zMinOpt) {
+        s += box(px - 2.15, py - 2.15, zMinOpt, px + 2.15, py + 2.15, zMaxOpt, matOf('#6bc18d'), toneI, 0.85);
+      }
+      for (let hCm = 75; hCm <= 115; hCm += 5) {
+        const tz = Z_FLOOR + hCm;
+        if (tz <= zStart) continue;
+        const wTick = hCm % 10 === 0 ? 1.8 : 1.0;
+        if (vis([1, 0, 0])) s += line([[px + 2.2, py - wTick, tz], [px + 2.2, py + wTick, tz]], 0.75);
+        if (vis([0, 1, 0])) s += line([[px - wTick, py + 2.2, tz], [px + wTick, py + 2.2, tz]], 0.75);
+      }
+      // Marca fija del nivel de CODO (102 cm) si queda en este tramo o en el inferior
+      const zElbow = Z_FLOOR + ELBOW_CM;
+      if (zElbow >= zStart - 1.2) {
+        s += box(px - 2.4, py - 2.4, zElbow - 1.2, px + 8.5, py + 2.4, zElbow + 1.2, matOf('#4a77b5'), toneI, 0.85);
+        if (vis([0, 1, 0])) s += txY(px + 4.8, py + 2.55, zElbow - 0.8, '102', 2.8, '#ffffff', 800);
+        if (vis([0, -1, 0])) s += txNegY(px + 4.8, py - 2.55, zElbow - 0.8, '102', 2.8, '#ffffff', 800);
+      }
+      return act('codo', s);
+    }
+
+    function renderSpineSegment(z0, z1, riskCol) {
+      let s = '';
+      const zL5 = Z_FLOOR + 88;
+      if (zL5 >= z0 && zL5 <= z1) {
+        const disc = on(PZ(zL5), ellUV(X_SPINE, Y_C, 3.2, 3.2, 16));
+        s += fill(pd(disc), riskCol, 'fill-opacity="0.35"') + ink(pd(disc), 1.3).replace(INK, riskCol);
+      }
+      for (let zz = z0 + 1; zz < z1 - 1; zz += 6) {
+        s += line([[X_SPINE, Y_C, zz], [X_SPINE, Y_C, Math.min(z1, zz + 3.4)]], 1.4).replace(INK, riskCol);
+      }
+      return s;
+    }
+
+    function renderLeverVectorH(ergo, zTop, hBox, riskCol) {
+      const xLoad = X_SPINE - ergo.distH;
+      const zBoxTop = zTop + hBox;
+      const zVec = zTop + 23;
+      let s = '';
+
+      // Prolongación vertical en x = X_SPINE (desde zBoxTop hasta zVec)
+      s += line([[X_SPINE, Y_C, zBoxTop], [X_SPINE, Y_C, zVec]], 1.4).replace(INK, riskCol);
+      // Línea de cota vertical bajando al centro de la caja
+      s += line([[xLoad, Y_C, zBoxTop], [xLoad, Y_C, zVec]], 1.3).replace(INK, riskCol);
+
+      // Vector horizontal principal de palanca H (con grosor 3D suave)
+      s += rod([X_SPINE, Y_C, zVec], [xLoad + 2.4, Y_C, zVec], 0.9, matOf(riskCol), toneI, 0.85, 0.9, 10);
+      // Punta de flecha en xLoad
+      s += rod([xLoad + 3.0, Y_C, zVec], [xLoad, Y_C, zVec], 2.0, matOf(riskCol), toneI, 0.85, 0.0, 12);
+
+      // Etiqueta flotante centrada sobre el vector H
+      const [vx, vy] = P((X_SPINE + xLoad) / 2, Y_C, zVec + 4.5);
+      const txt = `H = ${ergo.distH} cm`;
+      const tw = txt.length * 5.6 + 10;
+      s += `<g pointer-events="none">`
+        + `<rect x="${f(vx - tw / 2)}" y="${f(vy - 8)}" width="${f(tw)}" height="15" rx="3" fill="#fbf9f3" stroke="${riskCol}" stroke-width="1.2"/>`
+        + `<text x="${f(vx)}" y="${f(vy + 3)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="${riskCol}">${txt}</text>`
+        + `</g>`;
+      return s;
+    }
+
+    /* ---------- Escena completa ---------- */
+    function makeScene(st, m) {
+      const k = ease(st.xr || 0);
+      const ergo = computeErgo(st);
+      const zTop = Z_FLOOR + ergo.altura;
+      const zApron = zTop - 9;
+      const xLoad = X_SPINE - ergo.distH;
+      const hwBox = boxWidthForWeight(ergo.peso) / 2;
+      const hBox = boxHeightForWeight(ergo.peso);
+      const xTray = trayCenterX(ergo.distH);
+
+      let s = '';
+      // 1. Plataforma base
+      s += board(...BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre plataforma (recortadas a BTOP)
+      const shadowGroups = [
+        [[19, 26, Z_FLOOR], [85, 34, zApron]],
+        [[19, 128, Z_FLOOR], [85, 136, zApron]],
+        [[18, 30, Z_FLOOR], [28, 132, 16]],
+        [[X_BACK, Y_MIN, zApron], [X_FRONT, Y_MAX, zTop]],
+        [[POST_X - 6, POST_Y - 6, Z_FLOOR], [POST_X + 6, POST_Y + 6, 6.5], [POST_X - 2, POST_Y - 2, 6.5], [POST_X + 2, POST_Y + 2, 126]],
+        [[91, 54, Z_FLOOR], [132, 108, Z_FLOOR + 1.4]],
+      ];
+      s += clipTo(BTOP, shadowGroups.map(pts => castShadow(pts, Z_FLOOR)).join(''));
+
+      // 3. Tapete antifatiga plano en piso (después de sombras)
+      s += renderMatAndFloor(ergo);
+
+      // 4. Ordenamiento en 3 niveles Z estrictos (evita ciclos caja vs patas a través del tablero)
+      const underParts = [];
+      const midParts = [];
+      const upperParts = [];
+
+      // Patines inferiores laterales (z = 4..7.5)
+      underParts.push({
+        box: [[19, 26, Z_FLOOR], [85, 34, 7.5]],
+        svg: box(19, 26, Z_FLOOR, 85, 34, 7.5, DARK, toneI, 0.9)
+      });
+      underParts.push({
+        box: [[19, 128, Z_FLOOR], [85, 136, 7.5]],
+        svg: box(19, 128, Z_FLOOR, 85, 136, 7.5, DARK, toneI, 0.9)
+      });
+
+      // Rieles de transmisión laterales (x = 27..77)
+      underParts.push({
+        box: [[27, 27, 10.5], [77, 33, 15.5]],
+        svg: renderDriveRailY(27, 77, 27, 33, k)
+      });
+      underParts.push({
+        box: [[27, 129, 10.5], [77, 135, 15.5]],
+        svg: renderDriveRailY(27, 77, 129, 135, k)
+      });
+
+      // Puente motriz trasero + barra de torsión (dividido en 3 partes sin traslape en y)
+      underParts.push({
+        box: [[20.5, 34, 10.5], [25.5, 69, 15.5]],
+        svg: renderRearCrossbarSegment(34, 69, k)
+      });
+      underParts.push({
+        box: [[18.5, 69, 8], [27.5, 93, 16.5]],
+        svg: act('actuador', renderMotorBox(k))
+      });
+      underParts.push({
+        box: [[20.5, 93, 10.5], [25.5, 128, 15.5]],
+        svg: renderRearCrossbarSegment(93, 128, k)
+      });
+
+      // 4 Columnas telescópicas (camisa inferior z=7.5..69 y vástago z=69..zApron)
+      for (const [lx, ly] of [[23, 30], [81, 30], [23, 132], [81, 132]]) {
+        for (const p of renderTelescopicLeg(lx, ly, zTop, k)) {
+          underParts.push({ box: p.box, svg: act('actuador', p.svg) });
+        }
+      }
+
+      // Faldón regulable bajo tablero (z = zApron..zTop-4)
+      underParts.push({
+        box: [[18, 24, zApron], [86, 138, zTop - 4]],
+        svg: renderApron(st, m, ergo, zTop)
+      });
+
+      // Tramo inferior del poste antropométrico (z = 4..zTop-4) + marca codo si zTop-4 >= 106
+      underParts.push({
+        box: [[POST_X - 6, POST_Y - 6, Z_FLOOR], [POST_X + 8.5, POST_Y + 6, zTop - 4]],
+        svg: renderPostLower(ergo, zTop - 4)
+          + (Z_FLOOR + ELBOW_CM < zTop - 4 ? (() => {
+            const ze = Z_FLOOR + ELBOW_CM;
+            let cs = box(POST_X - 2.4, POST_Y - 2.4, ze - 1.2, POST_X + 8.5, POST_Y + 2.4, ze + 1.2, matOf('#4a77b5'), toneI, 0.85);
+            if (vis([0, 1, 0])) cs += txY(POST_X + 4.8, POST_Y + 2.55, ze - 0.8, '102', 2.8, '#ffffff', 800);
+            if (vis([0, -1, 0])) cs += txNegY(POST_X + 4.8, POST_Y - 2.55, ze - 0.8, '102', 2.8, '#ffffff', 800);
+            return act('codo', cs);
+          })() : '')
+      });
+
+      // Nivel medio (z = zTop-4 .. zTop): Tablero + tramo medio del poste
+      midParts.push({
+        box: [[X_BACK, Y_MIN, zTop - 4], [X_FRONT, Y_MAX, zTop]],
+        svg: renderTabletop(st, ergo, zTop)
+      });
+      midParts.push({
+        box: [[POST_X - 2.5, POST_Y - 9.5, zTop - 4], [POST_X + 2.5, POST_Y + 2.5, zTop]],
+        svg: renderPostMid(ergo, zTop - 4, zTop)
+      });
+
+      // Nivel superior (z >= zTop): Bandejas + Caja + tramo superior del poste
+      upperParts.push({
+        box: [[xTray - 4.5, 53.5, zTop], [xTray + 4.5, 64.5, zTop + 4.5]],
+        svg: renderTray(59, xTray, zTop, true, ergo)
+      });
+      upperParts.push({
+        box: [[xTray - 4.5, 97.5, zTop], [xTray + 4.5, 108.5, zTop + 4.5]],
+        svg: renderTray(103, xTray, zTop, false, ergo)
+      });
+      upperParts.push({
+        box: [[xLoad - 7.3, Y_C - hwBox - 0.3, zTop], [xLoad + 7.3, Y_C + hwBox + 0.3, zTop + hBox]],
+        svg: renderLoadBox(st, ergo, zTop)
+      });
+      upperParts.push({
+        box: [[POST_X - 2.4, POST_Y - 2.4, zTop], [POST_X + 8.5, POST_Y + 2.4, 128]],
+        svg: renderPostUpper(ergo, zTop)
+      });
+
+      // Vector biomecánico 3D en Rayos X repartido por nivel Z
+      if (k > 0.02) {
+        underParts.push({
+          box: [[X_SPINE - 3.2, Y_C - 3.2, Z_FLOOR + 1.5], [X_SPINE + 3.2, Y_C + 3.2, zTop - 4]],
+          svg: `<g opacity="${f(k)}">${renderSpineSegment(Z_FLOOR + 1.5, zTop - 4, ergo.riskHex)}</g>`
+        });
+        midParts.push({
+          box: [[X_SPINE - 3.2, Y_C - 3.2, zTop - 4], [X_SPINE + 3.2, Y_C + 3.2, zTop]],
+          svg: `<g opacity="${f(k)}">${renderSpineSegment(zTop - 4, zTop, ergo.riskHex)}</g>`
+        });
+        upperParts.push({
+          box: [[X_SPINE - 3.2, Y_C - 3.2, zTop], [X_SPINE + 3.2, Y_C + 3.2, zTop + hBox]],
+          svg: `<g opacity="${f(k)}">${renderSpineSegment(zTop, zTop + hBox, ergo.riskHex)}</g>`
+        });
+        upperParts.push({
+          box: [[xLoad - 1, Y_C - 2.2, zTop + hBox], [X_SPINE + 1, Y_C + 2.2, zTop + 26]],
+          svg: `<g opacity="${f(k)}">${renderLeverVectorH(ergo, zTop, hBox, ergo.riskHex)}</g>`
+        });
+      }
+
+      s += byDepth(underParts) + byDepth(midParts) + byDepth(upperParts);
+      return s;
+    }
+
+    /* ---------- Estado inicial y control de animaciones ---------- */
+    const initState = {
+      pal: 'mint',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      altura_cm: 86,
+      dist_h: 50,
+      peso_kg: 12,
+      frec_min: 3,
+      tarea: 'ligero',
+      reachTested: false,
+      reachPulse: 0,
+      userInteracted: false,
+    };
+
+    let ui = null;
+    let pulseAnimId = 0;
+
+    function triggerReachTest(st, uiRef) {
+      st.reachTested = true;
+      st.userInteracted = true;
+      const ergo = computeErgo(st);
+      if (uiRef) {
+        const id = ++pulseAnimId;
+        let t = 0;
+        st.reachPulse = 0.01;
+        uiRef.animate(dt => {
+          if (id !== pulseAnimId) return false;
+          t += dt;
+          const p = Math.min(1, t / 0.60);
+          st.reachPulse = p < 1 ? Math.sin(p * Math.PI) : 0;
+          return p < 1;
+        }, { camOnly: true });
+        uiRef.flash(`Alcance H=${ergo.distH} cm: Zona ${ergo.zone} · ${ergo.zoneHint}`);
+      }
+    }
+
+    /* ---------- Panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's3_03_ergonomia',
+      semester: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
+      stepLabel: 'Pieza 3 de 3',
+      title: 'Ergonomía y Diseño de Puesto de Trabajo',
+      subtitle: 'Ajusta altura del banco, alcances (Barnes) y carga horizontal para proteger la columna sin perder productividad.',
+      intuition: 'Trabajar cómodo no es lujo: alejar una caja 25 cm o bajar demasiado el plano multiplica el momento biomecánico sobre la zona lumbar L5/S1. Un puesto bien diseñado duplica la carga segura (RWL) sin bajar el ritmo de planta.',
+      prev: { label: 'Pieza 5 · Estudio de Tiempos', href: '02-estudio-tiempos.html' },
+      next: { label: 'Pieza 7 · Programación Lineal', href: '../semestre-05/01-programacion-lineal.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'altura_cm',
+          label: 'Altura del plano (V)',
+          min: 75,
+          max: 115,
+          step: 1,
+          unit: 'cm',
+          format: v => `${Number(v).toFixed(0)} cm`,
+          onChange: st => { st.userInteracted = true; }
+        },
+        {
+          key: 'dist_h',
+          label: 'Distancia horizontal (H)',
+          min: 25,
+          max: 63,
+          step: 1,
+          unit: 'cm',
+          format: v => `${Number(v).toFixed(0)} cm`,
+          onChange: st => { st.userInteracted = true; }
+        },
+        {
+          key: 'peso_kg',
+          label: 'Peso de la carga',
+          min: 2,
+          max: 25,
+          step: 1,
+          unit: 'kg',
+          format: v => `${Number(v).toFixed(0)} kg`,
+          onChange: st => { st.userInteracted = true; }
+        },
+        {
+          key: 'frec_min',
+          label: 'Frecuencia',
+          min: 0.5,
+          max: 8,
+          step: 0.5,
+          unit: '/min',
+          format: v => `${Number(v).toFixed(1)} /min`,
+          onChange: st => { st.userInteracted = true; }
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_alcance_barnes',
+          title: 'Zonas de alcance (Normal vs. Máximo)',
+          summary: 'Ubicar herramientas dentro del antebrazo evita extender hombros y tronco.',
+          body: `
+            <p>Según los principios de economía de movimientos de <strong>Barnes</strong>, la <strong>Zona Normal</strong> (<code>≤ 35 cm</code>) se barre cómodamente con el antebrazo sin separar los codos del cuerpo.</p>
+            <p>Entre <code>36</code> y <code>55 cm</code> entras en <strong>Alcance Máximo</strong>; superar <code>55 cm</code> obliga al operario a inclinar el tronco en cada ciclo.</p>
+          `,
+          buttonLabel: 'Cargar estación con alcance lejano (54 cm)',
+          apply: st => {
+            st.tarea = 'ligero';
+            st.altura_cm = 96;
+            st.dist_h = 54;
+            st.peso_kg = 8;
+            st.frec_min = 2;
+            st.reachTested = false;
+            st.userInteracted = true;
+          },
+          challengeTitle: 'Reto 1 · Lleva las bandejas al alcance normal',
+          challengeText: 'Acerca la distancia horizontal a <strong><code>dist_h ≤ 35 cm</code></strong> (dentro del arco verde) y pulsa el botón <strong>Probar alcance actual</strong> sobre la escena 3D.',
+          check: st => st.dist_h <= 35 && !!st.reachTested,
+          feedback: st => {
+            const e = computeErgo(st);
+            return `Distancia H = ${e.distH} cm (${e.zone}) · Prueba en 3D: ${st.reachTested ? 'Realizada ✓' : 'Pulsa "Probar alcance actual"'}`;
+          }
+        },
+        {
+          id: 'l2_altura_tarea',
+          title: 'Altura del plano según tipo de tarea',
+          summary: 'La altura óptima no es única: depende del codo (102 cm) y la exigencia visual o de fuerza.',
+          body: `
+            <p>Tomando como referencia la altura de codo del operario (<code>102 cm</code>):</p>
+            <ul>
+              <li><strong>Precisión</strong>: <code>104–112 cm</code> (<code>+2 a +10 cm</code> sobre codo) para acercar el detalle visual.</li>
+              <li><strong>Ensamble ligero</strong>: <code>92–100 cm</code> (<code>−10 a −2 cm</code> bajo codo) para antebrazos horizontales.</li>
+              <li><strong>Fuerza</strong>: <code>80–90 cm</code> (<code>−22 a −12 cm</code> bajo codo) para aprovechar el peso corporal.</li>
+            </ul>
+          `,
+          buttonLabel: 'Cargar tarea de precisión en banco bajo',
+          apply: st => {
+            st.tarea = 'precision';
+            st.altura_cm = 84;
+            st.dist_h = 34;
+            st.peso_kg = 6;
+            st.frec_min = 2;
+            st.userInteracted = true;
+          },
+          challengeTitle: 'Reto 2 · Ajusta la altura al rango de la tarea',
+          challengeText: 'Mueve el deslizador <strong>Altura del plano (V)</strong> hasta entrar en la banda verde de la regla antropométrica para la tarea seleccionada.',
+          check: st => isOptimalHeight(st),
+          feedback: st => {
+            const e = computeErgo(st);
+            const delta = e.optOk
+              ? 'En rango óptimo ✓'
+              : (e.altura < e.task.min ? `sube +${e.task.min - e.altura} cm` : `baja −${e.altura - e.task.max} cm`);
+            return `Tarea: ${e.task.label} · Rango óptimo: ${e.task.min}–${e.task.max} cm · Actual: ${e.altura} cm (${delta})`;
+          }
+        },
+        {
+          id: 'l3_palanca_hm',
+          title: 'El brazo de palanca lumbar (HM)',
+          summary: 'Alejar la carga de la columna castiga el RWL mucho más que la altura.',
+          body: `
+            <p>En la ecuación NIOSH, el multiplicador horizontal es <code>HM = min(1, 25 / H)</code>. El momento biomecánico en el disco L5/S1 crece proporcionalmente con <code>H</code>.</p>
+            <p>Pasar de <code>H = 58 cm</code> (<code>HM = 0.43</code>) a <code>H = 25 cm</code> (<code>HM = 1.00</code>) duplica con creces la carga límite segura (<code>RWL</code>).</p>
+          `,
+          buttonLabel: 'Simular palanca larga (H = 58 cm) + Rayos X',
+          apply: (st, uiRef) => {
+            st.tarea = 'ligero';
+            st.altura_cm = 96;
+            st.dist_h = 58;
+            st.peso_kg = 12;
+            st.frec_min = 2;
+            st.userInteracted = true;
+            if (uiRef) uiRef.setXR(true);
+          },
+          challengeTitle: 'Reto 3 · Reduce el brazo de palanca',
+          challengeText: 'Mantén activo <strong>Rayos X</strong> para inspeccionar el vector biomecánico <code>H</code> y acerca la carga hasta <strong><code>dist_h ≤ 28 cm</code></strong> (<code>HM ≥ 0.89</code>).',
+          check: st => st.xr >= 0.6 && st.dist_h <= 28,
+          feedback: st => {
+            const e = computeErgo(st);
+            return `Rayos X: ${st.xr >= 0.6 ? 'Activo ✓' : 'Apagado'} · H = ${e.distH} cm (HM = ${e.HM.toFixed(2)}) · RWL = ${e.rwl.toFixed(1)} kg`;
+          }
+        },
+        {
+          id: 'l4_rediseno_seguro',
+          title: 'Reto de Rediseño Seguro (LI ≤ 1.00)',
+          summary: 'Protege la espalda sin reducir la masa del producto manejado.',
+          body: `
+            <p>En planta muchas veces no puedes partir la caja: debes manejar <strong><code>12 kg</code> o más</strong> manteniendo el puesto dentro de zona segura (<code>LI ≤ 1.00</code>).</p>
+            <p>Combina geometría de alcance (<code>H</code>), altura ergonómica de tarea (<code>V</code>) y cadencia de levantamiento (<code>frec_min</code>).</p>
+          `,
+          buttonLabel: 'Cargar puesto crítico (14 kg, LI = 1.88)',
+          apply: st => {
+            st.tarea = 'ligero';
+            st.altura_cm = 78;
+            st.dist_h = 56;
+            st.peso_kg = 14;
+            st.frec_min = 5;
+            st.userInteracted = true;
+          },
+          challengeTitle: 'Reto 4 · Rediseña un puesto seguro para carga pesada',
+          challengeText: 'Manteniendo una carga exigente de <strong><code>peso_kg ≥ 12 kg</code></strong>, ajusta <code>dist_h</code>, <code>altura_cm</code> y <code>frec_min</code> hasta lograr <strong><code>LI ≤ 1.00</code></strong> y altura dentro del rango óptimo de la tarea actual.',
+          check: st => st.peso_kg >= 12 && computeErgo(st).LI <= 1.00 && isOptimalHeight(st),
+          feedback: st => {
+            const e = computeErgo(st);
+            return `Carga: ${e.peso} kg (req. ≥ 12) · LI = ${e.LI.toFixed(2)} (meta ≤ 1.00) · Altura: ${e.altura} cm (óptimo ${e.task.min}–${e.task.max} cm)`;
+          }
+        },
+      ],
+
+      formulaHTML: st => {
+        const e = computeErgo(st);
+        const sign = e.diffElbow >= 0 ? '+' : '−';
+        return `
+          <div class="formula-box">
+            <div class="formula-big">RWL = 23 × HM × VM × FM · LI = Peso / RWL</div>
+            <div>Constante de carga <code>LC = 23 kg</code> · Codo operario = <code>${ELBOW_CM} cm</code></div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Multiplicador Horizontal (<code>HM</code>):</strong><br>
+              <code>HM = min(1, 25 / H)</code> = min(1, 25 / ${e.distH}) = <strong>${e.HM.toFixed(3)}</strong> (${e.zone})
+            </div>
+            <div class="formula-var">
+              <strong>2. Multiplicador Vertical (<code>VM</code>):</strong><br>
+              <code>VM = max(0.5, 1 − 0.003·|V − 75|)</code> = 1 − 0.003·|${e.altura} − 75| = <strong>${e.VM.toFixed(3)}</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Multiplicador de Frecuencia (<code>FM</code>):</strong><br>
+              Interpolado en <code>${e.frec.toFixed(1)} /min</code> → <code>FM = </code><strong>${e.FM.toFixed(3)}</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Altura antropométrica (${e.task.label}):</strong><br>
+              Óptimo: <code>${e.task.min}–${e.task.max} cm</code> (${e.task.rel}) · Medida: <strong>${e.altura} cm</strong> (${sign}${Math.abs(e.diffElbow)} cm vs. codo)
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Peso Límite (RWL)</div>
+              <div class="v">${e.rwl.toFixed(1)} kg</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Índice NIOSH (LI)</div>
+              <div class="v">${e.LI.toFixed(2)} · ${e.riskLabel}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Altura vs. Codo</div>
+              <div class="v">${sign}${Math.abs(e.diffElbow)} cm ${e.optOk ? '✓' : '✕'}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Zona Barnes</div>
+              <div class="v">${e.zone}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const e = computeErgo(st);
+        const sign = e.diffElbow >= 0 ? '+' : '−';
+        const mults = [
+          { name: 'palanca horizontal H', code: 'HM', val: e.HM, fix: `acerca H hacia 25 cm` },
+          { name: 'altura vertical V', code: 'VM', val: e.VM, fix: `ajusta altura cerca de 75–95 cm` },
+          { name: 'frecuencia de ciclos', code: 'FM', val: e.FM, fix: `reduce el ritmo /min` },
+        ].sort((a, b) => a.val - b.val);
+        const worst = mults[0];
+
+        const heightMsg = e.optOk
+          ? `en rango óptimo (${e.task.min}–${e.task.max} cm)`
+          : (e.altura < e.task.min
+            ? `bajo para ${e.task.short.toLowerCase()} (sube +${e.task.min - e.altura} cm)`
+            : `alto para ${e.task.short.toLowerCase()} (baja −${e.altura - e.task.max} cm)`);
+
+        return `<strong>Riesgo ${e.riskLabel} (LI = ${e.LI.toFixed(2)}):</strong> el banco está a <strong>${e.altura} cm</strong> (<code>${sign}${Math.abs(e.diffElbow)} cm</code> respecto al codo de 102 cm), ${heightMsg}. La carga está a <code>H = ${e.distH} cm</code> (<strong>${e.zone}</strong>). El factor más castigado hoy es <strong>${worst.code} = ${worst.val.toFixed(2)}</strong> (${worst.name}): ${worst.fix} para elevar el límite seguro <code>RWL = ${e.rwl.toFixed(1)} kg</code>.`;
+      },
+
+      extraHTML: st => {
+        const e = computeErgo(st);
+        // Coordenadas Panel Izquierdo (x: 12..354, Vista en Planta · Zonas Barnes)
+        const pxScale = 1.75;
+        const cxP = 183;
+        const yOp = 205;
+        const yFront = yOp - 12 * pxScale; // 184
+        const yBack = yOp - 84 * pxScale;  // 58
+        const xTableL = cxP - 59 * pxScale; // 79.75
+        const xTableR = cxP + 59 * pxScale; // 286.25
+        const rNorm = 35 * pxScale; // 61.25
+        const rMax = 55 * pxScale;  // 96.25
+        const yObj = yOp - e.distH * pxScale;
+        const boxH2D = 18;
+        const boxW2D = 26 + e.peso * 0.45;
+        const boxFill2D = e.riskKey === 'ok' ? '#cbe8d5' : e.riskKey === 'caution' ? '#f6e7c4' : '#f5d7d1';
+
+        // Coordenadas Panel Derecho (x: 376..728, Desglose Biomecánico NIOSH)
+        const bx0 = 472, bxW = 190;
+        const colorForMult = val => val >= 0.85 ? '#24573e' : val >= 0.60 ? '#8a5a14' : '#8c2a19';
+        const multBars = [
+          { y: 56, label: 'HM (dist. H)', val: e.HM },
+          { y: 82, label: 'VM (altura V)', val: e.VM },
+          { y: 108, label: 'FM (frec.)', val: e.FM },
+        ];
+
+        const cmpX0 = 388, cmpW = 274;
+        const pesoW = clamp(e.peso / 25, 0, 1) * cmpW;
+        const rwlX = cmpX0 + clamp(e.rwl / 25, 0, 1) * cmpW;
+        const liPosX = cmpX0 + clamp(e.LI / 2.0, 0, 1) * cmpW;
+        const xLi10 = cmpX0 + (1.0 / 2.0) * cmpW; // 525
+        const xLi15 = cmpX0 + (1.5 / 2.0) * cmpW; // 593.5
+
+        return `
+          <div class="erg-extra-head">
+            <span class="erg-extra-title">Diagramas Técnicos en Vivo · Planta Barnes &amp; Desglose NIOSH</span>
+            <span class="erg-extra-badge ${e.riskKey}">LI = ${e.LI.toFixed(2)} (${e.riskLabel}) · RWL = ${e.rwl.toFixed(1)} kg</span>
+          </div>
+
+          <svg class="erg-svg" viewBox="0 0 740 245" role="img" aria-label="Vista en planta de zonas de alcance Barnes y desglose biomecánico NIOSH">
+            <defs>
+              <clipPath id="ergDeskClip">
+                <rect x="${f(xTableL)}" y="${f(yBack)}" width="${f(xTableR - xTableL)}" height="${f(yFront - yBack)}" rx="3"/>
+              </clipPath>
+            </defs>
+
+            <!-- PANEL IZQUIERDO: Vista en Planta · Zonas de Alcance (Barnes) -->
+            <rect x="12" y="10" width="342" height="225" rx="3" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+            <text x="24" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">
+              VISTA EN PLANTA · ZONAS DE ALCANCE (BARNES)
+            </text>
+            <text x="183" y="44" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${e.zoneColor}">
+              ${e.zone === 'Normal' ? 'Normal ≤35 cm' : e.zone === 'Máximo' ? 'Máximo 36–55 cm' : 'Fuera >55 cm'} · H = ${e.distH} cm
+            </text>
+
+            <!-- Tablero del banco de trabajo -->
+            <rect x="${f(xTableL)}" y="${f(yBack)}" width="${f(xTableR - xTableL)}" height="${f(yFront - yBack)}" rx="3" fill="#f3eee1" stroke="#231e16" stroke-width="1.1"/>
+
+            <!-- Arcos concéntricos recortados al tablero -->
+            <g clip-path="url(#ergDeskClip)">
+              <circle cx="${cxP}" cy="${yOp}" r="${f(rMax)}" fill="#f5e3ba" stroke="#8a5a14" stroke-width="1.1" stroke-dasharray="4 3"/>
+              <circle cx="${cxP}" cy="${yOp}" r="${f(rNorm)}" fill="#cfe8d8" stroke="#24573e" stroke-width="1.2"/>
+            </g>
+            <rect x="${f(xTableL)}" y="${f(yBack)}" width="${f(xTableR - xTableL)}" height="${f(yFront - yBack)}" rx="3" fill="none" stroke="#231e16" stroke-width="1.1"/>
+            <text x="${cxP}" y="70" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#6c6558">
+              BANCO (72 × 118 cm)
+            </text>
+
+            <!-- Etiquetas limpias de arcos en margen derecho sin pisar el tablero -->
+            <line x1="252" y1="138" x2="291" y2="112" stroke="#8a5a14" stroke-width="0.9"/>
+            <text x="294" y="115" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#8a5a14">Máx 55</text>
+            <line x1="230" y1="162" x2="291" y2="148" stroke="#24573e" stroke-width="0.9"/>
+            <text x="294" y="151" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#24573e">Norm 35</text>
+
+            <!-- Línea eje frontal H = 0 y silueta superior del operario -->
+            <line x1="72" y1="${yOp}" x2="296" y2="${yOp}" stroke="#6c6558" stroke-width="1" stroke-dasharray="4 3"/>
+            <rect x="148" y="${yOp - 7}" width="70" height="14" rx="7" fill="#e6e0d2" stroke="#231e16" stroke-width="1.1"/>
+            <circle cx="${cxP}" cy="${yOp}" r="8.5" fill="#fbf9f3" stroke="#231e16" stroke-width="1.1"/>
+            <text x="${cxP}" y="226" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#6c6558">
+              Operario (eje H = 0)
+            </text>
+
+            <!-- Cota dinámica del objeto en dist_h y línea de palanca horizontal H -->
+            <line x1="68" y1="${f(yObj)}" x2="${cxP}" y2="${f(yObj)}" stroke="${e.zoneColor}" stroke-width="0.9" stroke-dasharray="3 2"/>
+            <line x1="68" y1="${yOp}" x2="68" y2="${f(yObj)}" stroke="${e.zoneColor}" stroke-width="1.4"/>
+            <circle cx="68" cy="${yOp}" r="2.2" fill="${e.zoneColor}"/>
+            <circle cx="68" cy="${f(yObj)}" r="2.2" fill="${e.zoneColor}"/>
+            <text x="63" y="${f((yOp + yObj) / 2 + 3)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="${e.zoneColor}">
+              H=${e.distH}
+            </text>
+
+            <line x1="${cxP}" y1="${yOp - 9}" x2="${cxP}" y2="${f(yObj)}" stroke="${e.riskColor}" stroke-width="2.2"/>
+            <rect x="${f(cxP - boxW2D / 2)}" y="${f(yObj - boxH2D / 2)}" width="${f(boxW2D)}" height="${boxH2D}" rx="2.5" fill="${boxFill2D}" stroke="#231e16" stroke-width="1.2"/>
+            <text x="${cxP}" y="${f(yObj + 3.2)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">
+              ${e.peso} kg
+            </text>
+
+            <!-- PANEL DERECHO: Desglose Biomecánico NIOSH -->
+            <rect x="376" y="10" width="352" height="225" rx="3" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+            <text x="388" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">
+              DESGLOSE BIOMECÁNICO NIOSH (LC = 23 kg)
+            </text>
+            <text x="388" y="40" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="600" fill="#6c6558">
+              Multiplicadores (0.00 – 1.00) · Valor 1.00 = sin penalización
+            </text>
+
+            ${multBars.map(b => {
+              const barColor = colorForMult(b.val);
+              const wFill = clamp(b.val, 0, 1) * bxW;
+              return `
+                <text x="388" y="${b.y}" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="700" fill="#231e16">${b.label}</text>
+                <rect x="${bx0}" y="${b.y - 9}" width="${bxW}" height="11" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="1"/>
+                <rect x="${bx0}" y="${b.y - 9}" width="${f(wFill)}" height="11" rx="2" fill="${barColor}" fill-opacity="0.82"/>
+                <text x="718" y="${b.y}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="${barColor}">${b.val.toFixed(2)}</text>
+              `;
+            }).join('')}
+
+            <!-- Fila y=148: Barra comparativa Peso real vs RWL -->
+            <text x="388" y="133" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">
+              Peso real (${e.peso} kg) vs. Límite seguro RWL (${e.rwl.toFixed(1)} kg)
+            </text>
+            <rect x="${cmpX0}" y="141" width="${cmpW}" height="14" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="1"/>
+            <rect x="${cmpX0}" y="141" width="${f(pesoW)}" height="14" rx="2" fill="${e.riskColor}" fill-opacity="0.72"/>
+            <line x1="${f(rwlX)}" y1="138" x2="${f(rwlX)}" y2="158" stroke="#231e16" stroke-width="1.8"/>
+            <text x="${f(rwlX)}" y="167" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#231e16">RWL</text>
+            <text x="718" y="152" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${e.riskColor}">
+              ${e.peso}/${e.rwl.toFixed(1)}
+            </text>
+
+            <!-- Fila y=195: Indicador de Riesgo LI -->
+            <text x="388" y="180" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${e.riskColor}">
+              Índice de Riesgo LI = ${e.LI.toFixed(2)} · ${e.riskLabel}
+            </text>
+            <rect x="${cmpX0}" y="188" width="${f(xLi10 - cmpX0)}" height="13" fill="#dcece2" stroke="#d4cec0" stroke-width="1"/>
+            <rect x="${f(xLi10)}" y="188" width="${f(xLi15 - xLi10)}" height="13" fill="#f5ead2" stroke="#d4cec0" stroke-width="1"/>
+            <rect x="${f(xLi15)}" y="188" width="${f(cmpX0 + cmpW - xLi15)}" height="13" fill="#f4ddd8" stroke="#d4cec0" stroke-width="1"/>
+            <line x1="${f(xLi10)}" y1="186" x2="${f(xLi10)}" y2="203" stroke="#24573e" stroke-width="1.3"/>
+            <line x1="${f(xLi15)}" y1="186" x2="${f(xLi15)}" y2="203" stroke="#8c2a19" stroke-width="1.3"/>
+            <!-- Marcador activo LI -->
+            <polygon points="${f(liPosX)},186 ${f(liPosX - 5)},195 ${f(liPosX)},203 ${f(liPosX + 5)},195" fill="${e.riskColor}" stroke="#231e16" stroke-width="1"/>
+            <text x="718" y="198" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="${e.riskColor}">
+              ${e.LI.toFixed(2)}
+            </text>
+            <text x="${cmpX0}" y="216" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">0</text>
+            <text x="${f(xLi10)}" y="216" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#24573e">1.0 Seguro</text>
+            <text x="${f(xLi15)}" y="216" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#8c2a19">1.5 Crítico</text>
+            <text x="${cmpX0 + cmpW}" y="216" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">2.0+</text>
+          </svg>
+
+          <div class="erg-check-strip">
+            <div class="erg-check-item ${e.optOk ? 'ok' : 'caution'}">
+              <strong>Antropometría · ${e.task.label}</strong>
+              Plano a ${e.altura} cm (codo 102 cm) · Rango óptimo ${e.task.min}–${e.task.max} cm ${e.optOk ? '✓' : '· Ajustar altura'}
+            </div>
+            <div class="erg-check-item ${e.riskKey}">
+              <strong>Ecuación NIOSH Simplificada</strong>
+              RWL = 23·(${e.HM.toFixed(2)})·(${e.VM.toFixed(2)})·(${e.FM.toFixed(2)}) = ${e.rwl.toFixed(1)} kg → LI = ${e.LI.toFixed(2)} (${e.riskLabel})
+            </div>
+          </div>
+        `;
+      },
+
+      quiz: [
+        {
+          id: 'q1_barnes',
+          q: '¿Por qué los métodos de trabajo (Barnes) recomiendan ubicar las piezas de mayor rotación dentro del Alcance Normal (≤ 35 cm) y no en el Alcance Máximo (36–55 cm)?',
+          options: [
+            'Porque en el alcance normal el operario trabaja con movimiento natural del antebrazo sin extender el hombro ni inclinar el tronco, reduciendo fatiga y tiempo de ciclo.',
+            'Porque más allá de 35 cm la altura del codo cambia automáticamente a 115 cm.',
+            'Porque el alcance máximo duplica el peso físico de las herramientas.'
+          ],
+          answer: 0,
+          explain: 'La zona normal (≤ 35 cm) permite alcanzar bandejas y piezas girando solo el antebrazo alrededor del codo, sin hiperextender el hombro ni reclutar la musculatura lumbar.'
+        },
+        {
+          id: 'q2_altura_codo',
+          q: 'Para un operario con codo a 102 cm, ¿qué altura de banco corresponde a un trabajo de precisión vs. un trabajo de fuerza?',
+          options: [
+            'Ambos deben ir exactamente a 102 cm para no modificar el multiplicador vertical VM.',
+            'Precisión por encima del codo (104–112 cm) para acercar la tarea a la vista; fuerza por debajo (80–90 cm) para usar el peso del cuerpo.',
+            'Fuerza por encima del codo (104–112 cm) y precisión muy por debajo (80–90 cm).'
+          ],
+          answer: 1,
+          explain: 'Las tareas de precisión (+2..+10 cm sobre el codo) acercan los detalles a los ojos y estabilizan los antebrazos; las tareas de fuerza (−22..−12 cm bajo codo) permiten empujar o levantar apoyando el peso corporal.'
+        },
+        {
+          id: 'q3_palanca_niosh',
+          q: 'Manteniendo altura V y frecuencia constantes, ¿por qué acercar horizontalmente la carga de H = 50 cm a H = 25 cm duplica el Peso Límite Recomendado (RWL)?',
+          options: [
+            'Porque en NIOSH el multiplicador horizontal es HM = min(1, 25 / H): pasa de 0.50 a 1.00 al reducir a la mitad el momento de palanca sobre L5/S1.',
+            'Porque la constante de carga LC sube de 23 kg a 46 kg cuando la caja está cerca.',
+            'Porque al acercar la caja se anula la penalización por frecuencia FM.'
+          ],
+          answer: 0,
+          explain: 'El momento mecánico sobre la articulación lumbar L5/S1 es proporcional al brazo de palanca horizontal H. Al reducir H de 50 cm a 25 cm, HM = 25 / H pasa de 0.50 a 1.00, duplicando RWL = 23 × HM × VM × FM.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Superficie regulable',
+          role: 'Tablero y faldón que suben o bajan entre 75 y 115 cm para alinear el plano con el tipo de tarea.',
+          focus: (st, uiRef) => {
+            const e = computeErgo(st);
+            uiRef.camTo(38, 36);
+            uiRef.flash(`Mesa a ${e.altura} cm · Óptimo ${e.task.short}: ${e.task.min}–${e.task.max} cm`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Actuador y columnas',
+          role: '4 patas telescópicas sincronizadas por motor, barra de torsión y husillos roscados visibles en Rayos X.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(132, 34);
+            uiRef.setXR(true);
+            uiRef.flash(`Husillos elevadores sincronizados · V = ${st.altura_cm} cm`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Arcos de alcance Barnes',
+          role: 'Zonas proyectadas sobre el tablero: Normal (≤ 35 cm, verde) y Máximo (≤ 55 cm, ocre).',
+          focus: (st, uiRef) => {
+            const e = computeErgo(st);
+            uiRef.camTo(45, 54);
+            uiRef.flash(`Alcance H=${e.distH} cm → Zona ${e.zone}`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Bandejas y caja de carga H',
+          role: 'Se deslizan desde el borde frontal según dist_h; el tamaño y color de la caja reflejan peso y riesgo LI.',
+          focus: (st, uiRef) => {
+            const e = computeErgo(st);
+            uiRef.camTo(62, 42);
+            uiRef.flash(`Carga ${e.peso} kg a H=${e.distH} cm · LI=${e.LI.toFixed(2)} (${e.riskLabel})`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Indicador antropométrico de codo',
+          role: 'Regla vertical lateral con marca fija de codo (102 cm) y banda verde dinámica para la tarea activa.',
+          focus: (st, uiRef) => {
+            const e = computeErgo(st);
+            uiRef.camTo(18, 32);
+            uiRef.flash(`Codo 102 cm · Rango ${e.task.short}: ${e.task.min}–${e.task.max} cm`);
+          }
+        },
+      ],
+    });
+
+    /* ---------- Rayos X + Etiquetas + Montaje Colorfigures ---------- */
+    const sceneWithXR = xrWrap(makeScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: SCENE_BOUNDS,
+      inside: st => {
+        const e = computeErgo(st);
+        const zTop = Z_FLOOR + e.altura;
+        const xLoad = X_SPINE - e.distH;
+        const hBox = boxHeightForWeight(e.peso);
+        return [
+          { at: [84, 32, zTop], text: 'MESA REGULABLE', on: e.optOk },
+          { at: [81, 132, Math.min(62, zTop - 26)], text: 'HUSILLO ELEVADOR', on: true },
+          { at: [75, 105, zTop + 0.3], text: 'ARCO NORMAL 35cm', on: e.distH <= 35 },
+          { at: [xLoad, Y_C, zTop + hBox], text: 'CARGA H', on: e.LI > 1.0 },
+          { at: [POST_X, POST_Y, Z_FLOOR + ELBOW_CM], text: 'CODO 102cm', on: e.optOk },
+        ];
+      },
+      surface: st => {
+        const e = computeErgo(st);
+        const zTop = Z_FLOOR + e.altura;
+        const xLoad = X_SPINE - e.distH;
+        const hBox = boxHeightForWeight(e.peso);
+        return [
+          { at: [84, 32, zTop], text: 'MESA REGULABLE', on: e.optOk },
+          { at: [81, 132, 38], text: 'HUSILLO ELEVADOR', on: false },
+          { at: [75, 105, zTop + 0.3], text: 'ARCO NORMAL 35cm', on: e.distH <= 35 || (st.reachPulse || 0) > 0.05 },
+          { at: [xLoad, Y_C, zTop + hBox], text: 'CARGA H', on: e.distH > 35 },
+          { at: [POST_X, POST_Y, Z_FLOOR + ELBOW_CM], text: 'CODO 102cm', on: true },
+        ];
+      },
+    });
+
+    function syncTaskButton(st) {
+      const btnsEl = document.getElementById('btns');
+      if (!btnsEl) return;
+      const taskBtn = [...btnsEl.querySelectorAll('.act')].find(b =>
+        b.textContent.trim().toLowerCase().startsWith('tipo de tarea')
+      );
+      if (taskBtn) {
+        const t = getTask(st);
+        const expected = `Tipo de tarea: ${t.short}`;
+        if (taskBtn.textContent !== expected) taskBtn.textContent = expected;
+      }
+    }
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '06',
+      turn: 'full',
+      title: 'Estación Ergonómica · Banco, Barnes y NIOSH',
+      credit: false,
+      palette: 'mint',
+      size: [SCENE_W, SCENE_D, SCENE_H],
+      center: [74, 84],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const e = computeErgo(st);
+        return `Tarea ${e.task.short} · V=${e.altura}cm · H=${e.distH}cm (${e.zone}) · RWL=${e.rwl.toFixed(1)}kg · LI=${e.LI.toFixed(2)} (${e.riskLabel})`;
+      },
+
+      stats: st => {
+        const e = computeErgo(st);
+        return [
+          { label: 'ÍNDICE NIOSH (LI)', value: e.LI.toFixed(2) },
+          { label: 'PESO LÍMITE (RWL)', value: `${e.rwl.toFixed(1)} kg`, small: true },
+          { label: 'ZONA DE ALCANCE', value: e.zone, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Probar alcance actual',
+          onClick: (st, uiRef) => triggerReachTest(st, uiRef)
+        },
+        {
+          label: 'Preset Puesto Mal Diseñado',
+          onClick: (st, uiRef) => {
+            st.altura_cm = 78;
+            st.dist_h = 58;
+            st.peso_kg = 18;
+            st.frec_min = 5;
+            st.tarea = 'ligero';
+            st.userInteracted = true;
+            const e = computeErgo(st);
+            uiRef.flash(`Puesto mal diseñado: LI = ${e.LI.toFixed(2)} (${e.riskLabel})`);
+          }
+        },
+        {
+          label: 'Preset Puesto Ergonómico',
+          onClick: (st, uiRef) => {
+            st.altura_cm = 96;
+            st.dist_h = 28;
+            st.peso_kg = 8;
+            st.frec_min = 1.5;
+            st.tarea = 'ligero';
+            st.userInteracted = true;
+            const e = computeErgo(st);
+            uiRef.flash(`Puesto ergonómico: LI = ${e.LI.toFixed(2)} (${e.riskLabel})`);
+          }
+        },
+        {
+          label: 'Tipo de tarea',
+          onClick: (st, uiRef) => {
+            const cur = getTask(st);
+            st.tarea = cur.next;
+            st.userInteracted = true;
+            const nextT = getTask(st);
+            uiRef.flash(`${nextT.label} · Óptimo: ${nextT.min}–${nextT.max} cm`);
+          }
+        },
+      ],
+
+      acts: {
+        mesa: (st, _el, uiRef) => {
+          const e = computeErgo(st);
+          uiRef.flash(`Mesa a ${e.altura} cm · Óptimo ${e.task.short}: ${e.task.min}–${e.task.max} cm`);
+        },
+        actuador: (st, _el, uiRef) => {
+          uiRef.setXR(!st.xrT);
+        },
+        alcance: (st, _el, uiRef) => triggerReachTest(st, uiRef),
+        carga: (st, _el, uiRef) => {
+          const e = computeErgo(st);
+          uiRef.flash(`Carga ${e.peso} kg a H=${e.distH} cm · RWL=${e.rwl.toFixed(1)} kg · LI=${e.LI.toFixed(2)}`);
+        },
+        codo: (st, _el, uiRef) => {
+          const e = computeErgo(st);
+          uiRef.flash(`Codo operario ${ELBOW_CM} cm · Rango ${e.task.short}: ${e.task.min}–${e.task.max} cm`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('altura')) st.altura_cm = Math.round(clamp(+q.get('altura') || 86, 75, 115));
+        if (q.has('dist')) st.dist_h = Math.round(clamp(+q.get('dist') || 50, 25, 63));
+        if (q.has('peso')) st.peso_kg = Math.round(clamp(+q.get('peso') || 12, 2, 25));
+        if (q.has('frec')) {
+          const fv = clamp(+q.get('frec') || 3, 0.5, 8);
+          st.frec_min = Math.round(fv * 2) / 2;
+        }
+        if (q.has('tarea') && TASKS[q.get('tarea')]) st.tarea = q.get('tarea');
+      },
+
+      onRender: st => {
+        syncTaskButton(st);
+        if (window.__lab) window.__lab.sync();
+      },
+    });
+
+    xrMount(() => ui, st => {
+      const e = computeErgo(st);
+      if (st.xr <= 0.5) return '';
+      return `Rayos X activo: 4 husillos roscados y barra de torsión moviendo el banco a ${e.altura} cm · Vector palanca H = ${e.distH} cm (${e.zone}) · LI = ${e.LI.toFixed(2)} (${e.riskLabel}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    syncTaskButton(ui.st);
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
