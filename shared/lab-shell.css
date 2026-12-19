@@ -1,0 +1,808 @@
+/* ============================================================
+   lab-shell.css — Estética editorial técnica para Learn Ingeniería Industrial
+   Líneas finas (1px), papel abierto, cero tarjetas cómic y cero pastillas genéricas
+   ============================================================ */
+:root {
+  --paper: #f2efe7;
+  --paper-soft: #ebe6da;
+  --paper-plate: rgba(252, 250, 245, 0.72);
+  --cream: #f4efe0;
+  --ink: #231e16;
+  --muted: #6c6558;
+  --rule: #d4cec0;
+  --accent: #f4b829;
+  --ok-bg: #e7efe9;
+  --ok-ink: #24573e;
+  --warn-bg: #f6e7e2;
+  --warn-ink: #8c2a19;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+
+body {
+  background-color: var(--paper);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='320'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42  0 0 0 0 .39  0 0 0 0 .33  .11 0 0 0 0'/></filter><rect width='100%' height='100%' filter='url(%23p)'/></svg>");
+  color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  min-height: 100vh;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.lab-wrap {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 12px 24px 32px;
+}
+
+/* ---------- Topbar plana editorial ---------- */
+.lab-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 12px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.lab-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.lab-back {
+  color: var(--ink);
+  text-decoration: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 0;
+  border-bottom: 1px solid transparent;
+  transition: border-color .12s;
+}
+
+.lab-back:hover {
+  border-bottom-color: var(--ink);
+}
+
+.lab-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  transition: border-color .12s, background .12s;
+}
+
+.lab-nav-btn:hover:not(.disabled) {
+  border-color: var(--ink);
+  background: rgba(35, 30, 22, 0.05);
+}
+
+.lab-nav-btn.disabled {
+  opacity: .35;
+  pointer-events: none;
+}
+
+.lab-sem-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.lab-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lab-prog-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 0 6px 0 0;
+  border-right: 1px solid var(--rule);
+  letter-spacing: .03em;
+}
+
+.lab-prog-pill.all-done {
+  color: var(--ok-ink);
+}
+
+/* ---------- Main 2-column layout ---------- */
+.lab-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 388px) minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+
+/* ---------- Left Pedagogical Sidebar ---------- */
+.lab-panel {
+  background: rgba(235, 230, 218, 0.56);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lab-head {
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.lab-kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.lab-head h1 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  line-height: 1.24;
+  letter-spacing: -.015em;
+}
+
+.lab-subtitle {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.lab-intuition {
+  padding: 2px 0 2px 11px;
+  border-left: 2px solid var(--ink);
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--ink);
+}
+
+.lab-intuition strong {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+/* Tabs con subrayado limpio */
+.lab-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+}
+
+.lab-tabs.has-quiz {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.lab-tab {
+  all: unset;
+  box-sizing: border-box;
+  text-align: center;
+  padding: 10px 4px 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  transition: color .12s, border-color .12s;
+  white-space: nowrap;
+}
+
+.lab-tab:hover { color: var(--ink); }
+.lab-tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 800;
+  border-bottom-color: var(--ink);
+}
+
+.lab-tab-body {
+  padding: 16px 18px 18px;
+}
+
+/* Selector numerado de lecciones (sin pastillas redondeadas) */
+.lesson-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 14px;
+}
+
+.lesson-pill {
+  all: unset;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 4px 8px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: color .12s, border-color .12s;
+}
+
+.lesson-pill:hover { color: var(--ink); }
+.lesson-pill.active {
+  color: var(--ink);
+  font-weight: 800;
+  border-bottom-color: var(--ink);
+}
+.lesson-pill.done:not(.active) {
+  color: var(--ok-ink);
+}
+
+.lesson-card h2 {
+  margin: 0 0 5px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.lesson-summary {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.lesson-body {
+  font-size: 13.5px;
+  line-height: 1.55;
+  margin-bottom: 14px;
+}
+
+.lesson-body p { margin: 0 0 8px; }
+.lesson-body p:last-child { margin-bottom: 0; }
+.lesson-body ul { margin: 6px 0 8px; padding-left: 18px; }
+.lesson-body li { margin-bottom: 4px; }
+
+.lesson-apply-btn {
+  width: 100%;
+  padding: 9px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: background .12s;
+}
+
+.lesson-apply-btn:hover { background: #3b3428; }
+.lesson-apply-btn:active { background: #14110c; }
+
+.challenge-box {
+  padding: 12px 0 4px 12px;
+  border-top: 1px solid var(--rule);
+  border-left: 2px solid var(--muted);
+  background: transparent;
+}
+
+.challenge-box.passed {
+  border-left-color: var(--ok-ink);
+}
+
+.challenge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--muted);
+}
+
+.challenge-status {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.challenge-box.passed .challenge-status {
+  color: var(--ok-ink);
+}
+
+.challenge-text {
+  font-size: 13px;
+  line-height: 1.48;
+  margin: 0;
+}
+
+.challenge-feedback {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--rule);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.lesson-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.lesson-foot button {
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lesson-foot button:hover:not(:disabled) { border-color: var(--ink); background: rgba(35, 30, 22, 0.04); }
+.lesson-foot button:disabled { opacity: .35; cursor: default; }
+
+/* Formula tab */
+.formula-box {
+  padding: 10px 12px;
+  border-left: 2px solid var(--ink);
+  border-top: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper-plate);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin-bottom: 12px;
+}
+
+.formula-big {
+  font-size: 14px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.formula-vars {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.formula-var {
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper-plate);
+  font-size: 12.5px;
+}
+
+.formula-var code {
+  font-weight: 700;
+  background: rgba(35, 30, 22, 0.07);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.kpi-mini {
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper-plate);
+}
+
+.kpi-mini .k {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--muted);
+}
+
+.kpi-mini .v {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+/* Parts / Glossary tab */
+.parts-list {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.part-btn {
+  text-align: left;
+  width: 100%;
+  padding: 10px 6px;
+  border: none;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  transition: background .12s;
+}
+
+.part-btn:hover {
+  background: rgba(35, 30, 22, 0.05);
+}
+
+.part-badge {
+  flex: 0 0 auto;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--ink);
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.part-name {
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.part-role {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* ---------- Right 3D Stage & Experiment Controls ---------- */
+.lab-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cf-card {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 2px 0 14px;
+}
+
+.lab-extra:empty,
+.lab-insight:empty { display: none; }
+
+.lab-insight {
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--ink);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 2px 0 2px 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.insight-kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.lab-extra {
+  background: var(--paper-plate);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  box-shadow: none;
+  padding: 14px 16px;
+}
+
+/* ---------- Quiz Tab (Pruébate) ---------- */
+.quiz-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.quiz-score {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.quiz-score.perfect {
+  color: var(--ok-ink);
+}
+
+.quiz-reset-btn {
+  padding: 4px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quiz-reset-btn:hover { border-color: var(--ink); background: rgba(35, 30, 22, 0.04); }
+
+.quiz-list {
+  display: grid;
+  gap: 14px;
+}
+
+.quiz-card {
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper-plate);
+}
+
+.quiz-q {
+  margin: 0 0 9px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.42;
+}
+
+.quiz-opts {
+  display: grid;
+  gap: 6px;
+}
+
+.quiz-opt {
+  text-align: left;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.38;
+  cursor: pointer;
+  transition: border-color .1s, background .1s;
+}
+
+.quiz-opt:hover { border-color: var(--ink); background: rgba(255, 255, 255, 0.95); }
+.quiz-opt.correct {
+  background: var(--ok-bg);
+  border-color: var(--ok-ink);
+  color: var(--ok-ink);
+  font-weight: 700;
+}
+.quiz-opt.wrong {
+  background: var(--warn-bg);
+  border-color: var(--warn-ink);
+  color: var(--warn-ink);
+}
+
+.quiz-explain {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-left: 2px solid var(--ink);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.quiz-explain.ok { border-left-color: var(--ok-ink); color: var(--ok-ink); }
+.quiz-explain.bad { border-left-color: var(--warn-ink); color: var(--warn-ink); }
+
+/* ---------- Shared GPU Animated Flow Diagrams ---------- */
+@keyframes flowDash {
+  from { stroke-dashoffset: 28; }
+  to   { stroke-dashoffset: 0; }
+}
+.flow-anim {
+  stroke-dasharray: 7 7;
+  animation: flowDash 1.1s linear infinite;
+}
+.flow-anim-fast {
+  stroke-dasharray: 7 7;
+  animation: flowDash 0.6s linear infinite;
+}
+.flow-anim-slow {
+  stroke-dasharray: 7 7;
+  animation: flowDash 1.9s linear infinite;
+}
+.pfd-node {
+  cursor: pointer;
+  transition: opacity .12s ease;
+}
+.pfd-node:hover {
+  opacity: 0.84;
+}
+
+/* ---------- Experiment Sliders ---------- */
+.lab-params {
+  background: var(--paper-plate);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  box-shadow: none;
+  padding: 13px 16px;
+}
+
+.lab-params-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--muted);
+  margin: 0 0 11px;
+}
+
+.params-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 22px;
+}
+
+.param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.param-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.param-head label {
+  font-weight: 600;
+}
+
+.param-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  padding: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.param-item input[type=range] {
+  width: 100%;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+@media (max-width: 980px) {
+  .lab-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .lab-right {
+    order: -1;
+  }
+}
+
+@media (max-width: 680px) {
+  html, body {
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+  .lab-wrap {
+    padding: 10px 12px 24px;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .lab-topbar {
+    padding: 6px 0 10px;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .lab-crumbs, .lab-sem-badge, .lab-top-right {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .lab-back, .lab-nav-btn {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .lab-panel,
+  .lab-right,
+  .cf-card,
+  .lab-insight,
+  .lab-extra,
+  .lab-params,
+  #lab-root .cf-host,
+  #lab-root .cf-host .stage,
+  #lab-root .cf-host header,
+  #lab-root .cf-host .controls,
+  #lab-root #fig {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .cf-card {
+    padding: 4px 0 12px;
+    overflow: hidden;
+  }
+  .lab-extra, .lab-params {
+    padding: 12px;
+  }
+  .params-grid,
+  #lab-root .cf-host .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
