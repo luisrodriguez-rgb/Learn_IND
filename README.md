@@ -1,0 +1,104 @@
+# Learn Ingeniería Industrial
+
+Plataforma interactiva tridimensional para aprender conceptos clave de **Ingeniería Industrial** semestre por semestre, causa por efecto y lámina por lámina.
+
+Cada laboratorio combina una máquina o estación física isométrica manipulable en 360° con corte **Rayos X**, etiquetas estructurales, lecciones guiadas, narrador en vivo, diagramas técnicos SVG sincronizados, fórmulas interactivas, **4 retos verificables** y **cuestionario (`Pruébate`)**.
+
+Funciona de forma directa abriendo los archivos localmente con `file://` (sin servidor web, sin `fetch`, sin módulos ES externos) y también puede publicarse directamente con **GitHub Pages** desde la raíz del repositorio (`index.html`).
+
+---
+
+## Catálogo de Láminas Activas (`Figs. 01–12`)
+
+### Semestre 1–2 · Cómo funciona un proceso físico
+Pregunta guía: *¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?*
+
+- **Fig. 01 — DOP y Cursograma de Procesos (Norma ASME)** (`semestre-01-02/01-dop-cursograma.html`)
+  Línea física con las 5 estaciones ASME (`▽`, `→`, `○`, `D`, `□`), PLC en Rayos X, cursograma interactivo, detector de cuello NVA y comparativa `% VA`.
+- **Fig. 02 — Metrología, Pie de Rey y Ajustes ISO** (`semestre-01-02/02-metrologia-tolerancias.html`)
+  Banco de ajuste eje–agujero, calibrador Pie de Rey 3D (`0.05 mm`), visor de nonio ampliado paso a paso y diagrama de zonas ISO (juego, transición e interferencia).
+- **Fig. 03 — Balance de Materia, Mermas y Reciclaje** (`semestre-01-02/03-balance-materia.html`)
+  Planta continua (tolva mezcladora, extrusora y tamiz separador) con lazo de reciclaje y diagrama PFD/Sankey de tres fronteras.
+
+### Semestre 3–4 · Variabilidad y Trabajo Humano
+Pregunta guía: *¿Por qué ningún ciclo sale igual y cómo diseñar estándares y puestos sostenibles?*
+
+- **Fig. 04 — Teorema del Límite Central y Distribuciones** (`semestre-03-04/01-tlc-distribuciones.html`)
+  Clasificador Galton 3D con poblaciones sesgada, bimodal y uniforme, histograma de 9 canales y contracción del error estándar $\sigma / \sqrt{n}$.
+- **Fig. 05 — Estudio de Tiempos, Suplementos OIT y Curva de Aprendizaje** (`semestre-03-04/02-estudio-tiempos.html`)
+  Estación manual en 4 elementos, normalización por valoración de ritmo, suplementos OIT y proyección sobre la Curva de Aprendizaje de Wright.
+- **Fig. 06 — Ergonomía y Diseño de Puesto de Trabajo** (`semestre-03-04/03-ergonomia-puesto.html`)
+  Mesa industrial regulable en altura frente al nivel de codo (`102 cm`), zonas de alcance de Barnes (normal vs. máximo) y ecuación NIOSH simplificada (`HM`, `VM`, `FM`, `RWL`, `LI`).
+
+### Semestre 5 · Investigación de Operaciones I
+Pregunta guía: *¿Cómo sacar el máximo provecho a recursos limitados y rutas con costo mínimo?*
+
+- **Fig. 07 — Programación Lineal, Región Factible y Precio Sombra** (`semestre-05/01-programacion-lineal.html`)
+  Prisma 3D de utilidad $Z(x_1, x_2)$, torres volumétricas de capacidad, plano factible 2D clicable y cálculo de holgura complementaria ($\lambda_i$).
+- **Fig. 08 — Problema de Transporte y Optimización de Rutas** (`semestre-05/02-transporte-asignacion.html`)
+  Red logística `2×3` con furgones sobre corredores activos comparando Esquina Noroeste, Costo Mínimo y el óptimo certificado por MODI ($\Delta_{ij}$).
+- **Fig. 09 — Redes de Proyectos: Ruta Crítica (CPM) y Holguras** (`semestre-05/03-redes-cpm-pert.html`)
+  Cronograma físico en 6 actividades paralelas con canales de holgura total (`HT`), red AON clicable, Gantt interactivo y referencia PERT ($T_{95}$).
+
+### Semestre 6 · Investigación de Operaciones II y Control de Calidad
+Pregunta guía: *¿Cómo gobernar la aleatoriedad en filas de espera, procesos industriales y recepción de lotes?*
+
+- **Fig. 10 — Teoría de Colas: M/M/1 vs. M/M/c y Saturación** (`semestre-06/01-teoria-colas.html`)
+  Estación de fila única con 4 bahías activables, modelo Erlang-C exacto, curva de explosión $L_q(\rho)$ y Ley de Little.
+- **Fig. 11 — Control Estadístico de Procesos (SPC, Cp y Cpk)** (`semestre-06/02-spc-capacidad.html`)
+  Arco micrómetro láser con desviador neumático, carta de control $\bar{X}$ de 20 subgrupos con inyección de causa especial y capacidad vs. especificación (`LSL`/`USL`).
+- **Fig. 12 — Muestreo de Aceptación y Curva OC** (`semestre-06/03-muestreo-curva-oc.html`)
+  Estación de recepción con lote cerrado (revelado en Rayos X), cálculo binomial exacto de la Curva OC y equilibrio de riesgos $\alpha$ (`AQL 2%`) y $\beta$ (`LTPD 10%`).
+
+---
+
+## Hoja de Ruta Curricular
+- **Semestre 7 · Producción y Lean:** Push vs. Pull (TOC / Ley de Little), Balanceo de Línea / Takt Time, OEE / SMED / MRP.
+- **Semestre 8 · Inventarios y Cadena:** EOQ / ROP / Stock de Seguridad, Efecto Látigo, Slotting ABC y Picking.
+- **Semestre 9–10 · Proyectos e Industria 4.0:** VPN / TIR / Punto de Equilibrio, Confiabilidad (`MTBF`/`MTTR`), Automatización (`PLC`/`SCADA`).
+
+---
+
+## Estructura del Repositorio
+
+```text
+.
+├── index.html                           # Catálogo editorial por semestres y progreso local
+├── shared/
+│   ├── iso-core.js                      # Motor SVG isométrico 3D, zoom, Rayos X y render 60 FPS
+│   ├── lab-shell.css                    # Hoja de estilos editorial técnica responsiva
+│   └── lab-shell.js                     # Panel pedagógico (lecciones, retos, narrador y quiz)
+├── semestre-01-02/
+│   ├── 01-dop-cursograma.html
+│   ├── 02-metrologia-tolerancias.html
+│   └── 03-balance-materia.html
+├── semestre-03-04/
+│   ├── 01-tlc-distribuciones.html
+│   ├── 02-estudio-tiempos.html
+│   └── 03-ergonomia-puesto.html
+├── semestre-05/
+│   ├── 01-programacion-lineal.html
+│   ├── 02-transporte-asignacion.html
+│   └── 03-redes-cpm-pert.html
+└── semestre-06/
+    ├── 01-teoria-colas.html
+    ├── 02-spc-capacidad.html
+    └── 03-muestreo-curva-oc.html
+```
+
+---
+
+## Uso Local y Controles
+1. Clona o descarga el repositorio y abre `index.html` directamente en Safari, Chrome o cualquier navegador moderno (`open index.html` en macOS).
+2. Controles en cada escena 3D:
+   - **Arrastrar:** rotación orbital 360° en tiempo real.
+   - **Pinch / `Ctrl`+rueda / botones `−` `100%` `+`:** zoom y paneo sobre la escena.
+   - **Doble clic / botón `Frente`:** restablece la vista isométrica inicial.
+   - **`Rayos X` / `Etiquetas`:** revelan mecanismos internos, flujos ocultos y cotas.
+   - El progreso de los retos y cuestionarios se guarda automáticamente en `localStorage` bajo `learn_ii_progress_v1`.
+
+---
+
+## Créditos
+- Motor visual isométrico adaptado de **Colorfigures** de April Zhu (licencia MIT).
+- Enfoque pedagógico guiado por retos inspirado en **Learn Arduino** de Dilum Sanjaya.
