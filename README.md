@@ -2,7 +2,9 @@
 
 Plataforma interactiva tridimensional para aprender conceptos clave de **Ingeniería Industrial** semestre por semestre, causa por efecto y lámina por lámina.
 
-Cada laboratorio combina una máquina o estación física isométrica manipulable en 360° con corte **Rayos X**, etiquetas estructurales, lecciones guiadas, narrador en vivo, diagramas técnicos SVG sincronizados, fórmulas interactivas, **4 retos verificables** y **cuestionario (`Pruébate`)**.
+Cada laboratorio combina una máquina o estación física isométrica manipulable en 360° con corte **Rayos X**, etiquetas estructurales, barra lateral curricular con buscador, modo claro/oscuro, guía visual con la mascota **Inge**, diagramas técnicos SVG sincronizados, fórmulas interactivas, **4 retos verificables** y **cuestionario (`Pruébate`)**.
+
+La portada incluye además una vista hero interactiva, accesos de estudio rápido y un **carrusel interactivo de fórmulas clave** con diagramas vectoriales y preguntas rápidas por semestre.
 
 Funciona de forma directa abriendo los archivos localmente con `file://` (sin servidor web, sin `fetch`, sin módulos ES externos) y también puede publicarse directamente con **GitHub Pages** desde la raíz del repositorio (`index.html`).
 
@@ -91,11 +93,15 @@ Pregunta guía: *¿Es financieramente rentable, operacionalmente confiable y seg
 
 ```text
 .
-├── index.html                           # Catálogo editorial por semestres y progreso local
+├── index.html                           # Portada interactiva, carrusel de fórmulas y temario
+├── assets/
+│   ├── mascot-inge.png                  # Mascota guía Inge generada con Nano Banana
+│   ├── hero-industrial.jpg              # Ilustración isométrica principal de portada
+│   └── sem-01.jpg .. sem-07.jpg         # Ilustraciones técnicas por bloque semestral
 ├── shared/
 │   ├── iso-core.js                      # Motor SVG isométrico 3D, zoom, Rayos X y render 60 FPS
-│   ├── lab-shell.css                    # Hoja de estilos editorial técnica responsiva
-│   └── lab-shell.js                     # Panel pedagógico (lecciones, retos, narrador y quiz)
+│   ├── lab-shell.css                    # Tokens Claro/Oscuro, barra lateral y diseño responsivo
+│   └── lab-shell.js                     # Temario lateral con buscador, stepper paso a paso y quiz
 ├── semestre-01-02/
 │   ├── 01-dop-cursograma.html
 │   ├── 02-metrologia-tolerancias.html
@@ -135,6 +141,7 @@ Pregunta guía: *¿Es financieramente rentable, operacionalmente confiable y seg
    - **Pinch / `Ctrl`+rueda / botones `−` `100%` `+`:** zoom y paneo sobre la escena.
    - **Doble clic / botón `Frente`:** restablece la vista isométrica inicial.
    - **`Rayos X` / `Etiquetas`:** revelan mecanismos internos, flujos ocultos y cotas.
+   - **Tema Claro / Oscuro (`☼ / ☾`) y Buscador:** alterna entre modo estudio claro y oscuro (`learn_ii_theme_v1`) y filtra cualquiera de las 21 láminas desde el temario lateral.
    - El progreso de los retos y cuestionarios se guarda automáticamente en `localStorage` bajo `learn_ii_progress_v1`.
 
 ---
