@@ -1,0 +1,1457 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diseño de Almacén, Slotting ABC y Picking — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .wh-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .wh-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .wh-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .wh-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .wh-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .wh-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .wh-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .wh-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .wh-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .wh-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .wh-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .wh-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .wh-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .wh-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Fig. 18 — Almacén Isométrico: Muelle, 3 Zonas (Oro/Media/Fondo),
+       3 Hileras de Racks × 4 Bahías por Zona = 12 SKUs, y Carro Picker
+       Verdad física y despiece 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Piso del almacén (WH_BRD: x=4..134, y=4..84, z=0..4) con franjas de
+          profundidad (Fondo, Media, Oro), Pasillo 1 (y=19..35), Pasillo 2
+          (y=53..69), zona de consolidación (x=104..118) y Muelle (x=118..132).
+       2. Estanterías selectivas metálicas en 3 hileras (Rack 1: y=10..19,
+          Rack Central Doble: y=35..53, Rack 3: y=69..78) × 3 zonas de
+          profundidad (Fondo, Media, Oro) = 12 bahías exactas (4 bahías/zona).
+          - Cada poste, viga superior, travesaño y pallet tiene caja disjunta.
+          - Pallets coloreados por rotación:
+            Clase A (terracota/rojo-dorado), Clase B (cobalto), Clase C (piedra).
+          - En Rayos X, los empaques exteriores se atenúan para mostrar pilares
+            internos proporcionales a la demanda diaria de picks + códigos de
+            bahía + mapa de calor de tráfico en los pasillos.
+       3. Carro Picker Multi-Pedido (Batch 1..6) con ruedas, plataforma, manija,
+          terminal de escaneo y cestas independientes según batch_orders.
+          Botón "Simular ruta de picking" anima el recorrido completo ~3 s.
+       4. Muelle de Despacho (x=116..132) con rampa niveladora hidráulica,
+          pilares con topes de caucho, balizas de estado, mesa de despacho
+          con pantalla viva y pallets consolidados para embarque.
+       ============================================================ */
+
+    const V_WALK = 1.1;
+    const TOTAL_PICKS = 850;
+
+    const SKU_CATALOG = [
+      { id: 'A1', cls: 'A', picks: 260 },
+      { id: 'A2', cls: 'A', picks: 210 },
+      { id: 'A3', cls: 'A', picks: 170 },
+      { id: 'B1', cls: 'B', picks: 55 },
+      { id: 'B2', cls: 'B', picks: 42 },
+      { id: 'B3', cls: 'B', picks: 32 },
+      { id: 'B4', cls: 'B', picks: 21 },
+      { id: 'C1', cls: 'C', picks: 18 },
+      { id: 'C2', cls: 'C', picks: 14 },
+      { id: 'C3', cls: 'C', picks: 11 },
+      { id: 'C4', cls: 'C', picks: 9 },
+      { id: 'C5', cls: 'C', picks: 8 },
+    ];
+
+    const SKU_BY_ID = Object.fromEntries(SKU_CATALOG.map(item => [item.id, item]));
+
+    // 4 bahías por zona: [slot0: Rack1, slot1: Rack2A, slot2: Rack2B, slot3: Rack3]
+    const POLICIES = {
+      aleatorio: {
+        oro:   ['C1', 'C2', 'C4', 'B3'],
+        media: ['A3', 'B1', 'B2', 'C3'],
+        fondo: ['A1', 'A2', 'C5', 'B4'],
+      },
+      abc: {
+        oro:   ['A1', 'A2', 'A3', 'B1'],
+        media: ['B2', 'B3', 'B4', 'C1'],
+        fondo: ['C2', 'C3', 'C4', 'C5'],
+      },
+    };
+
+    const WH_W = 138;
+    const WH_D = 88;
+    const WH_H = 44;
+    const WH_BRD = [4, 4, 134, 84, 4, 5];
+    const WH_BTOP = boardTop(...WH_BRD);
+    const WH_BOUNDS = [10, 132, 8, 76, 4, 25];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_CLASS_A = { l: '#ef6a4c', m: '#cf5038', d: '#8d3020' };
+    const M_CLASS_B = { l: '#6794db', m: '#4973b8', d: '#254377' };
+    const M_CLASS_C = { l: '#b8b1a3', m: '#979082', d: '#645e53' };
+    const M_GOLD = { l: '#f4c038', m: '#d49c1f', d: '#825d10' };
+    const M_EMERALD = { l: '#4eb37c', m: '#328258', d: '#1d4f34' };
+    const M_HOT = matOf('#e2483d');
+    const M_AMBER = matOf('#f0ac3a');
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function computeWarehouse(st) {
+      const slotting = st.slotting === 'abc' ? 'abc' : 'aleatorio';
+      const batchOrders = clampVal(st.batch_orders != null ? Math.round(Number(st.batch_orders)) : 1, 1, 6);
+      const aisleLen = clampVal(st.aisle_len != null ? Math.round(Number(st.aisle_len) / 5) * 5 : 40, 20, 60);
+      const pickSec = clampVal(st.pick_s != null ? Math.round(Number(st.pick_s)) : 10, 6, 20);
+
+      const dOro = 2 * 0.22 * aisleLen;
+      const dMed = 2 * 0.55 * aisleLen;
+      const dFon = 2 * 0.88 * aisleLen;
+
+      const assign = POLICIES[slotting];
+      const zoneDist = { oro: dOro, media: dMed, fondo: dFon };
+
+      let rawWeighted = 0;
+      const zonePicks = { oro: 0, media: 0, fondo: 0 };
+      const skuLocation = {};
+
+      for (const zName of ['oro', 'media', 'fondo']) {
+        assign[zName].forEach((id, bayIdx) => {
+          const sku = SKU_BY_ID[id];
+          rawWeighted += sku.picks * zoneDist[zName];
+          zonePicks[zName] += sku.picks;
+          skuLocation[id] = { zone: zName, bay: bayIdx, dist: zoneDist[zName] };
+        });
+      }
+
+      const rawDistLine = rawWeighted / TOTAL_PICKS;
+      const factorBatch = (1 + 0.35 * (batchOrders - 1)) / batchOrders;
+      const distPerLine = rawDistLine * factorBatch;
+      const kmDay = (distPerLine * TOTAL_PICKS) / 1000;
+      const walkSecLine = distPerLine / V_WALK;
+      const totalSecLine = walkSecLine + pickSec;
+      const walkSharePct = (walkSecLine / totalSecLine) * 100;
+      const linesPerHour = 3600 / totalSecLine;
+
+      // Base comparativa con el mismo largo de pasillo en Aleatorio + Batch = 1
+      let baseWeighted = 0;
+      for (const zName of ['oro', 'media', 'fondo']) {
+        for (const id of POLICIES.aleatorio[zName]) {
+          baseWeighted += SKU_BY_ID[id].picks * zoneDist[zName];
+        }
+      }
+      const baseDistLine = baseWeighted / TOTAL_PICKS;
+      const baseKmDay = (baseDistLine * TOTAL_PICKS) / 1000;
+      const savingPct = ((baseKmDay - kmDay) / baseKmDay) * 100;
+
+      // Flujo acumulado de tráfico que atraviesa cada zona en los pasillos
+      const trafficOro = zonePicks.oro + zonePicks.media + zonePicks.fondo; // 850 siempre
+      const trafficMed = zonePicks.media + zonePicks.fondo;
+      const trafficFon = zonePicks.fondo;
+
+      return {
+        slotting,
+        batchOrders,
+        aisleLen,
+        pickSec,
+        dOro,
+        dMed,
+        dFon,
+        assign,
+        skuLocation,
+        zonePicks,
+        rawDistLine,
+        factorBatch,
+        distPerLine,
+        kmDay,
+        walkSecLine,
+        totalSecLine,
+        walkSharePct,
+        linesPerHour,
+        baseDistLine,
+        baseKmDay,
+        savingPct,
+        trafficOro,
+        trafficMed,
+        trafficFon,
+      };
+    }
+
+    /* ---------- Geometría adaptativa del pasillo según aisleLen ---------- */
+    function getLayoutGeo(aisleLen) {
+      const ratio = clampVal((aisleLen - 20) / 40, 0, 1); // 0 en 20m, 0.5 en 40m, 1 en 60m
+      const xEnd = 104;
+      const corridorLen = 54 + ratio * 36; // 54 (20m) .. 72 (40m) .. 90 (60m)
+      const xStart = xEnd - corridorLen;   // 50 (20m) .. 32 (40m) .. 14 (60m)
+      const zoneGap = 2.0;
+      const zoneLen = (corridorLen - 2 * zoneGap) / 3;
+
+      const fon = { x0: xStart, x1: xStart + zoneLen };
+      const med = { x0: fon.x1 + zoneGap, x1: fon.x1 + zoneGap + zoneLen };
+      const oro = { x0: med.x1 + zoneGap, x1: xEnd };
+      fon.mid = (fon.x0 + fon.x1) / 2;
+      med.mid = (med.x0 + med.x1) / 2;
+      oro.mid = (oro.x0 + oro.x1) / 2;
+
+      return {
+        xFloor0: xStart - 8,
+        xCrossBack: xStart - 4,
+        xStart,
+        xEnd,
+        zoneLen,
+        zones: { fondo: fon, media: med, oro },
+      };
+    }
+
+    /* ---------- Ruta 3D de Picking y Animación Finita (~3.0 s) ---------- */
+    function buildRoutePoints(w, geo) {
+      const { oro, media, fondo } = geo.zones;
+      const xMuelle = 115;
+      const xApron = 108.5;
+      const yA1 = 24.5; // Pasillo 1
+      const yA2 = 58.5; // Pasillo 2
+
+      if (w.slotting === 'abc') {
+        // Ruta concentrada en Zona Oro (A1, A2, A3, B1) con visita ocasional corta a Media
+        return [
+          [xMuelle, 43],
+          [xApron, 43],
+          [xApron, yA1],
+          [oro.x0 + 2.5, yA1],
+          [oro.mid, yA1],
+          [xApron, yA1],
+          [xApron, yA2],
+          [oro.x0 + 2.5, yA2],
+          [oro.mid, yA2],
+          [xApron, yA2],
+          [xApron, 43],
+          [xMuelle, 43],
+        ];
+      }
+      // Ruta aleatoria: recorre ambos pasillos hasta la Zona Fondo donde están A1 y A2
+      return [
+        [xMuelle, 43],
+        [xApron, 43],
+        [xApron, yA1],
+        [oro.mid, yA1],
+        [media.mid, yA1],
+        [fondo.mid, yA1],
+        [geo.xCrossBack, yA1],
+        [geo.xCrossBack, yA2],
+        [fondo.mid, yA2],
+        [media.mid, yA2],
+        [oro.mid, yA2],
+        [xApron, yA2],
+        [xApron, 43],
+        [xMuelle, 43],
+      ];
+    }
+
+    function sampleRoute(pts, t) {
+      const segs = [];
+      let total = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const dx = pts[i + 1][0] - pts[i][0];
+        const dy = pts[i + 1][1] - pts[i][1];
+        const len = Math.hypot(dx, dy);
+        if (len > 0.01) {
+          segs.push({ a: pts[i], b: pts[i + 1], dx, dy, len });
+          total += len;
+        }
+      }
+      if (!segs.length) return { x: 112, y: 44, dir: 'x', trail: pts };
+      const target = clampVal(t, 0, 1) * total;
+      let acc = 0;
+      const trail = [segs[0].a];
+      for (const seg of segs) {
+        if (acc + seg.len >= target) {
+          const u = (target - acc) / seg.len;
+          const x = seg.a[0] + seg.dx * u;
+          const y = seg.a[1] + seg.dy * u;
+          trail.push([x, y]);
+          const dir = Math.abs(seg.dx) >= Math.abs(seg.dy) ? 'x' : 'y';
+          return { x, y, dir, trail };
+        }
+        trail.push(seg.b);
+        acc += seg.len;
+      }
+      const last = segs[segs.length - 1];
+      return { x: last.b[0], y: last.b[1], dir: 'x', trail };
+    }
+
+    let simAnimId = 0;
+    function triggerRouteSim(st, uiRef) {
+      if (!uiRef) return;
+      const id = ++simAnimId;
+      const dur = (typeof navigator !== 'undefined' && navigator.webdriver) ? 1.8 : 3.0;
+      st.simActive = true;
+      st.simT = 0;
+      uiRef.animate(dt => {
+        if (id !== simAnimId) return false;
+        st.simT = Math.min(1, st.simT + dt / dur);
+        if (st.simT >= 1) {
+          st.simActive = false;
+          st.simT = 0;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades Geométricas 3D ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(o, Dv(CAM_R[0], CAM_R[1], 0), Dv(CAM_V[0] / vLen, CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function classMaterial(cls) {
+      if (cls === 'A') return M_CLASS_A;
+      if (cls === 'B') return M_CLASS_B;
+      return M_CLASS_C;
+    }
+
+    /* ---------- Constructores de Módulos 3D ---------- */
+
+    // Pallet + carga coloreada por clase ABC + columna interna de demanda en Rayos X
+    function renderSkuPallet(skuId, bx0, by0, bx1, by1, faceDir, k, highlighted) {
+      const sku = SKU_BY_ID[skuId];
+      const clsMat = classMaterial(sku.cls);
+      const px0 = bx0 + 1.5;
+      const px1 = bx1 - 1.5;
+      const py0 = by0 + 1.1;
+      const py1 = by1 - 1.1;
+
+      const cargoH = sku.cls === 'A' ? 8.4 : (sku.cls === 'B' ? 6.0 : 4.0);
+      const zPalTop = 5.4;
+      const zCargoTop = zPalTop + cargoH;
+
+      let s = '';
+      // Base de tarima de madera
+      s += box(px0, py0, 4.0, px1, py1, zPalTop, WOOD, toneI, 0.7);
+
+      // Carga exterior (en Rayos X se vuelve translúcida para mostrar el pilar de picks)
+      const cx0 = px0 + 0.5, cx1 = px1 - 0.5, cy0 = py0 + 0.4, cy1 = py1 - 0.4;
+      const ptsCargo = ptsOfBox(cx0, cy0, zPalTop, cx1, cy1, zCargoTop);
+
+      if (k <= 0.02) {
+        s += box(cx0, cy0, zPalTop, cx1, cy1, zCargoTop, clsMat, tone, 0.85);
+        // Banda dorada distintiva para Clase A (terracota/rojo-dorado)
+        if (sku.cls === 'A') {
+          s += box(cx0 - 0.06, cy0 - 0.06, zCargoTop - 1.5, cx1 + 0.06, cy1 + 0.06, zCargoTop - 0.25, M_GOLD, toneI, 0.65);
+        }
+        if (highlighted) {
+          s += hullInk(ptsCargo, 2.0);
+        }
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s += boxFarFaces(cx0, cy0, zPalTop, cx1, cy1, zCargoTop, clsMat, 0.4 * k);
+        // Pilar interno proporcional al volumen diario de picks (A1=260 hasta C5=8)
+        const pillarH = 1.6 + (sku.picks / 260) * 10.5;
+        const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2;
+        s += `<g opacity="${f(k)}">`;
+        s += box(mx - 1.8, my - 1.8, zPalTop + 0.2, mx + 1.8, my + 1.8, zPalTop + pillarH, sku.cls === 'A' ? M_GOLD : clsMat, toneI, 0.75);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(cx0, cy0, zPalTop, cx1, cy1, zCargoTop, clsMat, tone, 0.8)}</g>`;
+        s += hullInk(ptsCargo, 1.35);
+      }
+
+      // Etiqueta SKU siempre legible arriba y en la cara hacia el pasillo
+      const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2;
+      if (vis([0, 0, 1])) {
+        s += txTop(mx, my, zCargoTop + 0.18, skuId, 2.75, sku.cls === 'C' ? INK : '#fbfaf3', 800);
+      }
+      if (faceDir > 0 && vis([0, 1, 0])) {
+        s += txY(mx, cy1 + 0.16, zPalTop + cargoH * 0.36, skuId, 1.95, sku.cls === 'C' ? INK : '#fbfaf3', 800);
+      }
+      if (faceDir < 0 && vis([0, -1, 0])) {
+        s += txNegY(mx, cy0 - 0.16, zPalTop + cargoH * 0.36, skuId, 1.95, sku.cls === 'C' ? INK : '#fbfaf3', 800);
+      }
+
+      return act('sku_' + sku.cls.toLowerCase(), s, `data-sku="${skuId}"`);
+    }
+
+    // Genera todas las piezas disjuntas de un rack longitudinal dividido en 3 zonas
+    function pushRackPieces(parts, zones, y0, y1, slotsIds, faceDir, k, activeZone) {
+      const zUprightTop = 23.6;
+      const zBeamBot = 21.6;
+      const zBeamTop = 22.9;
+      const uW = 0.85;
+      const zoneNames = ['fondo', 'media', 'oro'];
+
+      zoneNames.forEach((zName, idx) => {
+        const zInfo = zones[zName];
+        const bx0 = zInfo.x0;
+        const bx1 = zInfo.x1;
+        const skuId = slotsIds[idx];
+        const isHi = activeZone === zName;
+
+        // 4 postes verticales estrictamente disjuntos de la bahía interior
+        const corners = [
+          [bx0, y0, bx0 + uW, y0 + uW],
+          [bx1 - uW, y0, bx1, y0 + uW],
+          [bx0, y1 - uW, bx0 + uW, y1],
+          [bx1 - uW, y1 - uW, bx1, y1],
+        ];
+        for (const [ux0, uy0, ux1, uy1] of corners) {
+          parts.push({
+            box: [[ux0, uy0, 4], [ux1, uy1, zUprightTop]],
+            svg: box(ux0, uy0, 4, ux1, uy1, zUprightTop, DARK, toneI, 0.7),
+          });
+        }
+
+        // 2 vigas longitudinales superiores (eje x, fuera del rango y del pallet)
+        parts.push({
+          box: [[bx0 + uW, y0, zBeamBot], [bx1 - uW, y0 + uW, zBeamTop]],
+          svg: box(bx0 + uW, y0, zBeamBot, bx1 - uW, y0 + uW, zBeamTop, M_AMBER, toneI, 0.65),
+        });
+        parts.push({
+          box: [[bx0 + uW, y1 - uW, zBeamBot], [bx1 - uW, y1, zBeamTop]],
+          svg: box(bx0 + uW, y1 - uW, zBeamBot, bx1 - uW, y1, zBeamTop, M_AMBER, toneI, 0.65),
+        });
+
+        // 2 travesaños superiores (eje y, fuera del rango x del pallet)
+        parts.push({
+          box: [[bx0, y0 + uW, zBeamBot], [bx0 + uW, y1 - uW, zBeamTop]],
+          svg: box(bx0, y0 + uW, zBeamBot, bx0 + uW, y1 - uW, zBeamTop, M_STEEL, toneI, 0.65),
+        });
+        parts.push({
+          box: [[bx1 - uW, y0 + uW, zBeamBot], [bx1, y1 - uW, zBeamTop]],
+          svg: box(bx1 - uW, y0 + uW, zBeamBot, bx1, y1 - uW, zBeamTop, M_STEEL, toneI, 0.65),
+        });
+
+        // Pallet + SKU en el interior de la bahía (estrictamente disjunto de postes y vigas)
+        const sku = SKU_BY_ID[skuId];
+        const cargoH = sku.cls === 'A' ? 8.4 : (sku.cls === 'B' ? 6.0 : 4.0);
+        parts.push({
+          box: [[bx0 + 1.4, y0 + 1.0, 4.0], [bx1 - 1.4, y1 - 1.0, 5.4 + cargoH + 0.2]],
+          svg: renderSkuPallet(skuId, bx0, y0, bx1, y1, faceDir, k, isHi),
+        });
+      });
+    }
+
+    // Carro Picker Multi-Pedido (Batch 1..6)
+    function renderPickerCart(cx, cy, dir, batchOrders, palMat, k) {
+      const hx = dir === 'x' ? 4.0 : 3.2;
+      const hy = dir === 'x' ? 3.2 : 4.0;
+      const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy;
+      let s = '';
+
+      // 4 ruedas giratorias
+      for (const wx of [x0 + 1.1, x1 - 1.1]) {
+        for (const wy of [y0 + 0.9, y1 - 0.9]) {
+          s += cyl(wx, wy, 4.0, 5.4, 0.85, DARK, toneI, 0.65, 10);
+        }
+      }
+
+      // Chasis plataforma del carro
+      s += box(x0, y0, 5.4, x1, y1, 7.0, palMat, tone, 0.95);
+      s += hullInk(ptsOfBox(x0, y0, 5.4, x1, y1, 7.0), 1.3);
+
+      // Cestas / Totes según batch_orders (1 a 6 pedidos simultáneos en el carro)
+      const cols = batchOrders <= 1 ? 1 : (batchOrders <= 2 ? 2 : 3);
+      const rows = batchOrders <= 3 ? 1 : 2;
+      const toteW = (x1 - x0 - 1.2) / cols;
+      const toteD = (y1 - y0 - 1.0) / rows;
+      let placed = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (placed >= batchOrders) break;
+          const tx0 = x0 + 0.6 + c * toteW + 0.15;
+          const tx1 = x0 + 0.6 + (c + 1) * toteW - 0.15;
+          const ty0 = y0 + 0.5 + r * toteD + 0.15;
+          const ty1 = y0 + 0.5 + (r + 1) * toteD - 0.15;
+          const toteMat = placed === 0 ? M_CLASS_B : (placed % 2 === 1 ? M_EMERALD : M_GOLD);
+          s += box(tx0, ty0, 7.0, tx1, ty1, 10.6, toteMat, toneI, 0.75);
+          placed++;
+        }
+      }
+
+      // Manija trasera y mástil escáner
+      const mx = x1 - 0.6;
+      s += rod([mx, y0 + 0.8, 7.0], [mx + 0.8, y0 + 0.8, 13.8], 0.45, DARK, toneI, 0.6, 0.45, 8);
+      s += rod([mx, y1 - 0.8, 7.0], [mx + 0.8, y1 - 0.8, 13.8], 0.45, DARK, toneI, 0.6, 0.45, 8);
+      s += rod([mx + 0.8, y0 + 0.8, 13.8], [mx + 0.8, y1 - 0.8, 13.8], 0.52, DARK, toneI, 0.65, 0.52, 8);
+
+      // Terminal RF / Indicador de batch arriba de la manija
+      s += box(mx - 0.3, cy - 1.4, 13.8, mx + 1.4, cy + 1.4, 15.8, DARK, toneI, 0.7);
+      if (vis([0, 0, 1])) {
+        s += txTop(cx, cy, 10.8, `${batchOrders}x`, 2.4, '#fbfaf3', 800);
+      }
+
+      return act('cart', s);
+    }
+
+    // Estación de Despacho & Escaneo (x=106..115, y=8..17, z=4..17.5)
+    function renderDispatchDesk(w, k) {
+      const x0 = 106, x1 = 115, y0 = 8, y1 = 17, z0 = 4, z1 = 12.2;
+      let s = '';
+      if (k <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.95);
+        s += box(x0 + 0.5, y0 + 0.5, z1, x1 - 0.5, y1 - 0.5, z1 + 0.8, M_STEEL, toneI, 0.7);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k);
+        s += `<g opacity="${f(k)}">${box(x0 + 1.8, y0 + 1.8, 5.2, x1 - 1.8, y1 - 1.8, 10.5, M_EMERALD, toneI, 0.75)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.9)}</g>`;
+        s += hullInk(ptsOfBox(x0, y0, z0, x1, y1, z1), 1.4);
+      }
+      // Monitor inclinado sobre el escritorio
+      s += box(107.8, 10, 13.0, 113.2, 15, 17.5, DARK, toneI, 0.8);
+      if (vis([0, 1, 0])) {
+        s += shape([[108.3, 15.15, 13.5], [112.7, 15.15, 13.5], [112.7, 15.15, 17.0], [108.3, 15.15, 17.0]], '#1d2a26', 0.7);
+        s += txY(110.5, 15.28, 14.6, `${Math.round(w.linesPerHour)}/h`, 1.55, '#8af0ae', 800);
+      }
+      if (vis([1, 0, 0])) {
+        s += shape([[113.35, 10.5, 13.5], [113.35, 14.5, 13.5], [113.35, 14.5, 17.0], [113.35, 10.5, 17.0]], '#1d2a26', 0.7);
+        s += tx(113.48, 12.5, 14.6, `${w.kmDay.toFixed(0)}km`, 1.55, '#8af0ae', 800);
+      }
+      return act('dock', s);
+    }
+
+    // Muelle de Despacho (Pilares laterales, rampa niveladora y balizas)
+    function pushDockPieces(parts, w, palMat, k) {
+      // Rampa / plataforma niveladora de acero (baja altura para no tapar Zona Oro)
+      parts.push({
+        box: [[120, 29, 4], [131.5, 57, 5.4]],
+        svg: act('dock', box(120, 29, 4, 131.5, 57, 5.4, M_STEEL, toneI, 0.85)
+          + (vis([0, 0, 1]) ? txTop(125.5, 43, 5.55, 'MUELLE', 2.8, INK, 800) : '')),
+      });
+
+      // Dos pilares laterales de compuerta del muelle + topes de caucho + balizas
+      const jambs = [
+        { y0: 20, y1: 26 },
+        { y0: 60, y1: 66 },
+      ];
+      const dockMat = w.slotting === 'abc' ? M_EMERALD : palMat;
+      for (const jb of jambs) {
+        let js = '';
+        js += box(122, jb.y0, 4, 130, jb.y1, 18.5, dockMat, tone, 0.95);
+        // Tope de caucho frontal (+x)
+        js += box(130, jb.y0 + 1.0, 4.5, 131.4, jb.y1 - 1.0, 10.5, DARK, toneI, 0.75);
+        // Baliza luminosa superior
+        js += cyl(126, (jb.y0 + jb.y1) / 2, 18.5, 21.2, 1.4, w.slotting === 'abc' ? M_EMERALD : M_GOLD, toneI, 0.8, 12);
+        if (vis([0, 1, 0]) && jb.y1 === 66) {
+          js += txY(126, jb.y1 + 0.18, 10.5, w.slotting === 'abc' ? 'ABC OK' : 'ALEAT', 1.7, '#fbfaf3', 800);
+        }
+        parts.push({
+          box: [[122, jb.y0, 4], [131.4, jb.y1, 21.5]],
+          svg: act('dock', js),
+        });
+      }
+
+      // Dos pallets consolidados en zona de despacho listos para carga
+      const outPallets = [
+        { x0: 107, y0: 21, x1: 115, y1: 29, mat: w.slotting === 'abc' ? M_CLASS_A : M_CLASS_B },
+        { x0: 107, y0: 54, x1: 115, y1: 62, mat: M_CLASS_B },
+      ];
+      for (const op of outPallets) {
+        let ps = box(op.x0, op.y0, 4, op.x1, op.y1, 5.3, WOOD, toneI, 0.7);
+        ps += box(op.x0 + 0.6, op.y0 + 0.6, 5.3, op.x1 - 0.6, op.y1 - 0.6, 11.4, op.mat, tone, 0.8);
+        parts.push({
+          box: [[op.x0, op.y0, 4], [op.x1, op.y1, 11.5]],
+          svg: act('dock', ps),
+        });
+      }
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeWarehouseScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const w = computeWarehouse(st);
+      const geo = getLayoutGeo(w.aisleLen);
+      const { oro, media, fondo } = geo.zones;
+
+      // Posición actual del carro picker (estática por política o animada en ruta)
+      const routePts = buildRoutePoints(w, geo);
+      let cartState;
+      let activeZone = null;
+      if (st.simActive) {
+        cartState = sampleRoute(routePts, st.simT || 0);
+        if (cartState.x <= fondo.x1 + 2) activeZone = 'fondo';
+        else if (cartState.x <= media.x1 + 2) activeZone = 'media';
+        else if (cartState.x <= oro.x1 + 2) activeZone = 'oro';
+      } else {
+        const restX = w.slotting === 'abc' ? oro.mid : fondo.mid;
+        cartState = { x: restX, y: 24.5, dir: 'x', trail: routePts };
+        activeZone = w.slotting === 'abc' ? 'oro' : 'fondo';
+      }
+
+      let s = '';
+      // 1. Plataforma base del almacén
+      s += board(...WH_BRD, BOARD);
+
+      // 2. Sombras proyectadas recortadas al tablero
+      const shadows = [];
+      for (const zInfo of [fondo, media, oro]) {
+        for (const [ry0, ry1] of [[8, 17], [32, 41], [42, 51], [66, 75]]) {
+          shadows.push(ptsOfBox(zInfo.x0, ry0, 4, zInfo.x1, ry1, 21.5));
+        }
+      }
+      shadows.push(ptsOfBox(cartState.x - 4, cartState.y - 3.2, 4, cartState.x + 4, cartState.y + 3.2, 14.5));
+      shadows.push(ptsOfBox(106, 8, 4, 115, 17, 17.5));
+      shadows.push(ptsOfBox(122, 20, 4, 131.4, 26, 21.2));
+      shadows.push(ptsOfBox(122, 60, 4, 131.4, 66, 21.2));
+      shadows.push(ptsOfBox(107, 21, 4, 115, 29, 11.4));
+      shadows.push(ptsOfBox(107, 54, 4, 115, 62, 11.4));
+      s += clipTo(WH_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Franjas de piso por zona (después de las sombras para que se lean con nitidez)
+      const fY0 = 6.5, fY1 = 81.5;
+      // Zona Fondo
+      s += fill(pd(on(PZ(4.04), rectUV(geo.xFloor0, fY0, fondo.x1 + 1, fY1))), '#e5e3da');
+      // Zona Media
+      s += fill(pd(on(PZ(4.04), rectUV(media.x0 - 1, fY0, media.x1 + 1, fY1))), '#ece9df');
+      // Zona Oro (cálida / mostaza suave junto al muelle)
+      s += fill(pd(on(PZ(4.04), rectUV(oro.x0 - 1, fY0, oro.x1 + 1, fY1))), '#f6e8bd');
+      // Zona Consolidación & Muelle
+      s += fill(pd(on(PZ(4.04), rectUV(oro.x1 + 1, fY0, 131.5, fY1))), '#dfe7e1');
+
+      // Contorno activo del edificio según aisleLen
+      s += line([[geo.xFloor0, fY0, 4.06], [131.5, fY0, 4.06], [131.5, fY1, 4.06], [geo.xFloor0, fY1, 4.06], [geo.xFloor0, fY0, 4.06]], 0.9);
+      s += line([[fondo.x1 + 1, fY0, 4.06], [fondo.x1 + 1, fY1, 4.06]], 0.7);
+      s += line([[media.x1 + 1, fY0, 4.06], [media.x1 + 1, fY1, 4.06]], 0.7);
+      s += line([[oro.x1 + 1, fY0, 4.06], [oro.x1 + 1, fY1, 4.06]], 0.85);
+
+      // Etiquetas de piso para las 3 zonas sobre el pasillo frontal libre (y = 78.2)
+      if (vis([0, 0, 1])) {
+        s += txTop(oro.mid, 78.2, 4.08, 'ORO', 2.8, '#8a6209', 800);
+        s += txTop(media.mid, 78.2, 4.08, 'MEDIA', 2.6, '#6c6558', 700);
+        s += txTop(fondo.mid, 78.2, 4.08, 'FONDO', 2.6, '#6c6558', 700);
+        s += txTop(geo.xStart + 2.5, 78.2, 4.08, `${w.aisleLen}m`, 2.3, '#6c6558', 700);
+      }
+
+      // 4. Mapa de calor de tráfico en Rayos X (sobre Pasillo 1 y Pasillo 2)
+      if (k > 0.02) {
+        const heatCol = ratio => ratio >= 0.72 ? '#e2483d' : (ratio >= 0.30 ? '#f0ac3a' : '#85a9cc');
+        const heatOp = ratio => (0.20 + 0.50 * ratio) * k;
+        const heatZones = [
+          { x0: oro.x0 - 0.5, x1: oro.x1 + 0.5, ratio: w.trafficOro / TOTAL_PICKS },
+          { x0: media.x0 - 0.5, x1: media.x1 + 0.5, ratio: w.trafficMed / TOTAL_PICKS },
+          { x0: fondo.x0 - 0.5, x1: fondo.x1 + 0.5, ratio: w.trafficFon / TOTAL_PICKS },
+        ];
+        for (const hz of heatZones) {
+          const col = heatCol(hz.ratio);
+          const op = f(heatOp(hz.ratio));
+          for (const [py0, py1] of [[18.0, 30.8], [52.0, 64.8]]) {
+            s += fill(pd(on(PZ(4.06), rectUV(hz.x0, py0, hz.x1, py1))), col, `opacity="${op}"`);
+          }
+        }
+        // Códigos de ubicación en el borde de cada pasillo
+        if (vis([0, 0, 1])) {
+          s += txTop(oro.mid, 58.5, 4.10, `ORO ${Math.round((w.zonePicks.oro / TOTAL_PICKS) * 100)}%`, 2.3, '#181714', 800);
+          s += txTop(media.mid, 58.5, 4.10, `MED ${Math.round((w.zonePicks.media / TOTAL_PICKS) * 100)}%`, 2.3, '#181714', 800);
+          s += txTop(fondo.mid, 58.5, 4.10, `FON ${Math.round((w.zonePicks.fondo / TOTAL_PICKS) * 100)}%`, 2.3, '#181714', 800);
+        }
+      }
+
+      // 5. Trazo de ruta de picking sobre el piso (z = 4.09)
+      const trailPts3 = (st.simActive ? cartState.trail : routePts).map(([px, py]) => [px, py, 4.09]);
+      const routeCol = w.slotting === 'abc' ? '#24573e' : '#c23a28';
+      if (trailPts3.length >= 2) {
+        s += `<path d="${pd(trailPts3, false)}" fill="none" stroke="${routeCol}" stroke-width="${f(1.5 + 0.8 * k)}" stroke-dasharray="3.2 2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>`;
+      }
+
+      // 6. Piezas 3D ordenadas con byDepth
+      const parts = [];
+      const r1Slots = [w.assign.fondo[0], w.assign.media[0], w.assign.oro[0]];
+      const r2ASlots = [w.assign.fondo[1], w.assign.media[1], w.assign.oro[1]];
+      const r2BSlots = [w.assign.fondo[2], w.assign.media[2], w.assign.oro[2]];
+      const r3Slots = [w.assign.fondo[3], w.assign.media[3], w.assign.oro[3]];
+
+      pushRackPieces(parts, geo.zones, 8.0, 17.0, r1Slots, 1, k, activeZone);
+      pushRackPieces(parts, geo.zones, 32.0, 41.0, r2ASlots, -1, k, activeZone);
+      pushRackPieces(parts, geo.zones, 42.0, 51.0, r2BSlots, 1, k, activeZone);
+      pushRackPieces(parts, geo.zones, 66.0, 75.0, r3Slots, -1, k, activeZone);
+
+      // Carro Picker
+      const chx = cartState.dir === 'x' ? 4.0 : 3.2;
+      const chy = cartState.dir === 'x' ? 3.2 : 4.0;
+      parts.push({
+        box: [[cartState.x - chx, cartState.y - chy, 4.0], [cartState.x + chx + 1.0, cartState.y + chy, 16.0]],
+        svg: renderPickerCart(cartState.x, cartState.y, cartState.dir, w.batchOrders, palMat, k),
+      });
+
+      // Estación de despacho y Muelle
+      parts.push({
+        box: [[106, 8, 4.0], [115, 17, 17.8]],
+        svg: renderDispatchDesk(w, k),
+      });
+      pushDockPieces(parts, w, palMat, k);
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial ---------- */
+    const initState = {
+      pal: 'mustard',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      slotting: 'aleatorio',
+      batch_orders: 1,
+      aisle_len: 40,
+      pick_s: 10,
+      simActive: false,
+      simT: 0,
+    };
+
+    let ui = null;
+
+    /* ---------- Diagramas SVG Vivos (Curva de Pareto ABC + Planta de Zonas) ---------- */
+    function buildLiveDiagrams(st) {
+      const w = computeWarehouse(st);
+      const isABC = w.slotting === 'abc';
+
+      // Panel Izquierdo (x: 10..356): Curva de Pareto ABC (12 SKUs)
+      const px0 = 38, pw = 288, py0 = 54, ph = 138, pyBot = py0 + ph;
+      const maxPicks = 280;
+      const slotW = pw / 12; // 24 px
+      let cumPicks = 0;
+      const polyPts = [];
+      let barsSvg = '';
+
+      SKU_CATALOG.forEach((sku, idx) => {
+        cumPicks += sku.picks;
+        const barH = (sku.picks / maxPicks) * ph;
+        const bx = px0 + idx * slotW + 4.5;
+        const bw = 15;
+        const by = pyBot - barH;
+        const fillCol = sku.cls === 'A' ? '#df5940' : (sku.cls === 'B' ? '#4d79bd' : '#8b8477');
+        const cx = bx + bw / 2;
+        const cyPoly = pyBot - (cumPicks / TOTAL_PICKS) * ph;
+        polyPts.push([cx, cyPoly]);
+
+        barsSvg += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw}" height="${barH.toFixed(1)}" rx="1.5" fill="${fillCol}"/>`;
+        barsSvg += `<text x="${cx.toFixed(1)}" y="205" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#231e16">${sku.id}</text>`;
+      });
+
+      const polyStr = polyPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      const cutX_AB = px0 + 3 * slotW;
+      const cutX_BC = px0 + 7 * slotW;
+      const ptA3 = polyPts[2];
+      const ptB4 = polyPts[6];
+
+      // Panel Derecho (x: 374..730): Planta de Zonas & Desglose Caminata vs. Toma
+      const zoneCards = [
+        { key: 'fondo', title: 'FONDO', dist: w.dFon, x: 384, w: 86, picks: w.zonePicks.fondo },
+        { key: 'media', title: 'MEDIA', dist: w.dMed, x: 475, w: 86, picks: w.zonePicks.media },
+        { key: 'oro',   title: 'ORO',   dist: w.dOro, x: 566, w: 86, picks: w.zonePicks.oro },
+      ];
+
+      let floorPlanSvg = '';
+      zoneCards.forEach(zc => {
+        const list = w.assign[zc.key];
+        const sharePct = (zc.picks / TOTAL_PICKS) * 100;
+        const isHotAlert = zc.key === 'fondo' && sharePct > 35;
+        const bgCol = zc.key === 'oro' ? '#fbf0cf' : (isHotAlert ? '#f9e3df' : '#f1ede3');
+        const bdCol = zc.key === 'oro' ? '#b88612' : (isHotAlert ? '#c94333' : '#c7c0b0');
+
+        floorPlanSvg += `<rect x="${zc.x}" y="44" width="${zc.w}" height="76" rx="3" fill="${bgCol}" stroke="${bdCol}" stroke-width="${isHotAlert || zc.key === 'oro' ? '1.3' : '0.9'}"/>`;
+        floorPlanSvg += `<text x="${zc.x + zc.w / 2}" y="55" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#231e16">${zc.title} (${zc.dist.toFixed(0)}m)</text>`;
+
+        list.forEach((id, bi) => {
+          const sku = SKU_BY_ID[id];
+          const col = Math.floor(bi / 2);
+          const row = bi % 2;
+          const cx = zc.x + 8 + col * 37;
+          const cy = 61 + row * 19;
+          const chipCol = sku.cls === 'A' ? '#df5940' : (sku.cls === 'B' ? '#4d79bd' : '#8b8477');
+          floorPlanSvg += `<rect x="${cx}" y="${cy}" width="33" height="15" rx="2" fill="${chipCol}"/>`;
+          floorPlanSvg += `<text x="${cx + 16.5}" y="${cy + 10.5}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#fbfaf3">${id}</text>`;
+        });
+
+        floorPlanSvg += `<text x="${zc.x + zc.w / 2}" y="114" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="800" fill="${isHotAlert ? '#8c2a19' : '#231e16'}">${sharePct.toFixed(1)}% picks</text>`;
+      });
+
+      // Muelle en la planta derecha
+      floorPlanSvg += `<rect x="658" y="44" width="62" height="76" rx="3" fill="#e5ede7" stroke="#24573e" stroke-width="1.2"/>`;
+      floorPlanSvg += `<text x="689" y="68" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#24573e">MUELLE</text>`;
+      floorPlanSvg += `<text x="689" y="81" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#24573e">0 m base</text>`;
+      floorPlanSvg += `<text x="689" y="96" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#231e16">${w.batchOrders}x batch</text>`;
+
+      // Barras horizontales de distancia diaria y desglose caminata vs toma
+      const dBarX = 384, dBarW = 248;
+      const distRatio = clampVal(w.kmDay / Math.max(1, w.baseKmDay), 0, 1);
+      const wKmBar = Math.max(4, distRatio * dBarW);
+
+      const walkFrac = clampVal(w.walkSharePct / 100, 0, 1);
+      const wWalkBar = walkFrac * dBarW;
+      const wPickBar = (1 - walkFrac) * dBarW;
+
+      const badgeText = isABC && w.savingPct >= 70
+        ? `ABC + Batch ${w.batchOrders}x · −${w.savingPct.toFixed(0)}% distancia`
+        : isABC
+          ? `Slotting ABC activo · ${Math.round(w.linesPerHour)} lín/h`
+          : `Sin ABC (Aleatorio) · ${w.walkSharePct.toFixed(0)}% caminando`;
+      const badgeCls = isABC ? 'wh-extra-badge' : 'wh-extra-badge warn';
+
+      return `
+        <div class="wh-extra-head">
+          <span class="wh-extra-title">Curva de Pareto <span class="sym">ABC</span> &amp; Planta de Zonas (<span class="sym">850 lín/día</span>)</span>
+          <span class="${badgeCls}">${badgeText}</span>
+        </div>
+
+        <svg class="wh-svg" viewBox="0 0 740 250" role="img" aria-label="Curva de Pareto ABC de 12 SKU y planta de zonas con desglose de caminata y toma">
+          <!-- Panel Izquierdo: Curva de Pareto ABC -->
+          <rect x="10" y="8" width="346" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PARETO ABC · 12 SKUs (850 LÍN/DÍA)</text>
+          <text x="20" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">25% ítems (A1–A3) = 75.3% de los picks diarios</text>
+
+          <!-- Bandas de clase A, B, C -->
+          <rect x="${px0}" y="42" width="${3 * slotW}" height="150" fill="#df5940" fill-opacity="0.06"/>
+          <rect x="${cutX_AB}" y="42" width="${4 * slotW}" height="150" fill="#4d79bd" fill-opacity="0.05"/>
+          <text x="${px0 + 1.5 * slotW}" y="51" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#b83a24">A: 75.3%</text>
+          <text x="${cutX_AB + 2 * slotW}" y="51" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#2c5899">B: 17.6%</text>
+          <text x="${cutX_BC + 2.5 * slotW}" y="51" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#5c564c">C: 7.1%</text>
+
+          <!-- Ejes y cortes -->
+          <line x1="${px0}" y1="${py0}" x2="${px0}" y2="${pyBot}" stroke="#857d6e" stroke-width="0.9"/>
+          <line x1="${px0}" y1="${pyBot}" x2="${px0 + pw}" y2="${pyBot}" stroke="#857d6e" stroke-width="0.9"/>
+          <line x1="${cutX_AB}" y1="42" x2="${cutX_AB}" y2="${pyBot}" stroke="#b83a24" stroke-width="0.9" stroke-dasharray="3 2"/>
+          <line x1="${cutX_BC}" y1="42" x2="${cutX_BC}" y2="${pyBot}" stroke="#4d79bd" stroke-width="0.9" stroke-dasharray="3 2"/>
+
+          <!-- Ticks Y izquierda (picks) y derecha (% acum.) -->
+          <text x="${px0 - 4}" y="${pyBot + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">0</text>
+          <text x="${px0 - 4}" y="${(py0 + pyBot) / 2 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">140</text>
+          <text x="${px0 - 4}" y="${py0 + 4}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">280</text>
+          <text x="${px0 + pw + 3}" y="${pyBot + 3}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="7.5" fill="#6c6558">0%</text>
+          <text x="${px0 + pw + 3}" y="${ptA3[1].toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="7.5" fill="#6c6558">75%</text>
+          <text x="${px0 + pw + 3}" y="${py0 + 4}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="7.5" fill="#6c6558">100%</text>
+
+          ${barsSvg}
+          <polyline points="${polyStr}" fill="none" stroke="#181714" stroke-width="1.7" stroke-linejoin="round"/>
+          ${polyPts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.2" fill="#fbf9f3" stroke="#181714" stroke-width="1.2"/>`).join('')}
+
+          <text x="${(ptA3[0] + 17).toFixed(1)}" y="${(ptA3[1] + 11).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#b83a24" paint-order="stroke" stroke="#fbf9f3" stroke-width="3">75.3%</text>
+          <text x="${(ptB4[0] + 14).toFixed(1)}" y="${(ptB4[1] + 14).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#2c5899" paint-order="stroke" stroke="#fbf9f3" stroke-width="3">92.9%</text>
+
+          <line x1="20" y1="215" x2="346" y2="215" stroke="#d4cec0" stroke-width="0.8"/>
+          <text x="20" y="230" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="700" fill="#6c6558">A: 640 pks · B: 150 pks · C: 60 pks · Pasillo ${w.aisleLen} m</text>
+
+          <!-- Panel Derecho: Planta de Zonas & Desglose Caminata vs. Toma -->
+          <rect x="374" y="8" width="356" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="384" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PLANTA DE ZONAS Y TIEMPO DE CICLO</text>
+          <text x="384" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Política: ${isABC ? 'Slotting ABC (Oro = A)' : 'Layout Aleatorio'} · Velocidad 1.1 m/s</text>
+
+          ${floorPlanSvg}
+
+          <line x1="384" y1="128" x2="720" y2="128" stroke="#d4cec0" stroke-width="0.9"/>
+
+          <!-- Comparativa Recorrido Diario -->
+          <text x="384" y="143" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">Recorrido diario vs. base aleatoria (${w.baseKmDay.toFixed(1)} km/d)</text>
+          <rect x="${dBarX}" y="148" width="${dBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${dBarX}" y="148" width="${wKmBar.toFixed(1)}" height="12" rx="2" fill="${isABC ? '#24573e' : '#c94333'}"/>
+          <text x="720" y="157.5" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="${isABC ? '#24573e' : '#8c2a19'}">${w.kmDay.toFixed(1)} km/d</text>
+
+          <!-- Desglose Caminata vs Toma -->
+          <text x="384" y="177" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">Ciclo (${w.totalSecLine.toFixed(1)}s = ${w.walkSecLine.toFixed(1)}s caminata + ${w.pickSec}s toma)</text>
+          <rect x="${dBarX}" y="182" width="${dBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+          <rect x="${dBarX}" y="182" width="${wWalkBar.toFixed(1)}" height="12" rx="2" fill="${w.walkSharePct > 45 ? '#df5940' : '#d49c1f'}"/>
+          <rect x="${(dBarX + wWalkBar).toFixed(1)}" y="182" width="${wPickBar.toFixed(1)}" height="12" rx="2" fill="#24573e"/>
+          <text x="720" y="191.5" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${w.walkSharePct.toFixed(0)}% cam.</text>
+
+          <rect x="384" y="206" width="336" height="24" rx="3" fill="${isABC && w.walkSharePct <= 45 ? '#e7efe9' : '#f4efe0'}" stroke="${isABC && w.walkSharePct <= 45 ? '#24573e' : '#c7c0b0'}" stroke-width="0.9"/>
+          <text x="552" y="221" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="${isABC && w.walkSharePct <= 45 ? '#24573e' : '#231e16'}">${w.distPerLine.toFixed(1)} m/línea · ${Math.round(w.linesPerHour)} lín/h · Ahorro ${w.savingPct >= 0.05 ? w.savingPct.toFixed(0) : '0'}%</text>
+        </svg>
+
+        <div class="wh-check-strip">
+          <div class="wh-check-pill ${isABC ? 'ok' : 'warn'}">
+            <strong>Concentración en Zona Oro</strong>
+            ${isABC ? `A1, A2, A3 y B1 al frente (${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% de picks en ${w.dOro.toFixed(1)} m i/v)` : `Solo ${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% en Oro; A1 y A2 enterrados a ${w.dFon.toFixed(1)} m en Fondo`}
+          </div>
+          <div class="wh-check-pill ${w.walkSharePct <= 45 ? 'ok' : ''}">
+            <strong>Tiempo productivo de toma vs. viaje</strong>
+            ${w.walkSharePct.toFixed(1)}% caminando · ${(100 - w.walkSharePct).toFixed(1)}% tomando/escaneando (${Math.round(w.linesPerHour)} <span class="sym">lín/h</span>)
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's8_03_almacen',
+      semester: 'Semestre 8 · Inventarios y Cadena',
+      stepLabel: 'Pieza 3 de 3',
+      title: 'Diseño de Almacén, Slotting ABC y Picking',
+      subtitle: 'Reordena ubicaciones según Pareto (Clase A en Zona Oro), agrupa pedidos en Batch Picking y reduce caminatas improductivas.',
+      intuition: 'En un almacén manual, más del 80% del turno se pierde caminando si los SKU de alta rotación están enterrados al fondo. Llevar la Clase A junto al muelle y recoger varios pedidos por ruta duplica las líneas/hora sin comprar robots.',
+      prev: { label: 'Pieza 17 · Efecto Látigo', href: '02-efecto-latigo.html' },
+      next: null,
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'batch_orders',
+          label: 'Pedidos por recorrido (Batch Picking)',
+          min: 1, max: 6, step: 1, unit: 'ped/ruta',
+          format: v => `${Math.round(v)} ped/ruta`
+        },
+        {
+          key: 'aisle_len',
+          label: 'Longitud del pasillo del almacén',
+          min: 20, max: 60, step: 5, unit: 'm',
+          format: v => `${Math.round(v)} m`
+        },
+        {
+          key: 'pick_s',
+          label: 'Tiempo de toma y escaneo por línea',
+          min: 6, max: 20, step: 1, unit: 's/línea',
+          format: v => `${Math.round(v)} s/línea`
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_slotting_abc',
+          title: 'El costo oculto de caminar',
+          summary: 'Un layout aleatorio entierra los ítems Clase A al fondo y desperdicia >80% del turno viajando.',
+          body: `
+            <p>De los <code>12 SKUs</code> del catálogo (<code>850 líneas/día</code>), apenas <code>3 SKUs</code> (<strong>Clase A</strong>: <code>A1, A2, A3</code>) concentran el <strong>75.3% de todos los picks</strong>.</p>
+            <p>Cuando se asignan ubicaciones al azar, <code>A1</code> y <code>A2</code> terminan en <strong>Zona Fondo</strong> (<code>70.4 m</code> ida y vuelta). Aplicar <strong>Slotting ABC</strong> los mueve a <strong>Zona Oro</strong> junto al muelle.</p>
+          `,
+          buttonLabel: 'Cargar Layout Aleatorio base (48.6 km/día)',
+          apply: (st, uiRef) => {
+            st.slotting = 'aleatorio';
+            st.batch_orders = 1;
+            st.aisle_len = 40;
+            st.pick_s = 10;
+            st.simActive = false;
+            if (uiRef) uiRef.flash('Layout aleatorio cargado: A1 y A2 están al fondo (48.6 km/día)');
+          },
+          challengeTitle: 'Reto 1 · Lleva la Clase A a Zona Oro',
+          challengeText: 'Observa la curva de Pareto y aplica <strong>Slotting ABC</strong> para reubicar toda la Clase A junto al muelle y ahorrar al menos <strong><code>50%</code> de distancia</strong>.',
+          check: st => {
+            const w = computeWarehouse(st);
+            return w.slotting === 'abc' && w.savingPct >= 50 - 1e-6;
+          },
+          feedback: st => {
+            const w = computeWarehouse(st);
+            return `Política: ${w.slotting === 'abc' ? 'Slotting ABC ✓' : 'Aleatorio'} · Ahorro distancia = ${w.savingPct.toFixed(1)}% (meta ≥ 50%)`;
+          }
+        },
+        {
+          id: 'l2_batch_picking',
+          title: 'Multiplicar ritmo con Batch Picking',
+          summary: 'Un carro con múltiples compartimentos amortiza cada caminata entre varios pedidos.',
+          body: `
+            <p>Incluso con <strong>Slotting ABC</strong>, recoger un pedido por viaje (<code>batch = 1</code>) obliga a recorrer <code>23.7 m/línea</code> (<code>114 lín/h</code>).</p>
+            <p>Al agrupar órdenes en un mismo recorrido mediante <strong>Batch Picking</strong>, el factor de distancia cae según <code>(1 + 0.35·(n − 1)) / n</code>: con <code>4 pedidos</code> baja a <code>0.5125×</code> y supera <code>170 lín/h</code>.</p>
+          `,
+          buttonLabel: 'Cargar solo Slotting ABC (1 pedido/ruta)',
+          apply: (st, uiRef) => {
+            st.slotting = 'abc';
+            st.batch_orders = 1;
+            st.aisle_len = 40;
+            st.pick_s = 10;
+            st.simActive = false;
+            if (uiRef) uiRef.flash('Slotting ABC activo con 1 pedido/ruta (114 lín/h)');
+          },
+          challengeTitle: 'Reto 2 · Agrupación multi-pedido',
+          challengeText: 'Con <strong>Slotting ABC</strong> activo y pasillo estándar (<code>aisle_len ≤ 45 m</code>), agrupa al menos <strong><code>4 pedidos/ruta</code></strong> para superar <strong><code>150 líneas/hora</code></strong>.',
+          check: st => {
+            const w = computeWarehouse(st);
+            return w.slotting === 'abc' && w.aisleLen <= 45 && w.batchOrders >= 4 && w.linesPerHour >= 150 - 1e-6;
+          },
+          feedback: st => {
+            const w = computeWarehouse(st);
+            return `ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · Pasillo: ${w.aisleLen} m (≤45) · Batch: ${w.batchOrders} (≥4) · Ritmo: ${Math.round(w.linesPerHour)} lín/h (≥150)`;
+          }
+        },
+        {
+          id: 'l3_walk_share',
+          title: 'Bajar el porcentaje de viaje improductivo',
+          summary: 'Equilibra ubicación ABC, longitud de pasillo y batch para que la toma supere al viaje.',
+          body: `
+            <p>En diseño de almacenes, el tiempo de <strong>toma y verificación</strong> (<code>pick_s</code>) agrega valor directo al pedido, mientras que la <strong>caminata</strong> es desperdicio de transporte interno.</p>
+            <p>Reduce el largo de recorrido efectivo (combinando <code>batch_orders</code> alto y/o pasillo compacto) hasta que la fracción de caminata baje del <strong>45% del tiempo de ciclo</strong>.</p>
+          `,
+          buttonLabel: 'Cargar ABC + Batch 4x (52.5% caminando)',
+          apply: (st, uiRef) => {
+            st.slotting = 'abc';
+            st.batch_orders = 4;
+            st.aisle_len = 40;
+            st.pick_s = 10;
+            st.simActive = false;
+            if (uiRef) uiRef.flash('ABC + Batch 4x: 52.5% caminando. Baja de 45%');
+          },
+          challengeTitle: 'Reto 3 · Menos del 45% caminando',
+          challengeText: 'Manteniendo <strong>Slotting ABC</strong>, ajusta agrupación y parámetros para reducir el tiempo de caminata a <strong><code>≤ 45%</code></strong> del ciclo total.',
+          check: st => {
+            const w = computeWarehouse(st);
+            return w.slotting === 'abc' && w.walkSharePct <= 45 + 1e-6;
+          },
+          feedback: st => {
+            const w = computeWarehouse(st);
+            return `ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · Tiempo caminata = ${w.walkSharePct.toFixed(1)}% (meta ≤ 45.0%)`;
+          }
+        },
+        {
+          id: 'l4_large_dc',
+          title: 'Almacén de gran escala (60 m)',
+          summary: 'En un centro de distribución largo, la combinación ABC + Batch es crítica.',
+          body: `
+            <p>Cuando un almacén crece hasta <code>60 m</code> de pasillo, el diseño aleatorio discreto se vuelve inviable: cada línea requiere <code>85.8 m</code> (<code>73.0 km/día</code>) y el ritmo cae a <code>41 lín/h</code>.</p>
+            <p>Activa <strong>Rayos X</strong> para ver el mapa de calor concentrarse en cabecera y optimiza el diseño a escala real.</p>
+          `,
+          buttonLabel: 'Cargar CD largo 60 m en Aleatorio',
+          apply: (st, uiRef) => {
+            st.slotting = 'aleatorio';
+            st.batch_orders = 1;
+            st.aisle_len = 60;
+            st.pick_s = 10;
+            st.simActive = false;
+            if (uiRef) uiRef.flash('Centro de distribución 60 m en Aleatorio: 73.0 km/día');
+          },
+          challengeTitle: 'Reto 4 · Alta productividad en 60 m',
+          challengeText: 'Con pasillo largo (<strong><code>aisle_len = 60 m</code></strong>), aplica <strong>Slotting ABC</strong> y <strong>Batch Picking</strong> para lograr <strong><code>≥ 120 lín/h</code></strong> y ahorrar <strong><code>≥ 70%</code></strong> frente al diseño aleatorio.',
+          check: st => {
+            const w = computeWarehouse(st);
+            return w.aisleLen >= 60 && w.slotting === 'abc' && w.linesPerHour >= 120 - 1e-6 && w.savingPct >= 70 - 1e-6;
+          },
+          feedback: st => {
+            const w = computeWarehouse(st);
+            return `Pasillo: ${w.aisleLen} m (=60) · ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · ${Math.round(w.linesPerHour)} lín/h (≥120) · Ahorro: ${w.savingPct.toFixed(1)}% (≥70%)`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const w = computeWarehouse(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Slotting ABC (COI), Batch Picking y Ciclo de Surtido</div>
+            <div>Catálogo: <code>850 lín/día</code> en <code>12 SKUs</code> · Caminata <code>v = 1.1 m/s</code> · Toma <code>t_toma = ${w.pickSec} s/lín</code>.</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Pareto 80/20 por clase:</strong><br>
+              <code>A (3 SKUs = 25.0%) = 640 pks (75.3%)</code><br>
+              <code>B (4 SKUs = 33.3%) = 150 pks (17.6%)</code> · <code>C (5 SKUs = 41.7%) = 60 pks (7.1%)</code>
+            </div>
+            <div class="formula-var">
+              <strong>2. Distancia ponderada por zona (COI):</strong><br>
+              <code>dOro = ${w.dOro.toFixed(1)}m</code> · <code>dMed = ${w.dMed.toFixed(1)}m</code> · <code>dFon = ${w.dFon.toFixed(1)}m</code><br>
+              <code>d_base = Σ(picks_i · d_zona) / 850 = ${w.rawDistLine.toFixed(2)} m/lín</code>
+            </div>
+            <div class="formula-var">
+              <strong>3. Factor Batch Picking (n = ${w.batchOrders} ped/ruta):</strong><br>
+              <code>f_batch = (1 + 0.35·(${w.batchOrders} − 1)) / ${w.batchOrders} = ${w.factorBatch.toFixed(3)}</code><br>
+              <code>d_lín = ${w.rawDistLine.toFixed(2)} × ${w.factorBatch.toFixed(3)} = ${w.distPerLine.toFixed(2)} m/lín</code> → <strong>${w.kmDay.toFixed(1)} km/día</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Tiempo de ciclo y productividad:</strong><br>
+              <code>T_c = (${w.distPerLine.toFixed(1)} / 1.1) + ${w.pickSec} = ${w.walkSecLine.toFixed(1)} + ${w.pickSec} = ${w.totalSecLine.toFixed(1)} s/lín</code><br>
+              <code>Prod = 3600 / ${w.totalSecLine.toFixed(1)}</code> = <strong>${Math.round(w.linesPerHour)} lín/h</strong> (Caminata ${w.walkSharePct.toFixed(1)}%)
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Recorrido / Día</div>
+              <div class="v">${w.kmDay.toFixed(1)} <span class="sym">km/d</span></div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Productividad</div>
+              <div class="v">${Math.round(w.linesPerHour)} <span class="sym">lín/h</span></div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Caminata</div>
+              <div class="v">${w.walkSharePct.toFixed(0)}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Ahorro Dist.</div>
+              <div class="v">${w.savingPct >= 0.05 ? w.savingPct.toFixed(0) : '0'}%</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const w = computeWarehouse(st);
+        if (w.slotting === 'aleatorio') {
+          return `<strong>Cuello de botella en desplazamiento (${w.walkSharePct.toFixed(0)}% del turno caminando):</strong> con layout aleatorio, <code>A1</code> (260 picks) y <code>A2</code> (210 picks) viven en <strong>Zona Fondo</strong> a <code>${w.dFon.toFixed(1)} m</code> ida y vuelta, generando <strong>${w.kmDay.toFixed(1)} km/día</strong> y apenas <strong>${Math.round(w.linesPerHour)} lín/h</strong>.`;
+        }
+        if (w.batchOrders === 1) {
+          return `<strong>Slotting ABC aplicado (−${w.savingPct.toFixed(0)}% distancia):</strong> el <strong>81.8%</strong> de las extracciones (<code>A1–A3, B1</code>) ahora ocurre en <strong>Zona Oro</strong> a <code>${w.dOro.toFixed(1)} m</code> del muelle. Activa <strong>Batch Picking</strong> (<code>4 ped/ruta</code>) para amortizar los viajes entre múltiples órdenes.`;
+        }
+        return `<strong>Operación optimizada (ABC + Batch ${w.batchOrders}x):</strong> ahorras <strong>${w.savingPct.toFixed(0)}%</strong> de recorrido respecto al diseño aleatorio discreto (<code>${w.kmDay.toFixed(1)} km/día</code> vs. <code>${w.baseKmDay.toFixed(1)} km/día</code>) y alcanzas <strong>${Math.round(w.linesPerHour)} lín/h</strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_pareto',
+          q: 'En un almacén con curva ABC marcada (25% de los SKUs genera 75% de las líneas), ¿qué criterio físico optimiza la distancia total de picking?',
+          options: [
+            'Distribuir todos los SKUs al azar para equilibrar la carga entre todos los pasillos por igual.',
+            'Ubicar los SKUs de Clase A (alta frecuencia por volumen/ubicación o COI) en la Zona Oro más cercana al muelle de despacho.',
+            'Colocar la Clase A al fondo del pasillo para evitar congestión en la entrada del muelle.'
+          ],
+          answer: 1,
+          explain: 'Ubicar la mayor frecuencia de líneas (Clase A) en la zona de menor distancia al muelle minimiza Σ(picks_i × distancia_i), recortando ~58% del recorrido diario.'
+        },
+        {
+          id: 'q2_batch',
+          q: '¿Por qué el Batch Picking (agrupar 4 pedidos por recorrido) eleva tan rápido las líneas/hora frente al picking discreto (1 pedido)?',
+          options: [
+            'Porque acelera la velocidad física de caminata del operario de 1.1 m/s a 4.4 m/s.',
+            'Porque amortiza un mismo viaje por los pasillos entre múltiples órdenes, reduciendo drásticamente los metros caminados por cada línea.',
+            'Porque elimina por completo el tiempo de toma y escaneo de cada producto.'
+          ],
+          answer: 1,
+          explain: 'El tiempo de caminata se reparte entre los n pedidos del carro: con n = 4, el factor de distancia baja a (1 + 0.35×3)/4 = 0.5125, mientras que el tiempo de toma por línea permanece constante.'
+        },
+        {
+          id: 'q3_cuello',
+          q: 'Si tras aplicar Slotting ABC y Batch Picking la fracción de caminata ya bajó del 40% del ciclo, ¿dónde está la mayor oportunidad de mejora siguiente?',
+          options: [
+            'En reducir el tiempo de toma/verificación (pick_s) mediante ergonomía, códigos de barras o pick-to-light.',
+            'En alargar los pasillos del almacén hasta 60 metros.',
+            'En mover los SKUs Clase C a la Zona Oro delante de la Clase A.'
+          ],
+          answer: 0,
+          explain: 'Cuando el viaje deja de dominar el tiempo de ciclo (T_c = d_lín/v + t_toma), el tiempo de toma y escaneo (t_toma) pasa a ser el cuello principal.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Muelle de despacho y consolidación',
+          role: 'Origen y retorno (0 m) de las rutas; incluye rampa niveladora, mesa de escaneo y pallets consolidados.',
+          focus: (st, uiRef) => {
+            const w = computeWarehouse(st);
+            uiRef.camTo(28, 36);
+            uiRef.flash(`Muelle de despacho: ${Math.round(w.linesPerHour)} lín/h · ${w.kmDay.toFixed(1)} km/día`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Zona Oro (cabecera junto al muelle)',
+          role: 'Franja delantera de mínima distancia (2×0.22×L); aloja A1, A2, A3 y B1 (81.8% de picks) en Slotting ABC.',
+          focus: (st, uiRef) => {
+            const w = computeWarehouse(st);
+            uiRef.camTo(45, 36);
+            uiRef.flash(`Zona Oro (${w.dOro.toFixed(1)} m i/v): ${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% de picks`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Zona Media y Zona Fondo',
+          role: 'Posiciones profundas (hasta 2×0.88×L); en layout aleatorio entierran a A1 y A2 disparando las caminatas.',
+          focus: (st, uiRef) => {
+            const w = computeWarehouse(st);
+            uiRef.camTo(66, 35);
+            uiRef.flash(`Zona Fondo (${w.dFon.toFixed(1)} m i/v): ${((w.zonePicks.fondo / TOTAL_PICKS) * 100).toFixed(1)}% de picks`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Racks selectivos (12 SKUs A/B/C)',
+          role: '3 hileras en 2 pasillos con pallets terracota (A), cobalto (B) y gris piedra (C).',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(52, 42);
+            uiRef.flash('Estanterías: Clase A (terracota/oro), Clase B (cobalto), Clase C (piedra)');
+          }
+        },
+        {
+          badge: '05',
+          name: 'Carro picker & Mapa de calor (Rayos X)',
+          role: 'Carro multi-cesta para Batch Picking; Rayos X ilumina densidad de tráfico y demanda interna por SKU.',
+          focus: (st, uiRef) => {
+            const w = computeWarehouse(st);
+            uiRef.camTo(45, 38);
+            uiRef.setXR(true);
+            uiRef.flash(`Rayos X: mapa de calor de tráfico (${w.slotting === 'abc' ? 'concentrado en Oro' : 'caliente hasta Fondo'})`);
+          }
+        }
+      ]
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeWarehouseScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: WH_BOUNDS,
+      inside: st => {
+        const w = computeWarehouse(st);
+        const geo = getLayoutGeo(w.aisleLen);
+        const cartX = st.simActive
+          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).x
+          : (w.slotting === 'abc' ? geo.zones.oro.mid : geo.zones.fondo.mid);
+        const cartY = st.simActive
+          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).y
+          : 24.5;
+        return [
+          { at: [125, 43, 15], text: 'MUELLE DESPACHO', on: true },
+          { at: [geo.zones.oro.mid, 24.5, 11], text: 'ZONA ORO (A)', on: w.slotting === 'abc' },
+          { at: [geo.zones.media.mid, 58.5, 10], text: 'ZONA MEDIA (B)', on: false },
+          { at: [geo.zones.fondo.mid, 58.5, 10], text: 'ZONA FONDO (C)', on: w.slotting === 'aleatorio' },
+          { at: [cartX, cartY, 15], text: `CARRO BATCH ${w.batchOrders}X`, on: w.batchOrders > 1 },
+          { at: [w.slotting === 'abc' ? geo.zones.oro.mid : geo.zones.fondo.mid, 24.5, 5], text: 'MAPA DE CALOR', on: true },
+        ];
+      },
+      surface: st => {
+        const w = computeWarehouse(st);
+        const geo = getLayoutGeo(w.aisleLen);
+        const cartX = st.simActive
+          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).x
+          : (w.slotting === 'abc' ? geo.zones.oro.mid : geo.zones.fondo.mid);
+        const cartY = st.simActive
+          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).y
+          : 24.5;
+        return [
+          { at: [125, 43, 14], text: 'MUELLE', on: true },
+          { at: [geo.zones.oro.mid, 70, 14], text: 'ZONA ORO', on: w.slotting === 'abc' },
+          { at: [geo.zones.media.mid, 38, 14], text: 'ZONA MEDIA', on: false },
+          { at: [geo.zones.fondo.mid, 12.5, 14], text: 'ZONA FONDO', on: w.slotting === 'aleatorio' },
+          { at: [cartX, cartY, 15], text: 'CARRO PICKER', on: st.simActive || w.batchOrders > 1 },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '18',
+      turn: 'full',
+      title: 'Almacén Isométrico: Slotting ABC y Batch Picking',
+      credit: false,
+      palette: 'mustard',
+      size: [WH_W, WH_D, WH_H],
+      center: [69, 44],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const w = computeWarehouse(st);
+        return `Política=${w.slotting === 'abc' ? 'ABC' : 'Aleatorio'} · Batch=${w.batchOrders}x · Pasillo=${w.aisleLen}m · ${w.kmDay.toFixed(1)} km/d · ${Math.round(w.linesPerHour)} lín/h`;
+      },
+
+      stats: st => {
+        const w = computeWarehouse(st);
+        return [
+          { label: 'RECORRIDO / DÍA', value: `${w.kmDay.toFixed(1)} <span style='text-transform:none'>km/día</span>` },
+          { label: 'PRODUCTIVIDAD', value: `${Math.round(w.linesPerHour)} <span style='text-transform:none'>lín/h</span>`, small: true },
+          { label: 'TIEMPO CAMINATA', value: `${w.walkSharePct.toFixed(0)}%`, small: true },
+          { label: 'AHORRO DIST.', value: `${w.savingPct >= 0.05 ? w.savingPct.toFixed(0) : '0'}%`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Layout Aleatorio (sin ABC)',
+          onClick: (st, uiRef) => {
+            st.slotting = 'aleatorio';
+            st.simActive = false;
+            const w = computeWarehouse(st);
+            uiRef.flash(`Layout Aleatorio: A1/A2 al fondo · ${w.kmDay.toFixed(1)} km/día · ${Math.round(w.linesPerHour)} lín/h`);
+          }
+        },
+        {
+          label: 'Aplicar Slotting ABC (Oro = A)',
+          onClick: (st, uiRef) => {
+            st.slotting = 'abc';
+            st.simActive = false;
+            const w = computeWarehouse(st);
+            uiRef.flash(`Slotting ABC: Clase A en Zona Oro · −${w.savingPct.toFixed(0)}% distancia · ${Math.round(w.linesPerHour)} lín/h`);
+          }
+        },
+        {
+          label: 'Activar Batch Picking (4 pedidos)',
+          onClick: (st, uiRef) => {
+            st.batch_orders = 4;
+            st.simActive = false;
+            const w = computeWarehouse(st);
+            uiRef.flash(`Batch Picking 4x: ${w.distPerLine.toFixed(1)} m/lín · ${Math.round(w.linesPerHour)} lín/h`);
+          }
+        },
+        {
+          label: 'Simular ruta de picking',
+          onClick: (st, uiRef) => {
+            const w = computeWarehouse(st);
+            triggerRouteSim(st, uiRef);
+            uiRef.flash(`Simulando ruta (${w.slotting === 'abc' ? 'Zona Oro' : 'hasta Fondo'}, Batch ${w.batchOrders}x)…`);
+          }
+        }
+      ],
+
+      acts: {
+        sku_a: (st, el, uiRef) => {
+          const id = el.dataset.sku || 'A1';
+          const w = computeWarehouse(st);
+          const loc = w.skuLocation[id];
+          uiRef.flash(`${id} (Clase A · ${SKU_BY_ID[id].picks} pks/día) en ${loc.zone.toUpperCase()} (${loc.dist.toFixed(1)} m i/v)`);
+        },
+        sku_b: (st, el, uiRef) => {
+          const id = el.dataset.sku || 'B1';
+          const w = computeWarehouse(st);
+          const loc = w.skuLocation[id];
+          uiRef.flash(`${id} (Clase B · ${SKU_BY_ID[id].picks} pks/día) en ${loc.zone.toUpperCase()} (${loc.dist.toFixed(1)} m i/v)`);
+        },
+        sku_c: (st, el, uiRef) => {
+          const id = el.dataset.sku || 'C1';
+          const w = computeWarehouse(st);
+          const loc = w.skuLocation[id];
+          uiRef.flash(`${id} (Clase C · ${SKU_BY_ID[id].picks} pks/día) en ${loc.zone.toUpperCase()} (${loc.dist.toFixed(1)} m i/v)`);
+        },
+        cart: (st, _el, uiRef) => {
+          const w = computeWarehouse(st);
+          triggerRouteSim(st, uiRef);
+          uiRef.flash(`Carro picker (${w.batchOrders} pedidos/ruta): ${w.distPerLine.toFixed(1)} m/lín`);
+        },
+        dock: (st, _el, uiRef) => {
+          const w = computeWarehouse(st);
+          uiRef.flash(`Muelle de despacho: ${w.kmDay.toFixed(1)} km/día · ${Math.round(w.linesPerHour)} lín/h`);
+        }
+      },
+
+      params: (st, q) => {
+        if (q.has('slotting')) {
+          const val = q.get('slotting').toLowerCase();
+          if (val === 'abc') st.slotting = 'abc';
+          else if (val === 'random' || val === 'aleatorio') st.slotting = 'aleatorio';
+        }
+        if (q.has('batch') && isFinite(+q.get('batch'))) {
+          st.batch_orders = clampVal(Math.round(+q.get('batch')), 1, 6);
+        }
+        if (q.has('aisle') && isFinite(+q.get('aisle'))) {
+          st.aisle_len = clampVal(Math.round(+q.get('aisle') / 5) * 5, 20, 60);
+        }
+        if (q.has('pick') && isFinite(+q.get('pick'))) {
+          st.pick_s = clampVal(Math.round(+q.get('pick')), 6, 20);
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const w = computeWarehouse(st);
+      return `Rayos X activo: mapa de calor de tráfico (${w.slotting === 'abc' ? '81.8% concentrado en Zona Oro' : 'flujo intenso hasta Zona Fondo'}), demanda diaria por SKU y carro Batch ${w.batchOrders}x.`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
