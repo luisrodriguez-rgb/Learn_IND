@@ -1,0 +1,1477 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redes de Proyectos: Ruta Crítica (CPM) y Holguras — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .cpm-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .cpm-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .cpm-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--warn-ink);
+    }
+    .cpm-extra-badge.tie {
+      color: #8c4b14;
+    }
+    .cpm-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .cpm-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .cpm-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .cpm-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .cpm-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .cpm-check-pill.crit {
+      border-left-color: #cf5038;
+      color: #8c2a19;
+    }
+    .cpm-check-pill.crit strong {
+      color: #8c2a19;
+    }
+    .cpm-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      background: var(--paper-plate);
+      border: 1px solid var(--rule);
+    }
+    .cpm-table th,
+    .cpm-table td {
+      padding: 4px 4px;
+      text-align: center;
+      border-bottom: 1px solid var(--rule);
+    }
+    .cpm-table th {
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--muted);
+      background: rgba(35, 30, 22, 0.04);
+    }
+    .cpm-table tr.is-crit td:first-child {
+      color: #8c2a19;
+      font-weight: 800;
+    }
+    .cpm-table tr.is-crit td.ht-cell {
+      color: #8c2a19;
+      font-weight: 800;
+    }
+    .cpm-table tr.has-slack td.ht-cell {
+      color: #2f5b88;
+      font-weight: 700;
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .cpm-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Maqueta 3D de Cronograma Físico de Planta — Red AON (Colorfigures)
+       Verdad física de piezas y conexiones (turn: 'full'):
+       1. Plataforma base de madera (CPM_BRD: x=4..112, y=6..70, z=0..4).
+       2. Zócalo técnico de planta (x=8..108, y=13..63, z=4..9):
+          - Frente (+y=63) y respaldo (-y=13): regla temporal graduada Día 0 .. T_scale.
+          - Superficie (z=9): pistas paralelas y marcas de día transversales.
+       3. Rieles longitudinales del pórtico móvil (x=12..104, z=9..11.2):
+          - Riel trasero (y=14.2..16.2) y riel delantero (y=59.8..61.8).
+       4. Estación de arranque (x=9..14, y=24..52, z=9..23) y Estación de cierre (x=102..107, y=24..52, z=9..23):
+          - Consola digital de cierre con T_proj, T_95 PERT y baliza de entrega.
+       5. 6 Módulos industriales por duración proporcional en X (z=9..26):
+          - A (Cimentación): carril central y=31..45, x=[dayX(0), dayX(EF_A)-0.35].
+          - B (Estructura) y D (Montaje Máquina): carril superior y=19..31.
+          - C (Tablero Eléctrico) y E (Cableado PLC): carril inferior y=45..57.
+          - F (Pruebas y Arranque): carril central y=31..45, x=[dayX(ES_F)+0.35, dayX(EF_F)].
+          - Módulos críticos (HT=0) en terracota intenso (#cf5038); módulos con holgura en azul acero (#6a93bd).
+          - Canales físicos de holgura entre EF_i y ES_F (cuando HT > 0) con amortiguador telescópico.
+          - Rayos X: carcasas fantasma mostrando tubería superior de ida (ES/EF), retorno inferior (LS/LF),
+            núcleo de carga y amortiguadores hidráulicos de holgura.
+       6. Pórtico móvil de progreso t (3 partes disjuntas en byDepth para 360° limpio):
+          - Torre trasera (y=13.5..17.5, z=11.2..30.5)
+          - Torre delantera (y=58.5..62.5, z=11.2..30.5)
+          - Puente superior + escáner (y=13.5..62.5, z=30.5..37.5) sobre todos los módulos.
+       ============================================================ */
+
+    const ACT_ORDER = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const ACT_DEFS = [
+      { code: 'A', name: 'Cimentación',        short: 'Ciment.',  param: 'dA', min: 2, max: 8,  init: 4, pred: [],        succ: ['B', 'C'], lane: 'mid' },
+      { code: 'B', name: 'Estructura',         short: 'Estruct.', param: 'dB', min: 2, max: 10, init: 6, pred: ['A'],     succ: ['D'],      lane: 'top' },
+      { code: 'C', name: 'Tablero Eléctrico',  short: 'Tablero',  param: 'dC', min: 2, max: 10, init: 3, pred: ['A'],     succ: ['E'],      lane: 'bot' },
+      { code: 'D', name: 'Montaje Máquina',    short: 'Máquina',  param: 'dD', min: 2, max: 9,  init: 5, pred: ['B'],     succ: ['F'],      lane: 'top' },
+      { code: 'E', name: 'Cableado PLC',       short: 'PLC',      param: 'dE', min: 2, max: 9,  init: 4, pred: ['C'],     succ: ['F'],      lane: 'bot' },
+      { code: 'F', name: 'Pruebas y Arranque', short: 'Pruebas',  param: 'dF', min: 1, max: 6,  init: 3, pred: ['D', 'E'],succ: [],         lane: 'mid' },
+    ];
+    const ACT_MAP = Object.fromEntries(ACT_DEFS.map(a => [a.code, a]));
+    const EDGES = [['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'E'], ['D', 'F'], ['E', 'F']];
+    const SIGMA_K = 0.12; // σ_i = (p - o)/6 ≈ 0.12 * d_i (rango ±36%)
+
+    const CPM_W = 116;
+    const CPM_D = 76;
+    const CPM_H = 52;
+    const CPM_BRD = [3, 6, 113, 70, 4, 5];
+    const CPM_BTOP = boardTop(...CPM_BRD);
+    const CPM_PLINTH_TOP = boardTop(6, 13, 109, 63, 9, 2.5);
+    const CPM_BOUNDS = [6, 109, 13, 63, 4, 38];
+
+    const M_STEEL  = { l: '#dfe4e5', m: '#b7c0c4', d: '#818c90' };
+    const M_CRIT   = matOf('#cf5038');
+    const M_SLACK  = matOf('#6a93bd');
+    const M_BRASS  = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_COPPER = { l: '#ebb076', m: '#c98648', d: '#8c5525' };
+    const M_TEAL   = { l: '#49a89d', m: '#2f7f76', d: '#1d544e' };
+    const M_EMERALD= { l: '#56b881', m: '#368a5b', d: '#1d4f34' };
+    const M_AMBER  = matOf('#e69b28');
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    /* ---------- Motor Matemático Exacto CPM + PERT ---------- */
+    function computeCPM(st) {
+      const d = {};
+      for (const def of ACT_DEFS) {
+        const raw = Number(st[def.param]);
+        d[def.code] = clampVal(Math.round(isFinite(raw) ? raw : def.init), def.min, def.max);
+      }
+
+      const es = {}, ef = {}, ls = {}, lf = {}, ht = {}, hl = {};
+      // Forward pass
+      for (const def of ACT_DEFS) {
+        const c = def.code;
+        es[c] = def.pred.length ? Math.max(...def.pred.map(p => ef[p])) : 0;
+        ef[c] = es[c] + d[c];
+      }
+      const T = ef.F;
+
+      // Backward pass
+      for (let i = ACT_DEFS.length - 1; i >= 0; i--) {
+        const def = ACT_DEFS[i];
+        const c = def.code;
+        lf[c] = def.succ.length ? Math.min(...def.succ.map(s => ls[s])) : T;
+        ls[c] = lf[c] - d[c];
+      }
+
+      // Holguras
+      for (const def of ACT_DEFS) {
+        const c = def.code;
+        ht[c] = ls[c] - es[c];
+        hl[c] = def.succ.length ? Math.min(...def.succ.map(s => es[s])) - ef[c] : 0;
+      }
+
+      const lenTop = d.B + d.D;
+      const lenBot = d.C + d.E;
+      const bothCritical = lenTop === lenBot;
+      const topIsCrit = lenTop >= lenBot;
+      const botIsCrit = lenBot >= lenTop;
+      const altSlack = Math.abs(lenTop - lenBot);
+
+      const cpLabel = bothCritical
+        ? 'A–B–D–F y A–C–E–F (Empate)'
+        : (topIsCrit ? 'A–B–D–F' : 'A–C–E–F');
+      const cpShort = bothCritical
+        ? 'Empate (ambas)'
+        : (topIsCrit ? 'A–B–D–F' : 'A–C–E–F');
+
+      // PERT sobre ruta crítica primaria (si empatan, la de mayor varianza)
+      const varTop = Math.pow(SIGMA_K * d.B, 2) + Math.pow(SIGMA_K * d.D, 2);
+      const varBot = Math.pow(SIGMA_K * d.C, 2) + Math.pow(SIGMA_K * d.E, 2);
+      const primaryBranch = bothCritical
+        ? (varTop >= varBot ? ['B', 'D'] : ['C', 'E'])
+        : (topIsCrit ? ['B', 'D'] : ['C', 'E']);
+      const primaryPath = ['A', ...primaryBranch, 'F'];
+
+      const sigmas = {};
+      for (const c of ACT_ORDER) sigmas[c] = SIGMA_K * d[c];
+      const varCP = primaryPath.reduce((acc, c) => acc + sigmas[c] * sigmas[c], 0);
+      const sigmaCP = Math.sqrt(varCP);
+      const T95 = T + 1.645 * sigmaCP;
+
+      const items = ACT_ORDER.map(c => ({
+        code: c,
+        name: ACT_MAP[c].name,
+        short: ACT_MAP[c].short,
+        lane: ACT_MAP[c].lane,
+        d: d[c],
+        es: es[c],
+        ef: ef[c],
+        ls: ls[c],
+        lf: lf[c],
+        ht: ht[c],
+        hl: hl[c],
+        crit: ht[c] === 0,
+        sigma: sigmas[c],
+      }));
+      const itemMap = Object.fromEntries(items.map(it => [it.code, it]));
+
+      const criticalEdges = {};
+      for (const [u, v] of EDGES) {
+        criticalEdges[`${u}->${v}`] = (ht[u] === 0 && ht[v] === 0 && ef[u] === es[v]);
+      }
+
+      return {
+        d, es, ef, ls, lf, ht, hl, T,
+        lenTop, lenBot, altSlack, bothCritical, topIsCrit, botIsCrit,
+        cpLabel, cpShort, primaryPath, sigmas, varCP, sigmaCP, T95,
+        items, itemMap, criticalEdges
+      };
+    }
+
+    /* ---------- Animación suave del Pórtico (camOnly: true) ---------- */
+    let simAnimId = 0;
+    function startProjectSim(st, uiRef) {
+      if (!uiRef) return;
+      const cpm = computeCPM(st);
+      const id = ++simAnimId;
+      st.simRun = (st.simRun || 0) + 1;
+      st.userInteracted = true;
+      st.dayCursor = 0;
+      st.simActive = true;
+      const totalDur = 2.4;
+      let elapsed = 0;
+      uiRef.flash(`Simulando avance · ${cpm.cpLabel} (${cpm.T} días)`);
+      uiRef.animate(dt => {
+        if (id !== simAnimId) return false;
+        elapsed += dt;
+        const k = clampVal(elapsed / totalDur, 0, 1);
+        const curT = computeCPM(st).T;
+        st.dayCursor = ease(k) * curT;
+        if (k >= 1) {
+          st.dayCursor = curT;
+          st.simActive = false;
+          setTimeout(() => uiRef && uiRef.render(), 0);
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades 3D ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function txRoof(x, y, z, str, size, col = INK, weight = 800) {
+      if (!vis([0, 0, 1])) return '';
+      const sgn = camDot([1, 0, 0], CAM_R) >= 0 ? 1 : -1;
+      const o = P(x, y, z);
+      const U = Dv(sgn, 0, 0);
+      const V = Dv(0, sgn, 0);
+      return `<text transform="${txM(o, U, V)}" dy="0.34em" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txBackY(x, y, z, str, size, col = INK, weight = 700) {
+      if (!vis([0, -1, 0])) return '';
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txFrontY(x, y, z, str, size, col = INK, weight = 700) {
+      if (!vis([0, 1, 0])) return '';
+      return txY(x, y, z, str, size, col, weight);
+    }
+
+    /* ---------- Escala temporal en 3D ---------- */
+    function timelineGeo(cpm) {
+      const Tscale = Math.max(22, cpm.T + 1);
+      const xBase = 15.0;
+      const xSpan = 85.0; // 15.0 .. 100.0
+      const dayX = t => xBase + (t / Tscale) * xSpan;
+      return { Tscale, xBase, xSpan, dayX };
+    }
+
+    const LANE_Y = {
+      top: [19, 31],
+      mid: [31, 45],
+      bot: [45, 57],
+    };
+
+    /* ---------- Constructores de módulos 3D ---------- */
+    function renderModule3D(item, x0, x1, y0, y1, st, cpm, k) {
+      const z0 = 9;
+      const z1 = item.code === 'F' ? 23.5 : (item.code === 'A' ? 19.5 : 21.5);
+      const ym = (y0 + y1) / 2;
+      const xm = (x0 + x1) / 2;
+      const mat = item.crit ? M_CRIT : M_SLACK;
+      const isSelected = st.selectedAct === item.code;
+      const cursorOn = (st.dayCursor || 0) >= item.es && (st.dayCursor || 0) <= item.ef + 0.05 && (st.dayCursor || 0) > 0.01;
+      const isDone = (st.dayCursor || 0) >= item.ef && item.ef > 0 && (st.dayCursor || 0) > 0.01;
+
+      const renderInternalPipes = () => {
+        let ins = '';
+        const px0 = x0 + 0.9, px1 = x1 - 0.9;
+        // Tubería superior: Pase hacia adelante (ES -> EF)
+        ins += rod([px0, ym, 17.8], [px1, ym, 17.8], 0.95, M_AMBER, toneI, 0.7, 0.95, 12);
+        // Tubería inferior: Pase de regreso (LF -> LS)
+        ins += rod([px0, ym, 12.2], [px1, ym, 12.2], 0.9, M_TEAL, toneI, 0.7, 0.9, 12);
+        // Conectores verticales internos
+        if (px1 - px0 > 2.2) {
+          ins += rod([px0 + 0.7, ym, 12.2], [px0 + 0.7, ym, 17.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+          ins += rod([px1 - 0.7, ym, 12.2], [px1 - 0.7, ym, 17.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+        }
+        // Núcleo central de carga
+        const coreMat = item.crit ? matOf('#e84930') : M_STEEL;
+        const cx0 = Math.max(x0 + 1.4, xm - 2.2);
+        const cx1 = Math.min(x1 - 1.4, xm + 2.2);
+        if (cx1 > cx0 + 0.4) {
+          ins += box(cx0, ym - 2.1, 13.4, cx1, ym + 2.1, 16.6, coreMat, toneI, 0.75);
+        }
+        return ins;
+      };
+
+      const renderTopAndWalls = (alpha) => {
+        let det = '';
+        const wSpan = x1 - x0;
+        const lblText = wSpan >= 8.2 ? `${item.code} ${item.d}d` : `${item.code}`;
+        const labelCol = item.crit ? '#fff6ef' : '#eef5fc';
+
+        // Superestructura característica de cada estación + placa de código sin obstrucciones
+        if (item.code === 'A') {
+          // Cimentación: placas laterales de anclaje dejando centro libre
+          const bw = Math.min(2.6, wSpan * 0.18);
+          det += box(x0 + 0.8, y0 + 1.4, z1, x0 + 0.8 + bw, y0 + 4.2, z1 + 1.4, M_STEEL, toneI, 0.7);
+          det += box(x0 + 0.8, y1 - 4.2, z1, x0 + 0.8 + bw, y1 - 1.4, z1 + 1.4, M_STEEL, toneI, 0.7);
+          det += txRoof(xm + 1.0, ym, z1 + 0.1, lblText, 2.75, labelCol, 800);
+        } else if (item.code === 'B') {
+          // Estructura: vigas laterales paralelas dejando cubierta central plana
+          det += box(x0 + 0.9, y0 + 0.6, z1, x1 - 0.9, y0 + 2.1, z1 + 1.8, M_STEEL, toneI, 0.75);
+          det += box(x0 + 0.9, y1 - 2.1, z1, x1 - 0.9, y1 - 0.6, z1 + 1.8, M_STEEL, toneI, 0.75);
+          det += txRoof(xm, ym, z1 + 0.1, lblText, 2.7, labelCol, 800);
+        } else if (item.code === 'C') {
+          // Tablero eléctrico: cuerpo de techo plano con rótulo encima
+          det += box(x0 + 0.9, y0 + 1.4, z1, x1 - 0.9, y1 - 1.4, z1 + 1.7, DARK, toneI, 0.75);
+          det += txRoof(xm, ym, z1 + 1.8, lblText, 2.65, '#f5efe2', 800);
+        } else if (item.code === 'D') {
+          // Montaje Máquina: bancada superior plana + husillo compacto en extremo derecho
+          det += box(x0 + 0.9, y0 + 1.4, z1, x1 - 0.9, y1 - 1.4, z1 + 1.5, M_STEEL, toneI, 0.75);
+          const rCyl = Math.min(1.6, wSpan * 0.16);
+          if (wSpan >= 8.5) {
+            det += cyl(x1 - 2.5, ym, z1 + 1.5, z1 + 4.1, rCyl, DARK, toneI, 0.8, 14);
+            det += txRoof(xm - 1.4, ym, z1 + 1.6, lblText, 2.55, INK, 800);
+          } else {
+            det += txRoof(xm, ym, z1 + 1.6, lblText, 2.55, INK, 800);
+          }
+        } else if (item.code === 'E') {
+          // Cableado PLC: charola longitudinal en borde trasero y texto en cubierta libre
+          det += cylX(x0 + 0.8, x1 - 0.8, y0 + 2.1, z1 + 1.15, 0.95, M_COPPER, toneI, 0.75, 14);
+          det += txRoof(xm, ym + 1.4, z1 + 0.1, lblText, 2.7, labelCol, 800);
+        } else if (item.code === 'F') {
+          // Pruebas y Arranque: torreta en esquina dejando el techo despejado
+          const lampCol = isDone ? '#43c25c' : (cursorOn ? '#f4b829' : '#df573f');
+          det += cyl(x1 - 2.0, y0 + 2.4, z1, z1 + 3.4, 1.05, matOf(lampCol), toneI, 0.75, 14);
+          det += txRoof(xm - 0.7, ym + 0.9, z1 + 0.1, lblText, 2.7, labelCol, 800);
+        }
+
+        // Detalles frontales (+y) y traseros (-y)
+        const fCol = item.crit ? '#ffeae3' : '#e6f0fa';
+        const barCol = cursorOn ? '#f4b829' : (isDone ? '#43c25c' : (item.crit ? '#ff6a4d' : '#7eb6eb'));
+        if (vis([0, 1, 0]) && wSpan >= 4.2) {
+          det += shape([[x0 + 0.8, y1 + 0.12, 11.2], [x1 - 0.8, y1 + 0.12, 11.2], [x1 - 0.8, y1 + 0.12, 16.5], [x0 + 0.8, y1 + 0.12, 16.5]], '#27231e', 0.65);
+          det += shape([[x0 + 1.1, y1 + 0.16, 15.2], [x1 - 1.1, y1 + 0.16, 15.2], [x1 - 1.1, y1 + 0.16, 16.1], [x0 + 1.1, y1 + 0.16, 16.1]], barCol, 0.3);
+          if (wSpan >= 7.5) {
+            det += txFrontY(xm, y1 + 0.25, 12.1, `${item.code}:${item.d}d`, 2.2, fCol, 800);
+          } else {
+            det += txFrontY(xm, y1 + 0.25, 12.1, item.code, 2.2, fCol, 800);
+          }
+        }
+        if (vis([0, -1, 0]) && wSpan >= 4.2) {
+          det += shape([[x0 + 0.8, y0 - 0.12, 11.2], [x1 - 0.8, y0 - 0.12, 11.2], [x1 - 0.8, y0 - 0.12, 16.5], [x0 + 0.8, y0 - 0.12, 16.5]], '#27231e', 0.65);
+          det += shape([[x0 + 1.1, y0 - 0.16, 15.2], [x1 - 1.1, y0 - 0.16, 15.2], [x1 - 1.1, y0 - 0.16, 16.1], [x0 + 1.1, y0 - 0.16, 16.1]], barCol, 0.3);
+          if (wSpan >= 7.5) {
+            det += txBackY(xm, y0 - 0.25, 12.1, `${item.code}:${item.d}d`, 2.2, fCol, 800);
+          } else {
+            det += txBackY(xm, y0 - 0.25, 12.1, item.code, 2.2, fCol, 800);
+          }
+        }
+        // Borde iluminado si está seleccionado
+        if (isSelected) {
+          det += ink(pd([[x0, y0, z1 + 0.12], [x1, y0, z1 + 0.12], [x1, y1, z1 + 0.12], [x0, y1, z1 + 0.12]]), 1.5).replace(INK, '#f4b829');
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, mat, tone, 1.0)
+          + renderTopAndWalls(1)
+          + hullInk(pts8, isSelected ? 2.2 : 1.7);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, mat, 0.42 * k)
+          + `<g opacity="${f(k)}">${renderInternalPipes()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, mat, tone, 0.9)}</g>`
+          + renderTopAndWalls(nearA)
+          + hullInk(pts8, isSelected ? 2.2 : 1.7);
+      }
+      return act(`mod_${item.code}`, s);
+    }
+
+    // Canal físico de holgura visible entre EF_i y ES_F (cuando HT > 0)
+    function renderSlackChannel(item, x0, x1, y0, y1, k) {
+      const ym = (y0 + y1) / 2;
+      let s = '';
+      // Cama guía del canal de holgura (z = 9..10.4)
+      s += box(x0, y0 + 1.2, 9, x1, y1 - 1.2, 10.2, M_STEEL, toneI, 0.7);
+      // Franjas diagonales de holgura en la pista
+      const span = x1 - x0;
+      const nSeg = Math.max(2, Math.floor(span / 3.2));
+      for (let i = 0; i < nSeg; i++) {
+        const sx0 = x0 + 0.6 + (span - 1.2) * (i / nSeg);
+        const sx1 = x0 + 0.6 + (span - 1.2) * ((i + 0.55) / nSeg);
+        s += fill(pd([[sx0, y0 + 1.8, 10.26], [sx1, y0 + 1.8, 10.26], [sx1, y1 - 1.8, 10.26], [sx0, y1 - 1.8, 10.26]]), '#6a93bd', 'opacity="0.45"');
+      }
+      // Amortiguador telescópico de holgura (en normal se ve sutil; en Rayos X brilla con anillos)
+      const cylEnd = x0 + span * 0.55;
+      s += cylX(x0 + 0.2, cylEnd, ym, 12.2, 1.35, M_SLACK, toneI, 0.75, 14);
+      s += cylX(cylEnd, x1 - 0.2, ym, 12.2, 0.72, M_BRASS, toneI, 0.65, 12);
+      if (k > 0.1) {
+        s += `<g opacity="${f(k)}">${cylX(x0 + 0.2, x1 - 0.2, ym, 17.8, 0.55, M_AMBER, toneI, 0.6, 10)}</g>`;
+      }
+      if (span >= 7) {
+        s += txRoof((x0 + x1) / 2, ym, 10.35, `+${item.ht}d HT`, 2.25, '#2b4d70', 800);
+      }
+      return act(`mod_${item.code}`, s);
+    }
+
+    // Conectores de precedencia en el slice X entre A -> B/C y entre D/E -> F
+    function renderJunctionSlice(xMid, ysList, critList, k) {
+      let s = '';
+      // Colector transversal entre carriles
+      const yMin = Math.min(...ysList), yMax = Math.max(...ysList);
+      s += rod([xMid, yMin, 13.5], [xMid, yMax, 13.5], 0.85, M_STEEL, toneI, 0.7, 0.85, 10);
+      if (k > 0.1) {
+        s += `<g opacity="${f(k)}">${rod([xMid, yMin, 17.8], [xMid, yMax, 17.8], 0.7, M_AMBER, toneI, 0.6, 0.7, 10)}</g>`;
+      }
+      for (let i = 0; i < ysList.length; i++) {
+        const y = ysList[i];
+        const mCol = critList[i] ? M_CRIT : M_SLACK;
+        s += cylX(xMid - 0.45, xMid + 0.45, y, 13.5, 1.5, mCol, toneI, 0.75, 12);
+      }
+      return s;
+    }
+
+    // Zócalo técnico graduado (x=6..109, y=13..63, z=4..9)
+    function renderTimelinePlinth(cpm, geo, st, k) {
+      const x0 = 6, x1 = 109, y0 = 13, y1 = 63, z0 = 4, z1 = 9;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderScale = () => {
+        let det = '';
+        // Líneas de guía de días sobre la cubierta del zócalo (z = 9.05)
+        const stepD = geo.Tscale <= 24 ? 2 : 4;
+        for (let t = 0; t <= geo.Tscale; t += stepD) {
+          const txp = geo.dayX(t);
+          det += line([[txp, 16.5, 9.06], [txp, 59.5, 9.06]], t === 0 || t === cpm.T ? 0.95 : 0.45);
+        }
+        // Regla graduada frontal (+y = 63)
+        if (vis([0, 1, 0])) {
+          det += shape([[13, y1 + 0.14, 4.8], [102, y1 + 0.14, 4.8], [102, y1 + 0.14, 8.3], [13, y1 + 0.14, 8.3]], '#fbf7ea', 0.75);
+          for (let t = 0; t <= geo.Tscale; t += stepD) {
+            const txp = geo.dayX(t);
+            det += line([[txp, y1 + 0.18, 7.2], [txp, y1 + 0.18, 8.3]], 0.7);
+            if (t === 0 || t % (stepD * 2) === 0 || t === cpm.T) {
+              det += txFrontY(txp, y1 + 0.28, 5.5, `${t}`, t === cpm.T ? 2.4 : 2.1, t === cpm.T ? '#8c2a19' : INK, 800);
+            }
+          }
+        }
+        // Regla graduada trasera (-y = 13) para 360°
+        if (vis([0, -1, 0])) {
+          det += shape([[13, y0 - 0.14, 4.8], [102, y0 - 0.14, 4.8], [102, y0 - 0.14, 8.3], [13, y0 - 0.14, 8.3]], '#fbf7ea', 0.75);
+          for (let t = 0; t <= geo.Tscale; t += stepD) {
+            const txp = geo.dayX(t);
+            det += line([[txp, y0 - 0.18, 7.2], [txp, y0 - 0.18, 8.3]], 0.7);
+            if (t === 0 || t % (stepD * 2) === 0 || t === cpm.T) {
+              det += txBackY(txp, y0 - 0.28, 5.5, `${t}`, t === cpm.T ? 2.4 : 2.1, t === cpm.T ? '#8c2a19' : INK, 800);
+            }
+          }
+        }
+        return det;
+      };
+
+      const renderInternalBus = () => {
+        let ins = '';
+        // Bus inferior de sincronía CPM bajo los dos carriles
+        ins += box(12, 23, 5.0, 102, 27, 6.8, M_EMERALD, toneI, 0.7);
+        ins += box(12, 49, 5.0, 102, 53, 6.8, M_EMERALD, toneI, 0.7);
+        ins += rod([100, 25, 6.0], [100, 51, 6.0], 0.85, M_COPPER, toneI, 0.7, 0.85, 10);
+        return ins;
+      };
+
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, BOARD, tone, 1.0)
+          + renderScale()
+          + hullInk(pts8, 1.9);
+      }
+      const nearA = 1 - 0.78 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, BOARD, 0.42 * k)
+        + `<g opacity="${f(k)}">${renderInternalBus()}</g>`
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, BOARD, tone, 0.9)}</g>`
+        + renderScale()
+        + hullInk(pts8, 1.9);
+    }
+
+    // Estación de arranque (x=7..11.5) y Estación de cierre PERT/CPM (x=101.8..106.8)
+    function renderEndDock(isStart, cpm, palMat, k) {
+      const x0 = isStart ? 7.0 : 101.8;
+      const x1 = isStart ? 11.5 : 106.8;
+      const y0 = 26, y1 = 50, z0 = 9, z1 = isStart ? 19.5 : 22.5;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderDetails = (alpha) => {
+        let det = '';
+        if (!isStart) {
+          // Consola digital PERT/CPM en cara +x, más placas en +y y -y para 360°
+          if (vis([1, 0, 0])) {
+            det += shape([[x1 + 0.15, 29, 12], [x1 + 0.15, 47, 12], [x1 + 0.15, 47, 20.5], [x1 + 0.15, 29, 20.5]], '#1d2a26', 0.9);
+            det += tx(x1 + 0.28, 38, 16.5, `T=${cpm.T}d`, 2.8, '#8af0ae', 800);
+            det += tx(x1 + 0.28, 38, 13.2, `95%:${cpm.T95.toFixed(1)}`, 2.15, '#f4b829', 700);
+          }
+          if (vis([0, 1, 0])) {
+            det += shape([[x0 + 0.6, y1 + 0.14, 12.5], [x1 - 0.6, y1 + 0.14, 12.5], [x1 - 0.6, y1 + 0.14, 19.5], [x0 + 0.6, y1 + 0.14, 19.5]], '#1d2a26', 0.7);
+            det += txFrontY((x0 + x1) / 2, y1 + 0.26, 15.2, `${cpm.T}d`, 2.0, '#8af0ae', 800);
+          }
+          if (vis([0, -1, 0])) {
+            det += shape([[x0 + 0.6, y0 - 0.14, 12.5], [x1 - 0.6, y0 - 0.14, 12.5], [x1 - 0.6, y0 - 0.14, 19.5], [x0 + 0.6, y0 - 0.14, 19.5]], '#1d2a26', 0.7);
+            det += txBackY((x0 + x1) / 2, y0 - 0.26, 15.2, `${cpm.T}d`, 2.0, '#8af0ae', 800);
+          }
+          det += txRoof((x0 + x1) / 2, 38, z1 + 0.1, `FIN`, 2.4, INK, 800);
+        } else {
+          det += txRoof((x0 + x1) / 2, 38, z1 + 0.1, `INICIO`, 2.05, INK, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const renderCore = () => box(x0 + 0.8, 31, 10.5, x1 - 0.8, 45, z1 - 2.0, M_EMERALD, toneI, 0.7);
+
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, palMat, tone, 0.95) + renderDetails(1) + hullInk(pts8, 1.7);
+      }
+      const nearA = 1 - 0.76 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.42 * k)
+        + `<g opacity="${f(k)}">${renderCore()}</g>`
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 0.85)}</g>`
+        + renderDetails(nearA)
+        + hullInk(pts8, 1.7);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeCPMScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const cpm = computeCPM(st);
+      const geo = timelineGeo(cpm);
+      const curDay = clampVal(Number(st.dayCursor) || 0, 0, cpm.T);
+      const gx = geo.dayX(curDay);
+
+      let s = '';
+      // 1. Plataforma base de madera
+      s += board(...CPM_BRD, WOOD);
+
+      // 2. Sombra del zócalo sobre la madera (recortada a CPM_BTOP)
+      s += clipTo(CPM_BTOP, castShadow([[6, 13, 4], [109, 63, 4], [6, 13, 9], [109, 63, 9]], 4));
+
+      // 3. Zócalo graduado
+      s += renderTimelinePlinth(cpm, geo, st, k);
+
+      // 4. Sombras suaves de módulos y pórtico proyectadas sobre el zócalo (z = 9)
+      const moduleShadows = [
+        [[geo.dayX(0), 31, 9], [geo.dayX(cpm.ef.A), 45, 9], [geo.dayX(0), 31, 19.5], [geo.dayX(cpm.ef.A), 45, 19.5]],
+        [[geo.dayX(cpm.es.B), 19, 9], [geo.dayX(cpm.ef.B), 31, 9], [geo.dayX(cpm.es.B), 19, 21.5], [geo.dayX(cpm.ef.B), 31, 21.5]],
+        [[geo.dayX(cpm.es.C), 45, 9], [geo.dayX(cpm.ef.C), 57, 9], [geo.dayX(cpm.es.C), 45, 21.5], [geo.dayX(cpm.ef.C), 57, 21.5]],
+        [[geo.dayX(cpm.es.D), 19, 9], [geo.dayX(cpm.ef.D), 31, 9], [geo.dayX(cpm.es.D), 19, 25], [geo.dayX(cpm.ef.D), 31, 25]],
+        [[geo.dayX(cpm.es.E), 45, 9], [geo.dayX(cpm.ef.E), 57, 9], [geo.dayX(cpm.es.E), 45, 22], [geo.dayX(cpm.ef.E), 57, 22]],
+        [[geo.dayX(cpm.es.F), 31, 9], [geo.dayX(cpm.ef.F), 45, 9], [geo.dayX(cpm.es.F), 31, 26], [geo.dayX(cpm.ef.F), 45, 26]],
+        [[gx - 1.8, 13.5, 9], [gx + 1.8, 62.5, 9], [gx - 1.8, 13.5, 36.5], [gx + 1.8, 62.5, 36.5]],
+      ];
+      s += `<g opacity="0.24">${clipTo(CPM_PLINTH_TOP, moduleShadows.map(pts => castShadow(pts, 9)).join(''))}</g>`;
+
+      // 5. Partes 3D estrictamente ordenadas con byDepth (cajas disjuntas para 360° limpio)
+      const parts = [];
+
+      // Rieles del pórtico (z = 9..11.2)
+      parts.push({
+        box: [[12, 14.2, 9], [103, 16.2, 11.2]],
+        svg: box(12, 14.2, 9, 103, 16.2, 11.2, DARK, toneI, 0.9)
+      });
+      parts.push({
+        box: [[12, 59.8, 9], [103, 61.8, 11.2]],
+        svg: box(12, 59.8, 9, 103, 61.8, 11.2, DARK, toneI, 0.9)
+      });
+
+      // Estaciones extremas (Inicio y Fin)
+      parts.push({
+        box: [[7.0, 26, 9], [11.5, 50, 19.5]],
+        svg: renderEndDock(true, cpm, palMat, k)
+      });
+      parts.push({
+        box: [[101.8, 26, 9], [106.8, 50, 22.5]],
+        svg: renderEndDock(false, cpm, palMat, k)
+      });
+
+      // Colectores de precedencia en cortes X = dayX(EF_A) y dayX(ES_F)
+      const xSplitA = geo.dayX(cpm.ef.A);
+      parts.push({
+        box: [[xSplitA - 0.35, 24, 9], [xSplitA + 0.35, 52, 19]],
+        svg: renderJunctionSlice(xSplitA, [25, 38, 51], [cpm.criticalEdges['A->B'], true, cpm.criticalEdges['A->C']], k)
+      });
+      const xJoinF = geo.dayX(cpm.es.F);
+      parts.push({
+        box: [[xJoinF - 0.35, 24, 9], [xJoinF + 0.35, 52, 19]],
+        svg: renderJunctionSlice(xJoinF, [25, 38, 51], [cpm.criticalEdges['D->F'], true, cpm.criticalEdges['E->F']], k)
+      });
+
+      // Los 6 módulos de actividades (A, B, C, D, E, F) con separación limpia en X
+      for (const item of cpm.items) {
+        const [ly0, ly1] = LANE_Y[item.lane];
+        const rawX0 = geo.dayX(item.es);
+        const rawX1 = geo.dayX(item.ef);
+        const x0 = item.code === 'A' ? rawX0 : rawX0 + 0.38;
+        const x1 = item.code === 'F' ? rawX1 : rawX1 - 0.38;
+        const zTop = item.code === 'F' ? 27.5 : (item.code === 'D' ? 25.6 : 24.5);
+        parts.push({
+          box: [[x0, ly0, 9], [x1, ly1, zTop]],
+          svg: renderModule3D(item, x0, x1, ly0, ly1, st, cpm, k)
+        });
+      }
+
+      // Canales físicos de holgura cuando D o E tienen HT > 0
+      if (cpm.ef.D < cpm.es.F) {
+        const sx0 = geo.dayX(cpm.ef.D) + 0.38;
+        const sx1 = geo.dayX(cpm.es.F) - 0.38;
+        if (sx1 > sx0 + 0.8) {
+          parts.push({
+            box: [[sx0, LANE_Y.top[0], 9], [sx1, LANE_Y.top[1], 18.5]],
+            svg: renderSlackChannel(cpm.itemMap.D, sx0, sx1, LANE_Y.top[0], LANE_Y.top[1], k)
+          });
+        }
+      }
+      if (cpm.ef.E < cpm.es.F) {
+        const sx0 = geo.dayX(cpm.ef.E) + 0.38;
+        const sx1 = geo.dayX(cpm.es.F) - 0.38;
+        if (sx1 > sx0 + 0.8) {
+          parts.push({
+            box: [[sx0, LANE_Y.bot[0], 9], [sx1, LANE_Y.bot[1], 18.5]],
+            svg: renderSlackChannel(cpm.itemMap.E, sx0, sx1, LANE_Y.bot[0], LANE_Y.bot[1], k)
+          });
+        }
+      }
+
+      // Pórtico móvil de progreso en 3 cajas disjuntas (torre trasera, torre delantera, puente superior)
+      // 1) Torre trasera (y = 13.5..17.5, z = 11.2..30.5)
+      const legBack = box(gx - 1.5, 13.8, 11.2, gx + 1.5, 17.2, 30.5, palMat, tone, 0.95)
+        + cylX(gx - 2.2, gx + 2.2, 15.5, 11.8, 1.0, DARK, toneI, 0.7, 12);
+      parts.push({
+        box: [[gx - 2.2, 13.5, 11.2], [gx + 2.2, 17.5, 30.5]],
+        svg: act('portico', legBack)
+      });
+
+      // 2) Torre delantera (y = 58.5..62.5, z = 11.2..30.5)
+      const legFront = box(gx - 1.5, 58.8, 11.2, gx + 1.5, 62.2, 30.5, palMat, tone, 0.95)
+        + cylX(gx - 2.2, gx + 2.2, 60.5, 11.8, 1.0, DARK, toneI, 0.7, 12);
+      parts.push({
+        box: [[gx - 2.2, 58.5, 11.2], [gx + 2.2, 62.5, 30.5]],
+        svg: act('portico', legFront)
+      });
+
+      // 3) Puente superior del pórtico + cabezal escáner (z = 30.5..37.5, por encima de todo)
+      const renderBridge = () => {
+        const bx0 = gx - 1.6, bx1 = gx + 1.6, by0 = 13.5, by1 = 62.5, bz0 = 30.5, bz1 = 33.8;
+        let br = '';
+        if (k <= 0.02) {
+          br += box(bx0, by0, bz0, bx1, by1, bz1, palMat, tone, 1.0);
+        } else {
+          const nearA = 1 - 0.75 * k;
+          br += boxFarFaces(bx0, by0, bz0, bx1, by1, bz1, palMat, 0.42 * k)
+            + `<g opacity="${f(k)}">${rod([gx, 16, 32.1], [gx, 60, 32.1], 0.85, M_AMBER, toneI, 0.7, 0.85, 10)}</g>`
+            + `<g opacity="${f(nearA)}">${box(bx0, by0, bz0, bx1, by1, bz1, palMat, tone, 0.9)}</g>`
+            + hullInk(ptsOfBox(bx0, by0, bz0, bx1, by1, bz1), 1.6);
+        }
+        // Cabezal lector del pórtico con marcador de día
+        br += box(gx - 3.6, 31, 33.8, gx + 3.6, 45, 37.2, DARK, toneI, 0.9);
+        br += txRoof(gx, 38, 37.3, `t=${curDay.toFixed(1)}d`, 2.35, '#8af0ae', 800);
+        if (vis([0, 1, 0])) br += txFrontY(gx, 45.2, 34.7, `DÍA ${Math.round(curDay)}`, 1.75, '#f4b829', 800);
+        if (vis([0, -1, 0])) br += txBackY(gx, 30.8, 34.7, `DÍA ${Math.round(curDay)}`, 1.75, '#f4b829', 800);
+        return act('portico', br);
+      };
+      parts.push({
+        box: [[gx - 3.6, 13.5, 30.5], [gx + 3.6, 62.5, 37.5]],
+        svg: renderBridge()
+      });
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Diagrama vivo SVG: Red AON + Gantt con Holguras ---------- */
+    function buildLiveDiagrams(st) {
+      const cpm = computeCPM(st);
+      const curDay = clampVal(Number(st.dayCursor) || 0, 0, cpm.T);
+
+      // Panel Izquierdo (x: 10..366, y: 8..246) — Red AON
+      const NW = 62, NH = 50;
+      const nodePos = {
+        A: { x: 22,  y: 110 },
+        B: { x: 110, y: 50  },
+        D: { x: 200, y: 50  },
+        C: { x: 110, y: 170 },
+        E: { x: 200, y: 170 },
+        F: { x: 288, y: 110 },
+      };
+
+      const arrowsSvg = EDGES.map(([u, v]) => {
+        const pU = nodePos[u], pV = nodePos[v];
+        const x1 = pU.x + NW;
+        const y1 = pU.y + NH / 2;
+        const x2 = pV.x;
+        const y2 = pV.y + NH / 2;
+        // Ajuste ligero vertical para salidas/entradas diagonales limpias
+        const dy1 = (y2 < y1) ? -8 : (y2 > y1 ? 8 : 0);
+        const dy2 = (y2 < y1) ? 4 : (y2 > y1 ? -4 : 0);
+        const sx = x1 + 1, sy = y1 + dy1;
+        const ex = x2 - 2, ey = y2 + dy2;
+        const isCrit = cpm.criticalEdges[`${u}->${v}`];
+        const col = isCrit ? '#8c2a19' : '#8f8779';
+        const sw = isCrit ? '2.4' : '1.4';
+        const marker = isCrit ? 'url(#cpmArrCrit)' : 'url(#cpmArrNorm)';
+        const cls = isCrit ? 'flow-anim' : '';
+        return `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${sw}" marker-end="${marker}" class="${cls}"/>`;
+      }).join('');
+
+      const nodesSvg = cpm.items.map(it => {
+        const pos = nodePos[it.code];
+        const isSel = st.selectedAct === it.code;
+        const borderC = it.crit ? '#8c2a19' : '#3d638c';
+        const headBg = it.crit ? '#f7dfd9' : '#e3edf7';
+        const bodyBg = isSel ? '#fff6dc' : '#ffffff';
+        const sw = isSel ? '2.4' : (it.crit ? '1.8' : '1.3');
+        const cx = pos.x + NW / 2;
+        return `
+          <g class="pfd-node" data-actid="${it.code}">
+            <rect x="${pos.x}" y="${pos.y}" width="${NW}" height="${NH}" rx="4" fill="${bodyBg}" stroke="${borderC}" stroke-width="${sw}"/>
+            <path d="M ${pos.x + 1} ${pos.y + 14} L ${pos.x + NW - 1} ${pos.y + 14} L ${pos.x + NW - 1} ${pos.y + 4} Q ${pos.x + NW - 1} ${pos.y + 1} ${pos.x + NW - 4} ${pos.y + 1} L ${pos.x + 4} ${pos.y + 1} Q ${pos.x + 1} ${pos.y + 1} ${pos.x + 1} ${pos.y + 4} Z" fill="${headBg}"/>
+            <line x1="${pos.x}" y1="${pos.y + 14}" x2="${pos.x + NW}" y2="${pos.y + 14}" stroke="${borderC}" stroke-width="0.9"/>
+            <line x1="${pos.x}" y1="${pos.y + 36}" x2="${pos.x + NW}" y2="${pos.y + 36}" stroke="${borderC}" stroke-width="0.8"/>
+
+            <text x="${pos.x + 4}" y="${pos.y + 10.5}" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#6c6558">${it.es}</text>
+            <text x="${cx}" y="${pos.y + 10.8}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="${borderC}">${it.code}</text>
+            <text x="${pos.x + NW - 4}" y="${pos.y + 10.5}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#6c6558">${it.ef}</text>
+
+            <text x="${cx}" y="${pos.y + 23.2}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="600" fill="#6c6558">${it.short}</text>
+            <text x="${cx}" y="${pos.y + 33}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#231e16">d = ${it.d}d</text>
+
+            <text x="${pos.x + 4}" y="${pos.y + 46}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#6c6558">${it.ls}</text>
+            <text x="${cx}" y="${pos.y + 46}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="${it.crit ? '#8c2a19' : '#2f5b88'}">HT=${it.ht}</text>
+            <text x="${pos.x + NW - 4}" y="${pos.y + 46}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#6c6558">${it.lf}</text>
+          </g>
+        `;
+      }).join('');
+
+      // Panel Derecho (x: 378..730, y: 8..246) — Gantt + Holgura Total
+      const maxT = Math.max(24, Math.ceil(cpm.T95) + 2);
+      const gx0 = 418, gx1 = 682;
+      const mapGX = t => gx0 + (clampVal(t, 0, maxT) / maxT) * (gx1 - gx0);
+
+      // Rejilla temporal vertical
+      const gStep = maxT <= 24 ? 4 : 5;
+      let gGridSvg = '';
+      for (let t = 0; t <= maxT; t += gStep) {
+        const px = mapGX(t);
+        gGridSvg += `<line x1="${px.toFixed(1)}" y1="52" x2="${px.toFixed(1)}" y2="210" stroke="#e4dfd2" stroke-width="0.9"/>`;
+        gGridSvg += `<line x1="${px.toFixed(1)}" y1="210" x2="${px.toFixed(1)}" y2="214" stroke="#231e16" stroke-width="1"/>`;
+        gGridSvg += `<text x="${px.toFixed(1)}" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="600" fill="#6c6558">${t}</text>`;
+      }
+
+      const xTproj = mapGX(cpm.T);
+      const xT95 = mapGX(cpm.T95);
+
+      const ganttRowsSvg = cpm.items.map((it, idx) => {
+        const ry = 56 + idx * 25;
+        const bx = mapGX(it.es);
+        const bxEnd = mapGX(it.ef);
+        const bw = Math.max(4, bxEnd - bx);
+        const fillCol = it.crit ? '#cf5038' : '#4c749e';
+        const strokeCol = it.crit ? '#8c2a19' : '#2d4d6e';
+        const isSel = st.selectedAct === it.code;
+
+        let row = `<g class="pfd-node" data-actid="${it.code}">`;
+        row += `<text x="396" y="${ry + 11.5}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${it.crit ? '#8c2a19' : '#231e16'}">${it.code}</text>`;
+        // Fondo guía suave de fila
+        row += `<rect x="${gx0}" y="${ry + 2}" width="${gx1 - gx0}" height="14" rx="2" fill="${isSel ? '#f4ecd5' : '#f3efe4'}" fill-opacity="0.65"/>`;
+        // Barra principal [ES, EF]
+        row += `<rect x="${bx.toFixed(1)}" y="${ry}" width="${bw.toFixed(1)}" height="18" rx="3" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${isSel ? 1.8 : 1.1}"/>`;
+        if (bw >= 20) {
+          row += `<text x="${(bx + bw / 2).toFixed(1)}" y="${ry + 12}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#ffffff">${it.d}d</text>`;
+        } else if (it.ht === 0) {
+          row += `<text x="${(bxEnd + 4).toFixed(1)}" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#8c2a19">${it.d}d</text>`;
+        }
+
+        // Extensión de Holgura Total [EF, LF] si HT > 0
+        if (it.ht > 0) {
+          const sxEnd = mapGX(it.lf);
+          const swSlack = Math.max(2, sxEnd - bxEnd);
+          row += `<rect x="${bxEnd.toFixed(1)}" y="${ry + 2}" width="${swSlack.toFixed(1)}" height="14" rx="2" fill="#6a93bd" fill-opacity="0.18" stroke="#4c749e" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+          if (swSlack >= 24) {
+            row += `<text x="${((bxEnd + sxEnd) / 2).toFixed(1)}" y="${ry + 11.8}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="800" fill="#2f5b88">+${it.ht}d</text>`;
+          }
+          row += `<text x="688" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="800" fill="#2f5b88">HT=+${it.ht}d</text>`;
+        } else {
+          // Etiqueta limpia al extremo derecho en columna reservada
+          row += `<text x="688" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#8c2a19">HT=0</text>`;
+        }
+        row += `</g>`;
+        return row;
+      }).join('');
+
+      const xCur = mapGX(curDay);
+
+      return `
+        <div class="cpm-extra-head">
+          <span class="cpm-extra-title">Red AON (ES/EF/LS/LF) vs. Diagrama de Gantt y Holguras</span>
+          <span class="cpm-extra-badge ${cpm.bothCritical ? 'tie' : ''}">Ruta Crítica: ${cpm.cpLabel} · T = ${cpm.T} d · T₉₅ = ${cpm.T95.toFixed(1)} d</span>
+        </div>
+
+        <svg class="cpm-svg" viewBox="0 0 740 254" role="img" aria-label="Diagrama lado a lado de red AON y diagrama de Gantt con holguras">
+          <defs>
+            <marker id="cpmArrCrit" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8c2a19"/>
+            </marker>
+            <marker id="cpmArrNorm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8f8779"/>
+            </marker>
+          </defs>
+
+          <!-- Panel Izquierdo: Red AON -->
+          <rect x="10" y="8" width="356" height="238" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">RED AON (ACTIVIDAD EN NODO)</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="600" fill="#6c6558">Arriba: ES | Código | EF · Abajo: LS | HT | LF</text>
+          ${arrowsSvg}
+          ${nodesSvg}
+          <text x="188" y="237" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="600" fill="#6c6558">Clic en un nodo para inspeccionar · Rojo = HT 0</text>
+
+          <!-- Panel Derecho: Gantt + Holgura -->
+          <rect x="378" y="8" width="352" height="238" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="388" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">DIAGRAMA DE GANTT + HOLGURA (HT)</text>
+          <text x="388" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="600" fill="#2f5b88">T = ${cpm.T} d · T₉₅ PERT = ${cpm.T95.toFixed(1)} d (σ_CP = ${cpm.sigmaCP.toFixed(2)} d)</text>
+
+          ${gGridSvg}
+          <line x1="${gx0}" y1="210" x2="${gx1}" y2="210" stroke="#231e16" stroke-width="1.1"/>
+          ${ganttRowsSvg}
+
+          <!-- Línea vertical T_proj -->
+          <line x1="${xTproj.toFixed(1)}" y1="50" x2="${xTproj.toFixed(1)}" y2="210" stroke="#8c2a19" stroke-width="1.3" stroke-dasharray="4 3"/>
+          <text x="${xTproj.toFixed(1)}" y="47" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#8c2a19">T=${cpm.T}d</text>
+
+          <!-- Línea vertical PERT T_95 -->
+          <line x1="${xT95.toFixed(1)}" y1="52" x2="${xT95.toFixed(1)}" y2="210" stroke="#24573e" stroke-width="1.1" stroke-dasharray="2 3"/>
+          <text x="${(xT95 + 4).toFixed(1)}" y="207" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#24573e">95%</text>
+
+          <!-- Cursor de simulación si dayCursor > 0 -->
+          ${curDay > 0.05 ? `
+            <line x1="${xCur.toFixed(1)}" y1="50" x2="${xCur.toFixed(1)}" y2="210" stroke="#d49c1f" stroke-width="1.8"/>
+            <circle cx="${xCur.toFixed(1)}" cy="52" r="3" fill="#f4b829" stroke="#231e16" stroke-width="0.9"/>
+          ` : ''}
+
+          <text x="554" y="238" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="600" fill="#6c6558">Días del proyecto · ┆ Rojo T_proj · ┆ Verde T₉₅ PERT</text>
+        </svg>
+
+        <div class="cpm-check-strip">
+          <div class="cpm-check-pill crit">
+            <strong>Ruta Crítica Activa (HT = 0)</strong>
+            ${cpm.cpLabel} · B+D = ${cpm.lenTop} d vs. C+E = ${cpm.lenBot} d
+          </div>
+          <div class="cpm-check-pill">
+            <strong>Incertidumbre PERT Referencial (±36%)</strong>
+            σ_CP = √(${cpm.varCP.toFixed(2)}) = ${cpm.sigmaCP.toFixed(2)} d → T₉₅ = ${cpm.T95.toFixed(1)} días
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado Inicial ---------- */
+    const initState = {
+      pal: 'mustard',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      dA: 4,
+      dB: 6,
+      dC: 3,
+      dD: 5,
+      dE: 4,
+      dF: 3,
+      dayCursor: 0,
+      simActive: false,
+      simRun: 0,
+      selectedAct: null,
+      userInteracted: false,
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's5_03_cpm',
+      semester: 'Semestre 5 · Investigación de Operaciones I',
+      stepLabel: 'Pieza 3 de 3',
+      title: 'Redes de Proyectos: Ruta Crítica (CPM) y Holguras',
+      subtitle: 'Calcula fechas tempranas y tardías (ES/EF/LS/LF), identifica las tareas sin holgura y comprende cuándo cambia la ruta crítica.',
+      intuition: 'Acelerar una actividad que tiene holgura no recorta ni un solo día la fecha de entrega del proyecto. Solo comprimir la Ruta Crítica (HT = 0) reduce la duración total… hasta que otra rama paralela alcanza el mismo tiempo y también se vuelve crítica.',
+      prev: { label: 'Pieza 8 · Transporte y Asignación', href: '02-transporte-asignacion.html' },
+      next: { label: 'Pieza 10 · Teoría de Colas', href: '../semestre-06/01-teoria-colas.html' },
+      getUI: () => ui,
+
+      params: ACT_DEFS.map(def => ({
+        key: def.param,
+        label: `${def.code} · ${def.name} (${def.param})`,
+        min: def.min,
+        max: def.max,
+        step: 1,
+        unit: 'd',
+        format: v => `${Number(v).toFixed(0)} d`,
+        onChange: (st) => {
+          st.userInteracted = true;
+          const cpm = computeCPM(st);
+          if ((st.dayCursor || 0) > cpm.T) st.dayCursor = cpm.T;
+        }
+      })),
+
+      lessons: [
+        {
+          id: 'l1_ruta_critica',
+          title: 'Identificar la Ruta Crítica (HT = 0)',
+          summary: 'La secuencia más larga de inicio a fin fija la duración mínima del proyecto.',
+          body: `
+            <p>En una red AON, el <strong>pase hacia adelante</strong> (<code>ES</code>, <code>EF</code>) acumula tiempos tomando el máximo de las predecesoras en los puntos de convergencia (<code>F</code> espera tanto a <code>D</code> como a <code>E</code>).</p>
+            <p>El <strong>pase hacia atrás</strong> (<code>LS</code>, <code>LF</code>) muestra qué tareas tienen holgura total <code>HT = LS − ES = 0</code>. En el caso base, <code>A–B–D–F</code> suma <strong>18 días</strong> sin un solo día de margen.</p>
+          `,
+          buttonLabel: 'Cargar caso base (18 días)',
+          apply: (st, uiRef) => {
+            simAnimId++;
+            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
+            st.dayCursor = 0; st.simActive = false; st.selectedAct = null;
+            if (uiRef) uiRef.setXR(false);
+          },
+          challengeTitle: 'Reto 1 · Recorre la ruta crítica',
+          challengeText: 'Pulsa <strong>Simular avance del proyecto</strong> en la maqueta 3D para que el pórtico recorra los <code>18 días</code> y observa en el Gantt y en 3D cómo <code>A–B–D–F</code> encadena bloques sin huecos.',
+          check: st => (st.simRun || 0) >= 1,
+          feedback: st => {
+            const cpm = computeCPM(st);
+            return `Simulaciones ejecutadas: ${st.simRun || 0}/1 · Ruta crítica actual: ${cpm.cpLabel} (${cpm.T} d)`;
+          }
+        },
+        {
+          id: 'l2_holgura_inutil',
+          title: 'Qué ocurre si aceleras una tarea con holgura',
+          summary: 'Comprimir C o E cuando tienen HT > 0 no recorta ni un día la entrega final.',
+          body: `
+            <p>En el caso base, la rama eléctrica <code>A–C–E–F</code> suma <code>14 días</code> frente a <code>18 días</code> de <code>A–B–D–F</code>: tanto <code>C</code> como <code>E</code> tienen <code>HT = 4 d</code> (y <code>E</code> tiene además holgura libre <code>HL = 4 d</code>).</p>
+            <p>Si gastas recursos acelerando <code>C</code> o <code>E</code>, solo agrandas el <strong>canal físico de holgura</strong> azul antes de <code>F</code>; la entrega sigue clavada por <code>B–D</code>.</p>
+          `,
+          buttonLabel: 'Reiniciar a caso base (HT = 4 d en C y E)',
+          apply: (st, uiRef) => {
+            simAnimId++;
+            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
+            st.dayCursor = 0; st.simActive = false; st.selectedAct = 'E';
+            if (uiRef) uiRef.setXR(false);
+          },
+          challengeTitle: 'Reto 2 · Acelera una tarea no crítica',
+          challengeText: 'Sin reducir <code>B</code> (<code>≥ 6 d</code>) ni <code>D</code> (<code>≥ 5 d</code>), baja <code>dC ≤ 2 d</code> o <code>dE ≤ 2 d</code> y comprueba en el Gantt que la duración total <code>T</code> permanece exactamente igual.',
+          check: st => {
+            const cpm = computeCPM(st);
+            return (st.dC <= 2 || st.dE <= 2) && cpm.ht.C > 0 && cpm.ht.E > 0 && st.dB >= 6 && st.dD >= 5;
+          },
+          feedback: st => {
+            const cpm = computeCPM(st);
+            return `dC=${st.dC}d, dE=${st.dE}d · HT(C,E)=${cpm.ht.E}d · B+D=${cpm.lenTop}d · T_proj=${cpm.T}d (meta: C o E ≤ 2d con B≥6, D≥5)`;
+          }
+        },
+        {
+          id: 'l3_cambio_ruta',
+          title: 'Cambio de Ruta Crítica',
+          summary: 'Un retraso que supera la holgura convierte a la rama alterna en cuello de botella.',
+          body: `
+            <p>La holgura total <code>HT = 4 d</code> indica el retraso máximo tolerable en <code>C</code> o <code>E</code> antes de atrasar el proyecto entero.</p>
+            <p>Activa <strong>Rayos X</strong> para ver las tuberías internas de ida/retorno y los amortiguadores de holgura; luego retrasa <code>E</code> en <code>+5 d</code> para observar cómo el canal libre desaparece de la rama inferior y salta a la superior.</p>
+          `,
+          buttonLabel: 'Preparar vista Rayos X (caso base)',
+          apply: (st, uiRef) => {
+            simAnimId++;
+            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
+            st.dayCursor = 0; st.simActive = false; st.selectedAct = 'E';
+            if (uiRef) uiRef.setXR(true);
+          },
+          challengeTitle: 'Reto 3 · Invierte la Ruta Crítica con Rayos X',
+          challengeText: 'Con <strong>Rayos X</strong> activado, sube <code>dE ≥ 8 d</code> (o pulsa <strong>Simular retraso en E (+5 d)</strong>) hasta que la rama eléctrica <code>A–C–E–F</code> se vuelva crítica (<code>HT_E = 0</code> y <code>HT_B &gt; 0</code>).',
+          check: st => {
+            const cpm = computeCPM(st);
+            return st.xr > 0.5 && cpm.ht.E === 0 && cpm.ht.B > 0;
+          },
+          feedback: st => {
+            const cpm = computeCPM(st);
+            return `Rayos X: ${st.xr > 0.5 ? 'activo' : 'apagado'} · C+E=${cpm.lenBot}d (HT_E=${cpm.ht.E}d) vs B+D=${cpm.lenTop}d (HT_B=${cpm.ht.B}d)`;
+          }
+        },
+        {
+          id: 'l4_crashing',
+          title: 'Reto de compresión (Crashing) a ≤ 15 días',
+          summary: 'Al acortar la ruta crítica, la rama paralela puede empatar y volverse crítica también.',
+          body: `
+            <p>Supón que Cimentación (<code>dA ≥ 4</code>) y Pruebas (<code>dF ≥ 3</code>) son inamovibles por fraguado y normativa. Necesitas entregar la planta en <strong>15 días o menos</strong>.</p>
+            <p>Si solo comprimes <code>B</code> al mínimo (<code>2 d</code>), <code>B+D</code> baja a <code>7 d</code>… ¡y empata con <code>C+E = 7 d</code>! A partir de ahí, seguir bajando <code>B</code> o <code>D</code> exige vigilar ambas ramas.</p>
+          `,
+          buttonLabel: 'Cargar caso base para Crashing (18 d)',
+          apply: (st, uiRef) => {
+            simAnimId++;
+            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
+            st.dayCursor = 0; st.simActive = false; st.selectedAct = null;
+            if (uiRef) uiRef.setXR(false);
+          },
+          challengeTitle: 'Reto 4 · Meta T_proj ≤ 15 días',
+          challengeText: 'Manteniendo <code>dA ≥ 4 d</code> y <code>dF ≥ 3 d</code>, comprime las actividades necesarias hasta lograr <strong><code>T_proj ≤ 15 días</code></strong>.',
+          check: st => {
+            const cpm = computeCPM(st);
+            return st.dA >= 4 && st.dF >= 3 && cpm.T <= 15;
+          },
+          feedback: st => {
+            const cpm = computeCPM(st);
+            return `T actual = ${cpm.T} d (meta ≤ 15 d) · dA=${st.dA}d (≥4), dF=${st.dF}d (≥3) · B+D=${cpm.lenTop}d vs C+E=${cpm.lenBot}d`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const cpm = computeCPM(st);
+        const rows = cpm.items.map(it => `
+          <tr class="${it.crit ? 'is-crit' : 'has-slack'}">
+            <td>${it.code}</td>
+            <td>${it.d}</td>
+            <td>${it.es}</td>
+            <td>${it.ef}</td>
+            <td>${it.ls}</td>
+            <td>${it.lf}</td>
+            <td class="ht-cell">${it.ht}</td>
+            <td>${it.hl}</td>
+          </tr>
+        `).join('');
+
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Modelo CPM + PERT</div>
+            <div>Pase adelante: <code>ES_i = máx(EF_pred)</code>, <code>EF_i = ES_i + d_i</code></div>
+            <div>Pase atrás: <code>LF_i = mín(LS_suc)</code>, <code>LS_i = LF_i − d_i</code></div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Holgura Total y Libre:</strong><br>
+              <code>HT_i = LS_i − ES_i</code> · <code>HL_i = mín(ES_suc) − EF_i</code><br>
+              Crítica si <code>HT_i = 0</code> (sin margen antes de atrasar <code>T_proj</code>).
+            </div>
+            <div class="formula-var">
+              <strong>2. PERT referencial (±36% rango, σ_i = 0.12·d_i):</strong><br>
+              <code>V_CP = Σ σ_i² = ${cpm.varCP.toFixed(2)}</code> → <code>σ_CP = √V_CP = ${cpm.sigmaCP.toFixed(2)} d</code><br>
+              <code>T₉₅ = T + 1.645·σ_CP = ${cpm.T} + ${(1.645 * cpm.sigmaCP).toFixed(2)} = <strong>${cpm.T95.toFixed(1)} d</strong></code>
+            </div>
+          </div>
+          <table class="cpm-table" aria-label="Tabla de tiempos CPM">
+            <thead>
+              <tr><th>Act</th><th>d</th><th>ES</th><th>EF</th><th>LS</th><th>LF</th><th>HT</th><th>HL</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Duración <span class="sym">T_proj</span></div>
+              <div class="v">${cpm.T} d</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Desvío <span class="sym">σ_CP</span></div>
+              <div class="v">${cpm.sigmaCP.toFixed(2)} d</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Entrega 95% (<span class="sym">T₉₅</span>)</div>
+              <div class="v">${cpm.T95.toFixed(1)} d</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Holgura rama alt.</div>
+              <div class="v">${cpm.altSlack} d</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const cpm = computeCPM(st);
+        if (cpm.bothCritical) {
+          return `<strong>Doble Ruta Crítica empatada (T = ${cpm.T} d):</strong> ambas ramas paralelas suman exactamente <code>${cpm.lenTop} días</code> (<code>B+D = ${cpm.lenTop} d</code> y <code>C+E = ${cpm.lenBot} d</code>), por lo que <strong>las 6 actividades tienen HT = 0</strong>. Para acortar un día más, debes comprimir ambas ramas o una tarea común (<code>A</code> o <code>F</code>). Entrega al 95% PERT: <code>${cpm.T95.toFixed(1)} d</code>.`;
+        }
+        const critBranchName = cpm.topIsCrit ? 'B–D (Estructura + Máquina)' : 'C–E (Tablero + PLC)';
+        const slackBranchName = cpm.topIsCrit ? 'C–E (rama eléctrica)' : 'B–D (rama mecánica)';
+        const leadSlackAct = cpm.topIsCrit ? cpm.itemMap.C : cpm.itemMap.B;
+        const tailSlackAct = cpm.topIsCrit ? cpm.itemMap.E : cpm.itemMap.D;
+        const slackUnit = cpm.altSlack === 1 ? 'día' : 'días';
+        return `<strong>Ruta Crítica ${cpm.cpLabel} (T = ${cpm.T} días):</strong> la rama <code>${critBranchName}</code> dicta el ritmo con <code>HT = 0</code>. La rama alterna <code>${slackBranchName}</code> tiene <strong>${cpm.altSlack} ${slackUnit} de holgura total</strong> (<code>${leadSlackAct.code}</code> tiene <code>HL = ${leadSlackAct.hl} d</code> y <code>${tailSlackAct.code}</code> tiene <code>HL = ${tailSlackAct.hl} d</code>). Con incertidumbre PERT (<code>σ_CP = ${cpm.sigmaCP.toFixed(2)} d</code>), la fecha al 95% de confianza es <strong>${cpm.T95.toFixed(1)} días</strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_ht_vs_hl',
+          q: 'En el caso base (T = 18 d), C (Tablero Eléctrico) tiene HT = 4 d y HL = 0 d, mientras E (Cableado PLC) tiene HT = 4 d y HL = 4 d. ¿Qué distingue a ambas holguras?',
+          options: [
+            'HT = 4 d indica cuánto puede retrasarse la actividad sin atrasar el proyecto final (F), mientras HL = 0 d en C significa que cualquier retraso en C empuja de inmediato el ES de su sucesora E.',
+            'C pertenece a la ruta crítica porque su HL = 0, aunque su HT sea 4 días.',
+            'HT se calcula en el pase hacia adelante y HL no depende de las fechas tempranas de las sucesoras.'
+          ],
+          answer: 0,
+          explain: 'La holgura libre HL = mín(ES_suc) − EF mide el margen sin tocar el ES de la siguiente tarea (C entra justo cuando empieza E, HL=0; E llega 4 días antes que D a F, HL=4). La holgura total HT = LS − ES mide el margen antes de retrasar todo el proyecto.'
+        },
+        {
+          id: 'q2_no_critica',
+          q: 'Si pagas horas extra para recortar la actividad no crítica E (HT = 4 d) de 4 días a 2 días, ¿cuánto se reduce la duración total del proyecto (18 días)?',
+          options: [
+            'Se reduce 2 días (baja a 16 días) porque cada hora ahorrada en planta recorta el plazo final.',
+            'Se reduce 1 día al promediar las dos ramas paralelas.',
+            '0 días: el proyecto sigue en 18 días porque la ruta crítica A–B–D–F no cambió y solo aumentó la holgura de E a 6 días.'
+          ],
+          answer: 2,
+          explain: 'Las tareas con HT > 0 no gobiernan el cuello de botella temporal: comprimir una rama que ya llega sobrada antes de F solo desperdicia presupuesto.'
+        },
+        {
+          id: 'q3_empate_ramas',
+          q: 'Tras comprimir B y D, la rama superior (B+D) empata en 7 días con la rama eléctrica (C+E = 7 días). Para recortar el proyecto 1 día adicional sin tocar A ni F, ¿qué debes hacer?',
+          options: [
+            'Comprimir únicamente B una vez más, porque históricamente era la rama crítica.',
+            'Comprimir simultáneamente al menos 1 día en la rama B–D y al menos 1 día en la rama C–E, porque ambas son críticas ahora.',
+            'Sumar 1 día de holgura ficticia a C para romper el empate.'
+          ],
+          answer: 1,
+          explain: 'Cuando dos ramas paralelas empatan, ambas tienen HT = 0 (doble ruta crítica). Reducir solo una deja a la otra fijando el mismo máximo en el nodo de convergencia F.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: 'A',
+          name: 'Cimentación (pred: —)',
+          role: 'Estación inicial de obra civil; alimenta en paralelo a Estructura (B) y Tablero (C). Siempre crítica (HT = 0).',
+          focus: (st, uiRef) => {
+            const cpm = computeCPM(st); const it = cpm.itemMap.A;
+            st.selectedAct = 'A';
+            uiRef.camTo(28, 35);
+            uiRef.flash(`A Cimentación (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+          }
+        },
+        {
+          badge: 'B',
+          name: 'Estructura (pred: A)',
+          role: 'Pórticos metálicos en el carril superior; precede a Montaje Máquina (D).',
+          focus: (st, uiRef) => {
+            const cpm = computeCPM(st); const it = cpm.itemMap.B;
+            st.selectedAct = 'B';
+            uiRef.camTo(38, 36);
+            uiRef.flash(`B Estructura (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+          }
+        },
+        {
+          badge: 'C',
+          name: 'Tablero Eléctrico (pred: A)',
+          role: 'Armario de potencia en el carril inferior; alimenta a Cableado PLC (E) con HL = 0.',
+          focus: (st, uiRef) => {
+            const cpm = computeCPM(st); const it = cpm.itemMap.C;
+            st.selectedAct = 'C';
+            uiRef.camTo(52, 34);
+            uiRef.flash(`C Tablero (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d · HL=${it.hl}d`);
+          }
+        },
+        {
+          badge: 'D',
+          name: 'Montaje Máquina (pred: B)',
+          role: 'Instalación de husillo y prensa en el carril superior; converge en Pruebas (F).',
+          focus: (st, uiRef) => {
+            const cpm = computeCPM(st); const it = cpm.itemMap.D;
+            st.selectedAct = 'D';
+            uiRef.camTo(42, 35);
+            uiRef.flash(`D Máquina (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+          }
+        },
+        {
+          badge: 'E',
+          name: 'Cableado PLC (pred: C)',
+          role: 'Tendido de control en el carril inferior; muestra el canal físico de holgura antes de F cuando HT > 0.',
+          focus: (st, uiRef) => {
+            const cpm = computeCPM(st); const it = cpm.itemMap.E;
+            st.selectedAct = 'E';
+            uiRef.camTo(56, 33);
+            uiRef.flash(`E Cableado PLC (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+          }
+        },
+        {
+          badge: 'F',
+          name: 'Pruebas y Arranque (pred: D, E)',
+          role: 'Convergencia final: espera a máx(EF_D, EF_E) para fijar la duración total T_proj.',
+          focus: (st, uiRef) => {
+            const cpm = computeCPM(st); const it = cpm.itemMap.F;
+            st.selectedAct = 'F';
+            uiRef.camTo(62, 34);
+            uiRef.flash(`F Pruebas (${it.d}d): ES=${it.es} · EF=${it.ef} (T_proj=${cpm.T}d) · HT=${it.ht}d`);
+          }
+        },
+        {
+          badge: '07',
+          name: 'Pórtico móvil y tuberías (Rayos X)',
+          role: 'Escáner longitudinal de avance diario y conductos internos ES/EF, LS/LF y amortiguadores de holgura.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(45, 36);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X: tubería superior ES/EF, retorno inferior LS/LF y amortiguador HT');
+          }
+        }
+      ],
+    });
+
+    /* ---------- Delegación de clic en Red AON y Gantt (extraHTML) ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', (e) => {
+        const node = e.target.closest('[data-actid]');
+        if (!node || !ui) return;
+        const code = node.dataset.actid;
+        const cpm = computeCPM(ui.st);
+        const it = cpm.itemMap[code];
+        if (!it) return;
+        ui.st.selectedAct = code;
+        ui.flash(`${it.code} ${it.name} (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d · HL=${it.hl}d`);
+        ui.render();
+      });
+    }
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeCPMScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: CPM_BOUNDS,
+      inside: st => {
+        const cpm = computeCPM(st);
+        const geo = timelineGeo(cpm);
+        const out = [
+          { at: [geo.dayX((cpm.es.A + cpm.ef.A) / 2), 38, 18], text: 'IDA ES/EF', on: true },
+          { at: [geo.dayX((cpm.es.B + cpm.ef.B) / 2), 25, 13], text: 'RETORNO LS/LF', on: cpm.topIsCrit },
+        ];
+        if (cpm.ht.E > 0) {
+          out.push({ at: [geo.dayX((cpm.ef.E + cpm.es.F) / 2), 51, 13], text: `AMORTIG. HT ${cpm.ht.E}D`, on: true });
+        } else if (cpm.ht.D > 0) {
+          out.push({ at: [geo.dayX((cpm.ef.D + cpm.es.F) / 2), 25, 13], text: `AMORTIG. HT ${cpm.ht.D}D`, on: true });
+        }
+        out.push({ at: [geo.dayX(clampVal(st.dayCursor || 0, 0, cpm.T)), 38, 34], text: 'ESCANER DIA', on: !!st.simActive });
+        out.push({ at: [geo.dayX((cpm.es.F + cpm.ef.F) / 2), 38, 24], text: 'CONVERGENCIA F', on: true });
+        return out;
+      },
+      surface: st => {
+        const cpm = computeCPM(st);
+        const geo = timelineGeo(cpm);
+        const out = [
+          { at: [geo.dayX((cpm.es.A + cpm.ef.A) / 2), 38, 20], text: `A ${cpm.d.A}D`, on: cpm.ht.A === 0 },
+          { at: [geo.dayX((cpm.es.B + cpm.ef.D) / 2), 25, 22], text: `B+D ${cpm.lenTop}D`, on: cpm.topIsCrit },
+          { at: [geo.dayX((cpm.es.C + cpm.ef.E) / 2), 51, 22], text: `C+E ${cpm.lenBot}D`, on: cpm.botIsCrit },
+          { at: [geo.dayX((cpm.es.F + cpm.ef.F) / 2), 38, 26], text: `F FIN ${cpm.T}D`, on: true },
+        ];
+        if (cpm.altSlack > 0) {
+          const slackY = cpm.topIsCrit ? 51 : 25;
+          const slackX = cpm.topIsCrit ? geo.dayX((cpm.ef.E + cpm.es.F) / 2) : geo.dayX((cpm.ef.D + cpm.es.F) / 2);
+          out.push({ at: [slackX, slackY, 12], text: `HOLGURA ${cpm.altSlack}D`, on: false });
+        }
+        return out;
+      }
+    });
+
+    const actHandlers = {
+      portico: (st, _el, uiRef) => startProjectSim(st, uiRef),
+    };
+    for (const def of ACT_DEFS) {
+      actHandlers[`mod_${def.code}`] = (st, _el, uiRef) => {
+        const cpm = computeCPM(st);
+        const it = cpm.itemMap[def.code];
+        st.selectedAct = def.code;
+        uiRef.flash(`${it.code} ${it.name} (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d · HL=${it.hl}d`);
+      };
+    }
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '09',
+      turn: 'full',
+      title: 'Cronograma 3D · Red AON, Ruta Crítica y Holguras',
+      credit: false,
+      palette: 'mustard',
+      size: [CPM_W, CPM_D, CPM_H],
+      center: [58, 38],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const cpm = computeCPM(st);
+        return `T_proj=${cpm.T} d · Ruta Crítica=${cpm.cpLabel} · Holgura alt=${cpm.altSlack} d · T_95 PERT=${cpm.T95.toFixed(1)} d`;
+      },
+
+      stats: st => {
+        const cpm = computeCPM(st);
+        return [
+          { label: 'DURACIÓN TOTAL', value: `${cpm.T} d` },
+          { label: 'RUTA CRÍTICA', value: cpm.cpShort, small: true },
+          { label: 'HOLGURA RAMA ALT', value: cpm.altSlack === 0 ? '0 d (empate)' : `${cpm.altSlack} ${cpm.altSlack === 1 ? 'día' : 'días'}`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Simular avance del proyecto',
+          onClick: (st, uiRef) => startProjectSim(st, uiRef)
+        },
+        {
+          label: 'Comprimir ruta crítica (−2 d en B)',
+          onClick: (st, uiRef) => {
+            st.userInteracted = true;
+            if (st.dB <= 2) {
+              uiRef.flash('Estructura B ya está en mínimo (2 d) — prueba comprimir D o reiniciar');
+              return;
+            }
+            st.dB = Math.max(2, st.dB - 2);
+            const cpm = computeCPM(st);
+            if ((st.dayCursor || 0) > cpm.T) st.dayCursor = cpm.T;
+            st.selectedAct = 'B';
+            uiRef.flash(`B comprimida a ${st.dB} d → T_proj = ${cpm.T} d (${cpm.cpShort})`);
+          }
+        },
+        {
+          label: 'Simular retraso en E (+5 d)',
+          onClick: (st, uiRef) => {
+            st.userInteracted = true;
+            if (st.dE >= 9) {
+              uiRef.flash('Cableado E ya está en máximo (9 d)');
+              return;
+            }
+            st.dE = Math.min(9, st.dE + 5);
+            const cpm = computeCPM(st);
+            st.selectedAct = 'E';
+            uiRef.flash(`Retraso en E (${st.dE} d) → ${cpm.ht.E === 0 ? '¡Rama C–E ahora es crítica!' : `Aún HT=${cpm.ht.E}d`} · T=${cpm.T} d`);
+          }
+        },
+        {
+          label: 'Reiniciar proyecto',
+          onClick: (st, uiRef) => {
+            simAnimId++;
+            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
+            st.dayCursor = 0; st.simActive = false; st.selectedAct = null;
+            uiRef.flash('Proyecto reiniciado a caso base (18 d · Ruta A–B–D–F)');
+          }
+        }
+      ],
+
+      acts: actHandlers,
+
+      params: (st, q) => {
+        for (const def of ACT_DEFS) {
+          if (q.has(def.param)) {
+            st[def.param] = clampVal(Math.round(+q.get(def.param) || def.init), def.min, def.max);
+          }
+        }
+        const cpm = computeCPM(st);
+        if (q.has('t')) {
+          st.dayCursor = clampVal(+q.get('t') || 0, 0, cpm.T);
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const cpm = computeCPM(st);
+      return `Rayos X activo: tubería superior ES/EF, retorno inferior LS/LF, ruta crítica ${cpm.cpLabel} (${cpm.T} d) y amortiguador físico de holgura (${cpm.altSlack} d en rama alterna).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
