@@ -1,0 +1,1479 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teoría de Colas: M/M/1 vs. M/M/c y Saturación — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .q-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .q-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .q-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .q-extra-badge.warn {
+      color: #8c4b14;
+    }
+    .q-extra-badge.crit {
+      color: var(--warn-ink);
+    }
+    .q-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .sym {
+      text-transform: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Estación de Atención y Despacho con Fila Única Serpenteante (Colorfigures 3D)
+       Verdad física y orden estricto por cajas disjuntas (turn: 'full'):
+       1. Plataforma base de madera (Q_BRD: x=4..112, y=6..72, z=0..4).
+       2. Zócalo técnico de planta (x=8..108, y=10..68, z=4..7.5):
+          - Superficie con pasillos pintados de fila serpenteante y rutas a S1..S4.
+          - Rayos X: bus inferior de Ley de Little (Lq = λ·Wq) y sensores de ocupación.
+       3. Compuerta dosificadora de llegadas λ (x=12.2..17.8, y=55.8..66.2, z=7.5..27):
+          - Postes laterales (y=56..58.3 y 63.7..66) + cabezal superior (z=22..27).
+          - Rayos X: tambor rotativo Poisson y sensor óptico de llegadas.
+       4. Carril de fila única serpenteante (x=24..75, y=36.2..66.9, z=7.5..15.2):
+          - 4 líneas de postes y cintas separadoras disjuntas en Y y X.
+          - 3 pasillos (y=61.5, 51.5, 41.5) con hasta 12 cajas/unidades físicas 3D,
+            teñidas por nivel de utilización ρ (verde-azul / ámbar / rojo intenso).
+       5. Enrutador Erlang (x=36..99, y=28.1..35.2, z=7.5..19.2):
+          - Arco sensor de cabecera en (x=62..72, y=33.2..35.2).
+          - Barra distribuidora (y=30.2..32.8) + 4 derivaciones hacia bahías (y=28.1..30.1).
+          - Rayos X: bus de conmutación Erlang-C iluminando los c servidores activos.
+       6. 4 Bahías de servicio S1..S4 (y=11..28, z=7.5..33.8):
+          - Cajas en X: S1 [31..47], S2 [50..66], S3 [69..85], S4 [88..104].
+          - Activas (k ≤ c): mostrador abierto, consola iluminada, cabezal/operador,
+            paquete en atención y barra térmica de utilización ρ.
+          - Inactivas (k > c): cortina metálica cerrada con franja gris y candado.
+       7. Pórtico y Tablero Digital de Turnos (x=40..95, y=14..20.2, z=37..58.2):
+          - Columnas en los huecos libres x=47.4..49.6 y x=85.4..87.6 (z=7.5..37).
+          - Tablero superior mostrando M/M/c, ρ%, Wq (min o COLAPSO) y baliza superior.
+       ============================================================ */
+
+    const Q_W = 116;
+    const Q_D = 78;
+    const Q_H = 62;
+    const Q_BRD = [4, 6, 112, 72, 4, 5];
+    const Q_BTOP = boardTop(...Q_BRD);
+    const Q_PLINTH_TOP = boardTop(8, 10, 108, 68, 7.5, 3);
+    const Q_BOUNDS = [8, 108, 10, 68, 4, 58];
+
+    const BAY_XS = [
+      [31, 47],
+      [50, 66],
+      [69, 85],
+      [88, 104],
+    ];
+
+    const QUEUE_SLOTS = [
+      [67, 41.5], [55, 41.5], [43, 41.5], [30, 41.5],
+      [30, 51.5], [43, 51.5], [56, 51.5], [70, 51.5],
+      [67, 61.5], [54, 61.5], [41, 61.5], [28, 61.5],
+    ];
+
+    const M_STEEL  = { l: '#dfe4e5', m: '#b7c0c4', d: '#818c90' };
+    const M_BRASS  = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_COPPER = { l: '#ebb076', m: '#c98648', d: '#8c5525' };
+    const M_EMERALD= { l: '#56b881', m: '#368a5b', d: '#1d4f34' };
+    const M_OKPKG  = matOf('#4b9c79');
+    const M_WARNPKG= matOf('#e69b28');
+    const M_CRITPKG= matOf('#d94336');
+    const M_TEAL   = { l: '#49a89d', m: '#2f7f76', d: '#1d544e' };
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    /* ---------- Modelo Matemático Exacto Erlang-C (M/M/c) ---------- */
+    function solveMMC(lamRaw, muRaw, cRaw) {
+      const lam = clampVal(Math.round(Number(lamRaw) || 16), 2, 36);
+      const mu  = clampVal(Math.round(Number(muRaw)  || 10), 6, 24);
+      const c   = clampVal(Math.round(Number(cRaw)   || 2), 1, 4);
+
+      const a = lam / mu;
+      const rho = lam / (c * mu);
+
+      if (rho >= 0.999999) {
+        return {
+          lam,
+          mu,
+          c,
+          a,
+          rho,
+          P0: 0,
+          P_wait: 1,
+          Lq: Infinity,
+          Wq_min: Infinity,
+          L: Infinity,
+          W_min: Infinity,
+          saturated: true,
+        };
+      }
+
+      let sum0 = 0;
+      let term = 1; // a^0 / 0!
+      for (let k = 0; k < c; k++) {
+        sum0 += term;
+        term *= a / (k + 1);
+      }
+      // Aquí term === a^c / c!
+      const last = term * (1 / (1 - rho));
+      const P0 = 1 / (sum0 + last);
+      const P_wait = last * P0;
+      const Lq = (P_wait * rho) / (1 - rho);
+      const Wq_min = (Lq / lam) * 60;
+      const L_sys = Lq + a;
+      const W_min = Wq_min + (60 / mu);
+
+      return {
+        lam,
+        mu,
+        c,
+        a,
+        rho,
+        P0,
+        P_wait,
+        Lq,
+        Wq_min,
+        L: L_sys,
+        W_min,
+        saturated: false,
+      };
+    }
+
+    function statusFor(qRes) {
+      if (qRes.saturated) {
+        return {
+          tier: 'crit',
+          label: 'COLAPSO (ρ ≥ 100%)',
+          col: '#d94336',
+          inkCol: '#8c2a19',
+          ledCol: '#e2483d',
+          pkgMat: M_CRITPKG,
+        };
+      }
+      if (qRes.rho > 0.92) {
+        return {
+          tier: 'crit',
+          label: 'ZONA CRÍTICA',
+          col: '#d94336',
+          inkCol: '#8c2a19',
+          ledCol: '#e2483d',
+          pkgMat: M_CRITPKG,
+        };
+      }
+      if (qRes.rho > 0.80) {
+        return {
+          tier: 'warn',
+          label: 'CARGA ALTA',
+          col: '#e69b28',
+          inkCol: '#8c4b14',
+          ledCol: '#f4b829',
+          pkgMat: M_WARNPKG,
+        };
+      }
+      return {
+        tier: 'ok',
+        label: 'FLUJO ESTABLE',
+        col: '#368a5b',
+        inkCol: '#24573e',
+        ledCol: '#43c25c',
+        pkgMat: M_OKPKG,
+      };
+    }
+
+    /* ---------- Animación breve de pulso (~650 ms, sin bucle al cargar) ---------- */
+    let burstAnimId = 0;
+    function triggerBurstPulse(st, uiRef) {
+      if (!uiRef) return;
+      const id = ++burstAnimId;
+      st.burst = { t: 0 };
+      uiRef.animate(dt => {
+        if (id !== burstAnimId || !st.burst) return false;
+        st.burst.t = Math.min(1, st.burst.t + dt / 0.65);
+        if (st.burst.t >= 1) {
+          st.burst = null;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades 3D seguras ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, qPts] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(qPts), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function ghostBox(x0, y0, z0, x1, y1, z1, m, k, inkW = 1.1, shadeFn = tone) {
+      if (k <= 0.02) return box(x0, y0, z0, x1, y1, z1, m, shadeFn, inkW);
+      const nearA = 1 - 0.78 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, m, 0.42 * k)
+        + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, m, shadeFn, inkW * 0.85)}</g>`
+        + hullInk(ptsOfBox(x0, y0, z0, x1, y1, z1), inkW * 1.1);
+    }
+
+    function parcelSvg(cx, cy, z0, pkgMat, w = 4.6, d = 4.0, h = 4.3, tapeCol = '#f4ead2') {
+      const hx = w / 2, hy = d / 2, z1 = z0 + h;
+      let out = box(cx - hx, cy - hy, z0, cx + hx, cy + hy, z1, pkgMat, toneI, 0.85);
+      if (vis([0, 0, 1])) {
+        out += shape([
+          [cx - hx + 0.3, cy - 0.48, z1 + 0.04],
+          [cx + hx - 0.3, cy - 0.48, z1 + 0.04],
+          [cx + hx - 0.3, cy + 0.48, z1 + 0.04],
+          [cx - hx + 0.3, cy + 0.48, z1 + 0.04],
+        ], tapeCol, 0.45);
+      }
+      if (vis([0, 1, 0])) {
+        out += shape([
+          [cx - 1.1, cy + hy + 0.05, z0 + 1.2],
+          [cx + 1.1, cy + hy + 0.05, z0 + 1.2],
+          [cx + 1.1, cy + hy + 0.05, z1 - 1.0],
+          [cx - 1.1, cy + hy + 0.05, z1 - 1.0],
+        ], '#fbf8ee', 0.45);
+      }
+      return out;
+    }
+
+    function sortParts3D(parts) {
+      const list = parts.filter(Boolean);
+      const n = list.length;
+      if (n <= 1) return list.map(p => p.svg).join('');
+
+      // Proyección de cada caja en pantalla + profundidad del punto medio
+      const sBox = new Array(n);
+      const mids = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const b = list[i].box;
+        if (!b) {
+          sBox[i] = [-1e9, 1e9, -1e9, 1e9];
+          mids[i] = depthOf(list[i].at || [0, 0, 0]);
+          continue;
+        }
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (const x of [b[0][0], b[1][0]]) {
+          for (const y of [b[0][1], b[1][1]]) {
+            for (const z of [b[0][2], b[1][2]]) {
+              const q = P(x, y, z);
+              if (q[0] < x0) x0 = q[0];
+              if (q[0] > x1) x1 = q[0];
+              if (q[1] < y0) y0 = q[1];
+              if (q[1] > y1) y1 = q[1];
+            }
+          }
+        }
+        sBox[i] = [x0, x1, y0, y1];
+        mids[i] = depthOf(boxMid(b));
+      }
+
+      // Grafo acíclico estricto: solo arista cuando las proyecciones 2D se solapan
+      // y todos los ejes separadores coinciden en el orden (sin contradicciones ni ciclos).
+      const adj = Array.from({ length: n }, () => []);
+      const indeg = new Int32Array(n);
+      for (let i = 0; i < n; i++) {
+        const ai = list[i].box, si = sBox[i];
+        if (!ai) continue;
+        for (let j = i + 1; j < n; j++) {
+          const aj = list[j].box, sj = sBox[j];
+          if (!aj) continue;
+          if (si[1] <= sj[0] + 0.05 || sj[1] <= si[0] + 0.05 || si[3] <= sj[2] + 0.05 || sj[3] <= si[2] + 0.05) {
+            continue;
+          }
+          let dir = 0;
+          let conflict = false;
+          for (let k = 0; k < 3; k++) {
+            let d = 0;
+            if (ai[1][k] <= aj[0][k] + 1e-6) d = CAM_V[k] >= 0 ? -1 : 1;
+            else if (aj[1][k] <= ai[0][k] + 1e-6) d = CAM_V[k] >= 0 ? 1 : -1;
+            if (d !== 0) {
+              if (dir === 0) dir = d;
+              else if (dir !== d) { conflict = true; break; }
+            }
+          }
+          if (!conflict && dir !== 0) {
+            if (dir < 0) { adj[i].push(j); indeg[j]++; }
+            else { adj[j].push(i); indeg[i]++; }
+          }
+        }
+      }
+
+      // Orden topológico de Kahn eligiendo primero la menor profundidad media
+      const ready = [];
+      for (let i = 0; i < n; i++) if (indeg[i] === 0) ready.push(i);
+      const out = [];
+      while (ready.length > 0) {
+        let bestIdx = 0;
+        for (let r = 1; r < ready.length; r++) {
+          if (mids[ready[r]] < mids[ready[bestIdx]]) bestIdx = r;
+        }
+        const u = ready.splice(bestIdx, 1)[0];
+        out.push(list[u]);
+        for (const v of adj[u]) {
+          indeg[v]--;
+          if (indeg[v] === 0) ready.push(v);
+        }
+      }
+      if (out.length < n) {
+        const seen = new Set(out);
+        return out.map(p => p.svg).join('') + byDepth(list.filter(p => !seen.has(p)));
+      }
+      return out.map(p => p.svg).join('');
+    }
+
+    /* ---------- Escena 3D Colorfigures ---------- */
+    function makeQueueScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const qRes = solveMMC(st.lam, st.mu, st.c);
+      const stMeta = statusFor(qRes);
+      const nQueue = qRes.saturated ? 12 : Math.min(12, Math.max(0, Math.round(qRes.Lq)));
+      const burstT = st.burst ? st.burst.t : null;
+
+      let s = '';
+
+      // 1. Plataforma base de madera
+      s += board(...Q_BRD, WOOD);
+
+      // 2. Sombra del zócalo sobre la madera
+      s += clipTo(Q_BTOP, castShadow(ptsOfBox(8, 10, 4, 108, 68, 7.5), 4));
+
+      // 3. Zócalo técnico (z=4..7.5) con Rayos X de la Ley de Little (Lq = λ·Wq)
+      {
+        const x0 = 8, x1 = 108, y0 = 10, y1 = 68, z0 = 4, z1 = 7.5;
+        const ptsZ = ptsOfBox(x0, y0, z0, x1, y1, z1);
+        const renderLittleUnderfloor = () => {
+          let ins = '';
+          // Placa base electrónica de flujo bajo el piso
+          ins += box(14, 18, 4.6, 102, 63, 5.4, M_EMERALD, toneI, 0.55);
+          // Conducto principal Ley de Little desde Llegadas -> serpentina -> Enrutador Erlang
+          const routePts = [
+            [16, 61.5, 6.2],
+            [68, 61.5, 6.2],
+            [70, 51.5, 6.2],
+            [30, 51.5, 6.2],
+            [30, 41.5, 6.2],
+            [67, 41.5, 6.2],
+            [67, 31.5, 6.2],
+          ];
+          for (let i = 0; i < routePts.length - 1; i++) {
+            ins += rod(routePts[i], routePts[i + 1], 0.9, M_COPPER, toneI, 0.65, 0.9, 10);
+          }
+          // Bus distribuidor subterráneo hacia las 4 bahías
+          ins += rod([39, 31.5, 6.2], [96, 31.5, 6.2], 0.95, M_BRASS, toneI, 0.65, 0.95, 10);
+          for (let bi = 0; bi < 4; bi++) {
+            const cx = (BAY_XS[bi][0] + BAY_XS[bi][1]) / 2;
+            const isOpen = (bi + 1) <= qRes.c;
+            ins += rod([cx, 31.5, 6.2], [cx, 20.0, 6.2], 0.75, isOpen ? M_EMERALD : DARK, toneI, 0.6, 0.75, 10);
+          }
+          // Placas sensoras LED bajo cada ranura ocupada de la fila
+          for (let si = 0; si < 12; si++) {
+            const [sx, sy] = QUEUE_SLOTS[si];
+            const lit = si < nQueue;
+            const padM = lit ? matOf(stMeta.ledCol) : DARK;
+            ins += box(sx - 1.7, sy - 1.5, 5.5, sx + 1.7, sy + 1.5, 6.8, padM, toneI, 0.5);
+          }
+          return ins;
+        };
+
+        const renderPlinthFront = (alpha) => {
+          let det = '';
+          if (vis([0, 1, 0])) {
+            det += shape([[14, y1 + 0.12, 4.7], [58, y1 + 0.12, 4.7], [58, y1 + 0.12, 6.9], [14, y1 + 0.12, 6.9]], '#fbf7ea', 0.6);
+            det += txY(36, y1 + 0.25, 5.2, `FILA ÚNICA · λ=${qRes.lam}/h`, 2.0, INK, 800);
+          }
+          if (vis([1, 0, 0])) {
+            det += shape([[x1 + 0.12, 16, 4.7], [x1 + 0.12, 44, 4.7], [x1 + 0.12, 44, 6.9], [x1 + 0.12, 16, 6.9]], '#fbf7ea', 0.6);
+            det += tx(x1 + 0.25, 30, 5.2, `BAHÍAS c=${qRes.c} · μ=${qRes.mu}/h`, 2.0, INK, 800);
+          }
+          return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+        };
+
+        if (k <= 0.02) {
+          s += box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0) + renderPlinthFront(1) + hullInk(ptsZ, 1.8);
+        } else {
+          const nearA = 1 - 0.78 * k;
+          s += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.45 * k)
+            + `<g opacity="${f(k)}">${renderLittleUnderfloor()}</g>`
+            + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.9)}</g>`
+            + renderPlinthFront(nearA)
+            + hullInk(ptsZ, 1.8);
+        }
+      }
+
+      // 4. Sombras proyectadas sobre z = 7.5 (recortadas a Q_PLINTH_TOP)
+      {
+        const shList = [
+          ptsOfBox(13, 56, 7.5, 17, 66, 27),   // Compuerta λ
+          ptsOfBox(40, 14, 37, 95, 20.2, 55),  // Tablero aéreo
+          ptsOfBox(36, 30.2, 7.5, 99, 32.8, 11.2), // Barra router
+        ];
+        for (let bi = 0; bi < 4; bi++) {
+          shList.push(ptsOfBox(BAY_XS[bi][0], 11, 7.5, BAY_XS[bi][1], 28, 33.8));
+        }
+        for (let si = 0; si < nQueue; si++) {
+          const [sx, sy] = QUEUE_SLOTS[si];
+          shList.push(ptsOfBox(sx - 2.3, sy - 2.0, 7.5, sx + 2.3, sy + 2.0, 11.8));
+        }
+        const shSvg = clipTo(Q_PLINTH_TOP, shList.map(pts => castShadow(pts, 7.5)).join(''));
+        s += k > 0.02 ? `<g opacity="${f(1 - 0.65 * k)}">${shSvg}</g>` : shSvg;
+      }
+
+      // 5. Pintura de piso del carril serpenteante (después de sombras para que nada corte la sombra)
+      {
+        let fl = '';
+        const laneCol = '#ede6d6';
+        fl += shape(on(PZ(7.53), rectUV(22, 59.0, 74, 64.0)), laneCol, 0);
+        fl += shape(on(PZ(7.53), rectUV(25, 49.0, 74, 54.0)), laneCol, 0);
+        fl += shape(on(PZ(7.53), rectUV(25, 39.0, 72, 44.0)), laneCol, 0);
+        fl += shape(on(PZ(7.53), rectUV(67, 51.0, 74, 61.5)), laneCol, 0);
+        fl += shape(on(PZ(7.53), rectUV(25, 41.5, 32, 52.0)), laneCol, 0);
+        fl += shape(on(PZ(7.53), rectUV(64, 33.0, 70, 41.5)), laneCol, 0);
+        // Puntos discretos de espera en el suelo
+        for (let si = 0; si < 12; si++) {
+          const [sx, sy] = QUEUE_SLOTS[si];
+          fl += line([[sx - 1.5, sy, 7.55], [sx + 1.5, sy, 7.55]], 0.6);
+          fl += line([[sx, sy - 1.2, 7.55], [sx, sy + 1.2, 7.55]], 0.6);
+        }
+        s += k > 0.02 ? `<g opacity="${f(1 - 0.72 * k)}">${fl}</g>` : fl;
+      }
+
+      // 6. Piezas 3D estrictamente ordenadas con byDepth (cajas disjuntas para 360°)
+      const parts = [];
+
+      // 6a. Compuerta de llegadas λ (x=12.2..17.8, y=55.8..66.2, z=7.5..27)
+      {
+        const postRear = ghostBox(13, 56, 7.5, 17, 58.3, 22, M_STEEL, k, 0.9, toneI)
+          + (k > 0.02 ? `<g opacity="${f(k)}">${rod([15, 57.1, 8.2], [15, 57.1, 21.8], 0.55, M_COPPER, toneI, 0.5, 0.55, 8)}</g>` : '');
+        const postFront = ghostBox(13, 63.7, 7.5, 17, 66, 22, M_STEEL, k, 0.9, toneI)
+          + (k > 0.02 ? `<g opacity="${f(k)}">${rod([15, 64.8, 8.2], [15, 64.8, 21.8], 0.55, M_COPPER, toneI, 0.5, 0.55, 8)}</g>` : '');
+        parts.push({ box: [[13, 56, 7.5], [17, 58.3, 22]], svg: act('llegadas', postRear) });
+        parts.push({ box: [[13, 63.7, 7.5], [17, 66, 22]], svg: act('llegadas', postFront) });
+
+        // Cabezal dosificador Poisson arriba de la compuerta
+        let hdr = '';
+        const hPts = ptsOfBox(12.2, 55.8, 22, 17.8, 66.2, 27);
+        const hdrMech = () => {
+          let mSvg = '';
+          mSvg += cylX(13.2, 16.8, 61.0, 24.5, 1.6, M_BRASS, toneI, 0.7, 14);
+          mSvg += rod([15, 57.2, 24.5], [15, 64.8, 24.5], 0.55, M_STEEL, toneI, 0.6, 0.55, 10);
+          return mSvg;
+        };
+        const hdrFaces = (alpha) => {
+          let fSvg = '';
+          if (vis([0, 1, 0])) {
+            fSvg += shape([[12.8, 66.28, 22.6], [17.2, 66.28, 22.6], [17.2, 66.28, 26.4], [12.8, 66.28, 26.4]], '#1d2a26', 0.7);
+            fSvg += txY(15.0, 66.38, 23.6, `λ=${qRes.lam}`, 1.8, '#8af0ae', 800);
+          }
+          if (vis([1, 0, 0])) {
+            fSvg += shape([[17.88, 56.8, 22.6], [17.88, 65.2, 22.6], [17.88, 65.2, 26.4], [17.88, 56.8, 26.4]], '#1d2a26', 0.7);
+            fSvg += tx(17.98, 61.0, 23.6, `λ=${qRes.lam}/h`, 2.0, '#8af0ae', 800);
+          }
+          if (vis([-1, 0, 0])) {
+            fSvg += shape([[12.12, 57.5, 22.8], [12.12, 64.5, 22.8], [12.12, 64.5, 26.2], [12.12, 57.5, 26.2]], DARK.m, 0.7);
+          }
+          return alpha < 1 ? `<g opacity="${f(alpha)}">${fSvg}</g>` : fSvg;
+        };
+        if (k <= 0.02) {
+          hdr = box(12.2, 55.8, 22, 17.8, 66.2, 27, palMat, tone, 1.0) + hdrFaces(1) + hullInk(hPts, 1.5);
+        } else {
+          const nearA = 1 - 0.78 * k;
+          hdr = boxFarFaces(12.2, 55.8, 22, 17.8, 66.2, 27, palMat, 0.4 * k)
+            + `<g opacity="${f(k)}">${hdrMech()}</g>`
+            + `<g opacity="${f(nearA)}">${box(12.2, 55.8, 22, 17.8, 66.2, 27, palMat, tone, 0.9)}</g>`
+            + hdrFaces(nearA)
+            + hullInk(hPts, 1.5);
+        }
+        parts.push({ box: [[12.2, 55.8, 22], [17.8, 66.2, 27]], svg: act('llegadas', hdr) });
+
+        // Unidad entrando por la compuerta durante el pulso de ráfaga (t = 0..1)
+        if (burstT !== null) {
+          const px = 11.5 + 10.5 * ease(burstT);
+          parts.push({
+            box: [[px - 2.0, 59.5, 7.6], [px + 2.0, 62.9, 11.4]],
+            svg: parcelSvg(px, 61.2, 7.6, matOf('#f4b829'), 4.0, 3.4, 3.8, '#ffffff')
+          });
+        }
+      }
+
+      // 6b. Postes y cintas separadoras de la fila única serpenteante (cajas 100% disjuntas)
+      {
+        const addBarrierLine = (by, postXs, segments) => {
+          for (const px of postXs) {
+            let pSvg = cyl(px, by, 7.5, 8.2, 1.1, DARK, toneI, 0.6, 12);
+            pSvg += cyl(px, by, 8.2, 14.5, 0.45, M_STEEL, toneI, 0.65, 10);
+            pSvg += cyl(px, by, 14.5, 15.3, 0.68, M_BRASS, toneI, 0.55, 10);
+            parts.push({
+              box: [[px - 0.7, by - 0.7, 7.5], [px + 0.7, by + 0.7, 15.3]],
+              svg: act('fila', pSvg)
+            });
+          }
+          for (const [xa, xb] of segments) {
+            const rSvg = box(xa + 0.75, by - 0.22, 12.6, xb - 0.75, by + 0.22, 14.1, palMat, toneI, 0.55);
+            parts.push({
+              box: [[xa + 0.75, by - 0.22, 12.6], [xb - 0.75, by + 0.22, 14.1]],
+              svg: act('fila', rSvg)
+            });
+          }
+        };
+        addBarrierLine(66.2, [24, 41, 58, 75], [[24, 41], [41, 58], [58, 75]]);
+        addBarrierLine(56.5, [24, 43, 62], [[24, 43], [43, 62]]);
+        addBarrierLine(46.5, [36, 55.5, 75], [[36, 55.5], [55.5, 75]]);
+        addBarrierLine(36.9, [24, 42, 60, 75], [[24, 42], [42, 60]]);
+      }
+
+      // 6c. Cajas/unidades físicas 3D esperando en la fila única (0..12)
+      for (let si = 0; si < nQueue; si++) {
+        const [sx, sy] = QUEUE_SLOTS[si];
+        let uSvg = parcelSvg(sx, sy, 7.55, stMeta.pkgMat, 4.6, 4.0, 4.3);
+        let topZ = 11.85;
+        if (qRes.saturated && si < 6) {
+          // En saturación se apilan unidades excedentes en cabecera
+          uSvg += parcelSvg(sx, sy, 11.85, M_CRITPKG, 3.8, 3.3, 3.2, '#ffe8e6');
+          topZ = 15.05;
+        }
+        parts.push({
+          box: [[sx - 2.3, sy - 2.0, 7.55], [sx + 2.3, sy + 2.0, topZ]],
+          svg: act('fila', uSvg)
+        });
+      }
+
+      // 6d. Enrutador Erlang (arco de cabecera + barra distribuidora + 4 derivaciones)
+      {
+        // Arco sensor en cabecera de fila (x=62..72, y=33.2..35.2)
+        parts.push({
+          box: [[62, 33.2, 7.5], [63.8, 35.2, 16.5]],
+          svg: act('enrutador', ghostBox(62, 33.2, 7.5, 63.8, 35.2, 16.5, DARK, k, 0.7, toneI))
+        });
+        parts.push({
+          box: [[70.2, 33.2, 7.5], [72, 35.2, 16.5]],
+          svg: act('enrutador', ghostBox(70.2, 33.2, 7.5, 72, 35.2, 16.5, DARK, k, 0.7, toneI))
+        });
+        parts.push({
+          box: [[62, 33.2, 16.5], [72, 35.2, 19.2]],
+          svg: act('enrutador',
+            box(62, 33.2, 16.5, 72, 35.2, 19.2, M_STEEL, toneI, 0.8)
+            + (vis([0, 1, 0]) ? shape([[64, 35.28, 17.0], [70, 35.28, 17.0], [70, 35.28, 18.7], [64, 35.28, 18.7]], stMeta.ledCol, 0.5) : '')
+          )
+        });
+
+        // Barra distribuidora modular en 4 tramos alineados con S1..S4 (evita solapamientos largos en 360°)
+        const barSegs = [[36, 48.2], [48.8, 67.2], [67.8, 86.2], [86.8, 99]];
+        for (let si = 0; si < barSegs.length; si++) {
+          const [xa, xb] = barSegs[si];
+          const cx = (BAY_XS[si][0] + BAY_XS[si][1]) / 2;
+          const mPts = ptsOfBox(xa, 30.2, 7.5, xb, 32.8, 11.2);
+          const mMech = () => {
+            let ins = rod([xa + 0.3, 31.5, 9.4], [xb - 0.3, 31.5, 9.4], 0.85, M_BRASS, toneI, 0.65, 0.85, 10);
+            const isOpen = (si + 1) <= qRes.c;
+            ins += box(cx - 1.6, 30.5, 8.1, cx + 1.6, 32.5, 10.6, isOpen ? M_EMERALD : DARK, toneI, 0.6);
+            return ins;
+          };
+          let rSvg = '';
+          if (k <= 0.02) {
+            rSvg = box(xa, 30.2, 7.5, xb, 32.8, 11.2, M_STEEL, toneI, 0.85)
+              + (vis([0, 0, 1]) ? line([[xa + 0.8, 31.5, 11.26], [xb - 0.8, 31.5, 11.26]], 0.85) : '')
+              + hullInk(mPts, 1.3);
+          } else {
+            const nearA = 1 - 0.78 * k;
+            rSvg = boxFarFaces(xa, 30.2, 7.5, xb, 32.8, 11.2, M_STEEL, 0.42 * k)
+              + `<g opacity="${f(k)}">${mMech()}</g>`
+              + `<g opacity="${f(nearA)}">${box(xa, 30.2, 7.5, xb, 32.8, 11.2, M_STEEL, toneI, 0.75)}</g>`
+              + hullInk(mPts, 1.3);
+          }
+          parts.push({ box: [[xa, 30.2, 7.5], [xb, 32.8, 11.2]], svg: act('enrutador', rSvg) });
+        }
+
+        // Pulso sobre el riel durante ráfaga (z=12.4..14.0, por encima de 11.2)
+        if (burstT !== null) {
+          const targetCx = (BAY_XS[Math.min(qRes.c - 1, Math.floor(burstT * qRes.c))][0] + BAY_XS[Math.min(qRes.c - 1, Math.floor(burstT * qRes.c))][1]) / 2;
+          const bx = 67 + (targetCx - 67) * ease(burstT);
+          parts.push({
+            box: [[bx - 1.3, 30.5, 12.2], [bx + 1.3, 32.5, 14.2]],
+            svg: cyl(bx, 31.5, 12.2, 14.2, 1.15, matOf(stMeta.ledCol), toneI, 0.6, 12)
+          });
+        }
+
+        // 4 derivaciones hacia cada bahía (y=28.1..30.1)
+        for (let bi = 0; bi < 4; bi++) {
+          const cx = (BAY_XS[bi][0] + BAY_XS[bi][1]) / 2;
+          const isOpen = (bi + 1) <= qRes.c;
+          const dMat = isOpen ? matOf(stMeta.ledCol) : DARK;
+          parts.push({
+            box: [[cx - 1.5, 28.1, 7.5], [cx + 1.5, 30.1, 10.2]],
+            svg: act('enrutador', box(cx - 1.4, 28.1, 7.5, cx + 1.4, 30.1, 10.1, dMat, toneI, 0.65))
+          });
+        }
+      }
+
+      // 6e. 4 Bahías de servicio S1..S4 (y=11..28, z=7.5..33.8)
+      for (let bi = 0; bi < 4; bi++) {
+        const [bx0, bx1] = BAY_XS[bi];
+        const cx = (bx0 + bx1) / 2;
+        const isOpen = (bi + 1) <= qRes.c;
+        const bayMat = isOpen ? palMat : M_STEEL;
+        const bayLabel = `S${bi + 1}`;
+
+        // 1) Pared trasera (y=11..13.5, z=7.5..31)
+        {
+          let bSvg = ghostBox(bx0, 11.0, 7.5, bx1, 13.5, 31.0, bayMat, k, 0.95, tone);
+          if (vis([0, -1, 0])) {
+            const detAlpha = k > 0.02 ? (1 - 0.78 * k) : 1;
+            let backDet = shape([[bx0 + 2.2, 10.9, 11], [bx1 - 2.2, 10.9, 11], [bx1 - 2.2, 10.9, 26], [bx0 + 2.2, 10.9, 26]], M_STEEL.m, 0.7);
+            for (let vz = 14; vz <= 22; vz += 4) {
+              backDet += shape([[bx0 + 3.6, 10.82, vz], [bx1 - 3.6, 10.82, vz], [bx1 - 3.6, 10.82, vz + 1.4], [bx0 + 3.6, 10.82, vz + 1.4]], DARK.m, 0.5);
+            }
+            bSvg += detAlpha < 1 ? `<g opacity="${f(detAlpha)}">${backDet}</g>` : backDet;
+          }
+          parts.push({ box: [[bx0, 11.0, 7.5], [bx1, 13.5, 31.0]], svg: act('bahias', bSvg) });
+        }
+
+        // 2) Pilares laterales (x=bx0..bx0+1.5 y bx1-1.5..bx1)
+        parts.push({
+          box: [[bx0, 13.5, 7.5], [bx0 + 1.5, 27.6, 31.0]],
+          svg: act('bahias', ghostBox(bx0, 13.5, 7.5, bx0 + 1.5, 27.6, 31.0, bayMat, k, 0.85, tone))
+        });
+        parts.push({
+          box: [[bx1 - 1.5, 13.5, 7.5], [bx1, 27.6, 31.0]],
+          svg: act('bahias', ghostBox(bx1 - 1.5, 13.5, 7.5, bx1, 27.6, 31.0, bayMat, k, 0.85, tone))
+        });
+
+        // 3) Barra térmica de utilización ρ dentro de la bahía (x=bx0+1.8..bx0+4.2, y=13.8..16.4, z=8..29.5)
+        {
+          const tx0 = bx0 + 1.8, tx1 = bx0 + 4.2, ty0 = 13.8, ty1 = 16.4;
+          const fillH = isOpen ? Math.max(1.2, Math.min(1, qRes.rho) * 20.5) : 0;
+          let gSvg = box(tx0, ty0, 8.0, tx1, ty1, 29.5, DARK, toneI, 0.65);
+          if (fillH > 0) {
+            gSvg += box(tx0 + 0.25, ty0 + 0.25, 8.3, tx1 - 0.25, ty1 - 0.25, 8.3 + fillH, matOf(stMeta.ledCol), toneI, 0.55);
+          }
+          parts.push({ box: [[tx0, ty0, 8.0], [tx1, ty1, 29.5]], svg: act('bahias', gSvg) });
+        }
+
+        // 4) Operador / cabezal de despacho (x=cx-3.0..cx+3.6, y=16.6..20.8, z=7.5..26.0)
+        {
+          const ox0 = cx - 3.0, ox1 = cx + 3.6;
+          let opSvg = '';
+          const opMat = isOpen ? M_TEAL : DARK;
+          opSvg += box(ox0 + 1.2, 17.0, 7.5, ox1 - 1.2, 20.0, 14.5, DARK, toneI, 0.7);
+          opSvg += box(ox0, 16.8, 14.5, ox1, 20.6, 22.5, opMat, toneI, 0.8);
+          opSvg += box(ox0 + 0.8, 17.2, 22.5, ox1 - 0.8, 20.4, 25.8, M_STEEL, toneI, 0.75);
+          if (vis([0, 1, 0]) && isOpen) {
+            opSvg += shape([[ox0 + 1.4, 20.68, 23.0], [ox1 - 1.4, 20.68, 23.0], [ox1 - 1.4, 20.68, 25.2], [ox0 + 1.4, 20.68, 25.2]], '#1d2a26', 0.5);
+            opSvg += shape([[ox0 + 1.8, 20.72, 23.4], [ox1 - 1.8, 20.72, 23.4], [ox1 - 1.8, 20.72, 24.8], [ox0 + 1.8, 20.72, 24.8]], stMeta.ledCol, 0.35);
+          }
+          parts.push({ box: [[ox0, 16.8, 7.5], [ox1, 20.6, 25.8]], svg: act('bahias', opSvg) });
+        }
+
+        // 5) Mostrador frontal (y=21.5..26.2, z=7.5..14.5)
+        {
+          let cSvg = ghostBox(bx0 + 1.6, 21.5, 7.5, bx1 - 1.6, 26.2, 14.5, CERAMIC, k, 0.85, toneI);
+          if (k > 0.02) {
+            // Motor/procesador de servicio interno en el mostrador
+            cSvg += `<g opacity="${f(k)}">${box(cx - 2.6, 22.2, 8.0, cx + 2.6, 25.5, 12.8, isOpen ? M_COPPER : DARK, toneI, 0.6)}</g>`;
+          }
+          if (vis([0, 1, 0]) && isOpen) {
+            const cA = k > 0.02 ? (1 - 0.75 * k) : 1;
+            let fDet = shape([[bx0 + 2.2, 26.28, 12.3], [bx1 - 2.2, 26.28, 12.3], [bx1 - 2.2, 26.28, 13.8], [bx0 + 2.2, 26.28, 13.8]], stMeta.ledCol, 0.5);
+            fDet += txY(cx, 26.35, 9.2, bayLabel, 2.5, INK, 800);
+            cSvg += cA < 1 ? `<g opacity="${f(cA)}">${fDet}</g>` : fDet;
+          }
+          parts.push({ box: [[bx0 + 1.6, 21.5, 7.5], [bx1 - 1.6, 26.2, 14.5]], svg: act('bahias', cSvg) });
+        }
+
+        // 6) Paquete siendo atendido sobre el mostrador (z=14.5..18.5) si bahía abierta
+        if (isOpen) {
+          parts.push({
+            box: [[cx - 2.1, 22.0, 14.5], [cx + 2.1, 25.6, 18.5]],
+            svg: act('bahias', parcelSvg(cx, 23.8, 14.5, stMeta.pkgMat, 4.2, 3.6, 4.0))
+          });
+        }
+
+        // 7) Frente de bahía (y=26.4..27.8):
+        //    - Abierta: solo dintel superior iluminado (z=27.2..31.0)
+        //    - Cerrada (k > c): cortina metálica completa (z=7.5..31.0) con franja gris y candado
+        if (isOpen) {
+          let topSign = ghostBox(bx0 + 1.6, 26.4, 27.2, bx1 - 1.6, 27.8, 31.0, bayMat, k, 0.85, tone);
+          if (vis([0, 1, 0])) {
+            topSign += shape([[bx0 + 2.4, 27.88, 27.7], [bx1 - 2.4, 27.88, 27.7], [bx1 - 2.4, 27.88, 30.5], [bx0 + 2.4, 27.88, 30.5]], '#1d2a26', 0.65);
+            topSign += txY(cx, 27.96, 28.4, `${bayLabel} ON`, 2.2, stMeta.ledCol, 800);
+          }
+          parts.push({ box: [[bx0 + 1.6, 26.4, 27.2], [bx1 - 1.6, 27.8, 31.0]], svg: act('bahias', topSign) });
+        } else {
+          let shut = ghostBox(bx0 + 1.6, 26.4, 7.5, bx1 - 1.6, 27.8, 31.0, M_STEEL, k, 0.9, toneI);
+          if (vis([0, 1, 0])) {
+            const sA = k > 0.02 ? (1 - 0.80 * k) : 1;
+            let sDet = '';
+            // Lamas metálicas de la cortina cerrada
+            for (let sz = 10; sz <= 25; sz += 3) {
+              sDet += line([[bx0 + 2.0, 27.86, sz], [bx1 - 2.0, 27.86, sz]], 0.55);
+            }
+            // Franja gris de bloqueo + candado 3D
+            sDet += shape([[bx0 + 2.0, 27.88, 14.5], [bx1 - 2.0, 27.88, 14.5], [bx1 - 2.0, 27.88, 19.5], [bx0 + 2.0, 27.88, 19.5]], '#8f989b', 0.65);
+            sDet += txY(cx, 27.96, 28.2, `${bayLabel} OFF`, 2.0, DARK.d, 800);
+            // Candado metálico/latón en el centro de la franja
+            sDet += box(cx - 1.3, 27.85, 11.2, cx + 1.3, 28.8, 14.0, M_BRASS, toneI, 0.7);
+            sDet += line([[cx - 0.8, 28.3, 14.0], [cx - 0.8, 28.3, 15.6], [cx + 0.8, 28.3, 15.6], [cx + 0.8, 28.3, 14.0]], 1.0);
+            shut += sA < 1 ? `<g opacity="${f(sA)}">${sDet}</g>` : sDet;
+          }
+          parts.push({ box: [[bx0 + 1.6, 26.4, 7.5], [bx1 - 1.6, 27.8, 31.0]], svg: act('bahias', shut) });
+        }
+
+        // 8) Techo de la bahía (z=31.0..33.8)
+        parts.push({
+          box: [[bx0, 11.0, 31.0], [bx1, 28.0, 33.8]],
+          svg: act('bahias', ghostBox(bx0, 11.0, 31.0, bx1, 28.0, 33.8, bayMat, k, 0.95, tone))
+        });
+      }
+
+      // 6f. Columnas del pórtico (x=47.4..49.6 y x=85.4..87.6, z=7.5..37.0)
+      for (const cxCol of [48.5, 86.5]) {
+        let colSvg = ghostBox(cxCol - 1.1, 16.0, 7.5, cxCol + 1.1, 18.2, 37.0, DARK, k, 0.85, toneI);
+        if (k > 0.02) {
+          colSvg += `<g opacity="${f(k)}">${rod([cxCol, 17.1, 7.8], [cxCol, 17.1, 36.8], 0.45, M_COPPER, toneI, 0.5, 0.45, 8)}</g>`;
+        }
+        parts.push({
+          box: [[cxCol - 1.1, 16.0, 7.5], [cxCol + 1.1, 18.2, 37.0]],
+          svg: act('tablero', colSvg)
+        });
+      }
+
+      // 6g. Tablero digital de turnos superior (x=40..95, y=14..20.2, z=37..54.5)
+      {
+        const bx0 = 40, bx1 = 95, by0 = 14.0, by1 = 20.2, bz0 = 37.0, bz1 = 54.5;
+        const bPts = ptsOfBox(bx0, by0, bz0, bx1, by1, bz1);
+        const renderBoardMech = () => {
+          let ins = box(44, 15.5, 39.5, 91, 18.5, 52.0, M_EMERALD, toneI, 0.7);
+          ins += box(62, 15.8, 39.5, 73, 18.2, 44.5, DARK, toneI, 0.6);
+          ins += rod([48.5, 17.1, 37.0], [48.5, 17.1, 41.5], 0.5, M_COPPER, toneI, 0.5, 0.5, 8);
+          ins += rod([86.5, 17.1, 37.0], [86.5, 17.1, 41.5], 0.5, M_COPPER, toneI, 0.5, 0.5, 8);
+          return ins;
+        };
+        const renderBoardFaces = (alpha) => {
+          let det = '';
+          if (vis([0, 1, 0])) {
+            det += shape([[42, by1 + 0.14, 38.6], [93, by1 + 0.14, 38.6], [93, by1 + 0.14, 52.9], [42, by1 + 0.14, 52.9]], '#1d2a26', 1.0);
+            det += txY(67.5, by1 + 0.28, 49.0, `M/M/${qRes.c} · ${qRes.c} SERV.`, 3.2, '#cfe9f0', 800);
+            det += txY(67.5, by1 + 0.28, 44.1, `ρ = ${(qRes.rho * 100).toFixed(1)}%`, 3.6, stMeta.ledCol, 800);
+            const wqLabel = qRes.saturated ? 'Wq = COLAPSO' : `Wq = ${qRes.Wq_min.toFixed(1)} min`;
+            det += txY(67.5, by1 + 0.28, 39.6, wqLabel, 3.2, qRes.saturated ? '#ff7a6b' : '#f4ca5c', 800);
+          }
+          if (vis([0, -1, 0])) {
+            det += shape([[45, by0 - 0.14, 39.2], [90, by0 - 0.14, 39.2], [90, by0 - 0.14, 52.0], [45, by0 - 0.14, 52.0]], DARK.m, 0.8);
+            for (let vz = 41.5; vz <= 49.5; vz += 2.6) {
+              det += line([[49, by0 - 0.18, vz], [86, by0 - 0.18, vz]], 0.55);
+            }
+          }
+          return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+        };
+
+        let bSvg = '';
+        if (k <= 0.02) {
+          bSvg = box(bx0, by0, bz0, bx1, by1, bz1, DARK, tone, 1.05) + renderBoardFaces(1) + hullInk(bPts, 1.9);
+        } else {
+          const nearA = 1 - 0.78 * k;
+          bSvg = boxFarFaces(bx0, by0, bz0, bx1, by1, bz1, DARK, 0.42 * k)
+            + `<g opacity="${f(k)}">${renderBoardMech()}</g>`
+            + `<g opacity="${f(nearA)}">${box(bx0, by0, bz0, bx1, by1, bz1, DARK, tone, 0.95)}</g>`
+            + renderBoardFaces(nearA)
+            + hullInk(bPts, 1.9);
+        }
+        parts.push({ box: [[bx0, by0, bz0], [bx1, by1, bz1]], svg: act('tablero', bSvg) });
+
+        // Baliza de estado arriba del tablero (z=54.5..58.2)
+        parts.push({
+          box: [[65.5, 15.1, 54.5], [69.5, 19.1, 58.2]],
+          svg: act('tablero',
+            cyl(67.5, 17.1, 54.5, 55.3, 1.9, M_STEEL, toneI, 0.7, 14)
+            + cyl(67.5, 17.1, 55.3, 58.2, 1.45, matOf(stMeta.ledCol), toneI, 0.75, 14)
+          )
+        });
+      }
+
+      s += sortParts3D(parts);
+      return s;
+    }
+
+    /* ---------- Gráficos vivos SVG lado a lado (extraHTML) ---------- */
+    function buildLiveDiagrams(st) {
+      const qRes = solveMMC(st.lam, st.mu, st.c);
+      const stMeta = statusFor(qRes);
+
+      // Panel Izquierdo: Curva de Explosión Lq(ρ) para ρ ∈ [0, 0.96] (x: 12..366)
+      const lx0 = 46, lx1 = 350, lyTop = 52, lyBot = 198;
+      const rhoMax = 0.96, lqMax = 24;
+      const mapRho = r => lx0 + (clampVal(r, 0, rhoMax) / rhoMax) * (lx1 - lx0);
+      const mapLq  = v => lyBot - (clampVal(v, 0, lqMax) / lqMax) * (lyBot - lyTop);
+
+      // Curva teórica Lq(ρ) manteniendo a = c * ρ para el c actual y referencia M/M/1 (c=1)
+      const mmcAtRho = (cSrv, rhoVal) => {
+        if (rhoVal <= 1e-6) return 0;
+        const r = Math.min(0.96, rhoVal);
+        const aVal = cSrv * r;
+        let sum0 = 0;
+        let term = 1;
+        for (let k = 0; k < cSrv; k++) {
+          sum0 += term;
+          term *= aVal / (k + 1);
+        }
+        const last = term / (1 - r);
+        const pWait = last / (sum0 + last);
+        return (pWait * r) / (1 - r);
+      };
+
+      const steps = 96;
+      const ptsMM1 = [];
+      const ptsMMC = [];
+      for (let i = 0; i <= steps; i++) {
+        const r = (rhoMax * i) / steps;
+        ptsMM1.push(`${mapRho(r).toFixed(1)} ${mapLq(mmcAtRho(1, r)).toFixed(1)}`);
+        ptsMMC.push(`${mapRho(r).toFixed(1)} ${mapLq(mmcAtRho(qRes.c, r)).toFixed(1)}`);
+      }
+      const pathMM1 = 'M ' + ptsMM1.join(' L ');
+      const pathMMC = 'M ' + ptsMMC.join(' L ');
+      const areaMMC = `${pathMMC} L ${lx1.toFixed(1)} ${lyBot} L ${lx0.toFixed(1)} ${lyBot} Z`;
+
+      const xDanger = mapRho(0.85);
+      const rhoPlot = Math.min(rhoMax, qRes.rho);
+      const lqPlot = qRes.saturated ? lqMax : Math.min(lqMax, qRes.Lq);
+      const mx = mapRho(rhoPlot);
+      const my = mapLq(lqPlot);
+
+      // Posicionamiento inteligente de etiqueta del punto vivo (sin salirse ni pisar curva)
+      const pillW = qRes.saturated ? 114 : 118;
+      const pillH = 26;
+      let pxBox, pyBox;
+      if (mx > 176) {
+        pxBox = Math.max(lx0 + 4, mx - pillW - 10);
+        pyBox = clampVal(my - pillH - 4, lyTop + 4, lyBot - pillH - 6);
+        if (qRes.saturated) pyBox = lyTop + 6;
+      } else {
+        pxBox = Math.min(lx1 - pillW - 4, mx + 10);
+        pyBox = clampVal(my - pillH - 12, lyTop + 4, lyBot - pillH - 8);
+      }
+
+      const lqBadgeTxt = qRes.saturated
+        ? 'SATURADO ρ≥1'
+        : `ρ=${(qRes.rho * 100).toFixed(0)}% · Lq=${qRes.Lq.toFixed(2)}`;
+      const lqSubTxt = qRes.saturated
+        ? `ρ=${(qRes.rho * 100).toFixed(0)}% · Lq → ∞`
+        : `Wq=${qRes.Wq_min.toFixed(1)} min`;
+
+      let gridLeft = '';
+      for (const yv of [0, 6, 12, 18, 24]) {
+        const yp = mapLq(yv);
+        gridLeft += `<line x1="${lx0}" y1="${yp.toFixed(1)}" x2="${lx1}" y2="${yp.toFixed(1)}" stroke="${yv === 0 ? '#231e16' : '#e4ded0'}" stroke-width="${yv === 0 ? '1.1' : '0.8'}"/>`;
+        gridLeft += `<text x="${lx0 - 5}" y="${(yp + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" fill="#6c6558">${yv}</text>`;
+      }
+      for (const rv of [0, 0.25, 0.50, 0.75, 0.96]) {
+        const xp = mapRho(rv);
+        gridLeft += `<line x1="${xp.toFixed(1)}" y1="${lyBot}" x2="${xp.toFixed(1)}" y2="${lyBot + 4}" stroke="#231e16" stroke-width="1"/>`;
+        gridLeft += `<text x="${xp.toFixed(1)}" y="${lyBot + 14}" text-anchor="${rv === 0.96 ? 'end' : rv === 0 ? 'start' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="8.8" fill="#6c6558">${Math.round(rv * 100)}%</text>`;
+      }
+
+      // Panel Derecho: Comparativa de Servidores c = 1, 2, 3, 4 (x: 382..728)
+      let rowsSvg = '';
+      for (let kSrv = 1; kSrv <= 4; kSrv++) {
+        const rK = solveMMC(qRes.lam, qRes.mu, kSrv);
+        const rMeta = statusFor(rK);
+        const isAct = kSrv === qRes.c;
+        const ry0 = 58 + (kSrv - 1) * 31;
+        const ryMid = ry0 + 13.5;
+
+        if (isAct) {
+          rowsSvg += `<rect x="389" y="${ry0}" width="332" height="27" rx="3" fill="${rMeta.tier === 'crit' ? '#f6e7e2' : rMeta.tier === 'warn' ? '#f8efe0' : '#e7efe9'}" stroke="${rMeta.inkCol}" stroke-width="1"/>`;
+          rowsSvg += `<rect x="389" y="${ry0}" width="3" height="27" rx="1" fill="${rMeta.inkCol}"/>`;
+        } else {
+          rowsSvg += `<line x1="392" y1="${ry0 + 27}" x2="720" y2="${ry0 + 27}" stroke="#ebe6da" stroke-width="0.8"/>`;
+        }
+
+        rowsSvg += `<text x="397" y="${(ryMid + 3.5).toFixed(1)}" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="${isAct ? '800' : '700'}" fill="${isAct ? '#231e16' : '#55504a'}">${isAct ? '▸ ' : ''}c=${kSrv}</text>`;
+
+        // Pista de barra x: 440..615 (ancho 175)
+        const bx = 440, bwMax = 175, by = ryMid - 6.5, bh = 13;
+        rowsSvg += `<rect x="${bx}" y="${by.toFixed(1)}" width="${bwMax}" height="${bh}" rx="2" fill="#efeae0" stroke="#d4cec0" stroke-width="0.8"/>`;
+
+        if (rK.saturated) {
+          rowsSvg += `<rect x="${bx}" y="${by.toFixed(1)}" width="${bwMax}" height="${bh}" rx="2" fill="#cf5038" fill-opacity="0.28" stroke="#8c2a19" stroke-width="0.9"/>`;
+          rowsSvg += `<line x1="${bx + 4}" y1="${(by + 3).toFixed(1)}" x2="${bx + bwMax - 4}" y2="${(by + bh - 3).toFixed(1)}" stroke="#8c2a19" stroke-width="0.7" stroke-dasharray="4 4"/>`;
+        } else {
+          const barW = Math.max(3, clampVal(rK.Wq_min / 30, 0, 1) * bwMax);
+          rowsSvg += `<rect x="${bx}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh}" rx="2" fill="${rMeta.col}" fill-opacity="${isAct ? '0.88' : '0.68'}"/>`;
+        }
+
+        // Columna derecha reservada x: 622..718
+        const rightText = rK.saturated
+          ? 'SATURADO ρ≥1'
+          : `${rK.Wq_min.toFixed(1)}m · ${(rK.rho * 100).toFixed(0)}%`;
+        rowsSvg += `<text x="717" y="${(ryMid + 3.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="${isAct || rK.saturated ? '800' : '700'}" fill="${rK.saturated ? '#8c2a19' : (isAct ? rMeta.inkCol : '#3a342a')}">${rightText}</text>`;
+      }
+
+      const littleLine1 = qRes.saturated
+        ? `ρ = ${(qRes.rho * 100).toFixed(1)}% ≥ 100% · Sistema inestable: Lq → ∞, Wq → ∞`
+        : `Lq = λ·Wq = ${qRes.lam}·${(qRes.Wq_min / 60).toFixed(3)}h = ${qRes.Lq.toFixed(2)} | L = λ·W = ${qRes.L.toFixed(2)}`;
+      const littleLine2 = qRes.saturated
+        ? `Sube c o μ (o baja λ) por debajo de ρ = 100% para estabilizar.`
+        : `W = Wq + 1/μ = ${qRes.Wq_min.toFixed(1)} + ${(60 / qRes.mu).toFixed(1)} = ${qRes.W_min.toFixed(1)} min · P(espera)=${(qRes.P_wait * 100).toFixed(1)}%`;
+
+      return `
+        <div class="q-extra-head">
+          <span class="q-extra-title">Curva de Saturación <span class="sym">Lq(ρ)</span> y Comparativa <span class="sym">M/M/c</span></span>
+          <span class="q-extra-badge ${stMeta.tier}">${stMeta.label} · ρ = ${(qRes.rho * 100).toFixed(1)}% · c = ${qRes.c}</span>
+        </div>
+
+        <svg class="q-svg" viewBox="0 0 740 248" role="img" aria-label="Curva de explosión Lq(ρ) y comparativa para c=1,2,3,4 servidores">
+          <!-- Panel Izquierdo (x: 12..366) -->
+          <rect x="12" y="8" width="354" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="22" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">CURVA DE EXPLOSIÓN Lq(ρ)</text>
+          <text x="22" y="36" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#1d4f91">M/M/${qRes.c} vs. M/M/1 referencia</text>
+
+          <!-- Leyenda compacta arriba-derecha del panel izquierdo -->
+          <line x1="234" y1="20" x2="252" y2="20" stroke="#1d4f91" stroke-width="2.2"/>
+          <text x="256" y="23" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#1d4f91">M/M/${qRes.c}</text>
+          <line x1="234" y1="33" x2="252" y2="33" stroke="#7c7466" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <text x="256" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="600" fill="#6c6558">M/M/1</text>
+
+          <!-- Franja de peligro ρ ∈ [0.85, 0.96] -->
+          <rect x="${xDanger.toFixed(1)}" y="${lyTop}" width="${(lx1 - xDanger).toFixed(1)}" height="${lyBot - lyTop}" fill="#cf5038" fill-opacity="0.11"/>
+          <line x1="${xDanger.toFixed(1)}" y1="${lyTop}" x2="${xDanger.toFixed(1)}" y2="${lyBot}" stroke="#cf5038" stroke-width="1" stroke-dasharray="3 3" stroke-opacity="0.7"/>
+          <text x="${xDanger.toFixed(1)}" y="${lyTop - 4}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#8c2a19">ρ=85%</text>
+
+          ${gridLeft}
+          <line x1="${lx0}" y1="${lyTop}" x2="${lx0}" y2="${lyBot}" stroke="#231e16" stroke-width="1.1"/>
+          <text x="51" y="61" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">Lq (clientes)</text>
+
+          <!-- Curvas -->
+          <path d="${pathMM1}" fill="none" stroke="#7c7466" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <path d="${areaMMC}" fill="#1d4f91" fill-opacity="0.12"/>
+          <path d="${pathMMC}" fill="none" stroke="#1d4f91" stroke-width="2.2" stroke-linejoin="round"/>
+
+          <!-- Guías y marcador vivo -->
+          <line x1="${mx.toFixed(1)}" y1="${my.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${lyBot}" stroke="${stMeta.inkCol}" stroke-width="1" stroke-dasharray="3 3"/>
+          <line x1="${lx0}" y1="${my.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="${stMeta.inkCol}" stroke-width="1" stroke-dasharray="3 3"/>
+          <circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="4.5" fill="${stMeta.col}" stroke="#231e16" stroke-width="1.2"/>
+
+          <!-- Etiqueta inteligente sobre fondo papel blanco -->
+          <rect x="${pxBox.toFixed(1)}" y="${pyBox.toFixed(1)}" width="${pillW}" height="${pillH}" rx="3" fill="#fbf9f3" fill-opacity="0.96" stroke="${stMeta.inkCol}" stroke-width="1"/>
+          <text x="${(pxBox + pillW / 2).toFixed(1)}" y="${(pyBox + 11).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="${stMeta.inkCol}">${lqBadgeTxt}</text>
+          <text x="${(pxBox + pillW / 2).toFixed(1)}" y="${(pyBox + 21.5).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="600" fill="#55504a">${lqSubTxt}</text>
+
+          <text x="198" y="229" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="700" fill="#6c6558">Utilización ρ = λ / (c·μ)</text>
+
+          <!-- Panel Derecho (x: 382..728) -->
+          <rect x="382" y="8" width="346" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="392" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">COMPARATIVA DE SERVIDORES (c = 1..4)</text>
+          <text x="392" y="36" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#6c6558">Para λ = ${qRes.lam}/h y μ = ${qRes.mu}/h por servidor</text>
+
+          <text x="397" y="51" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#6c6558">SERV.</text>
+          <text x="440" y="51" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#6c6558">ESPERA EN COLA Wq (0–30+ m)</text>
+          <text x="717" y="51" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#6c6558">Wq · ρ%</text>
+
+          ${rowsSvg}
+
+          <!-- Resumen Ley de Little -->
+          <line x1="392" y1="188" x2="718" y2="188" stroke="#d4cec0" stroke-width="1"/>
+          <text x="392" y="201" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#231e16">LEY DE LITTLE (ESTADO ACTUAL M/M/${qRes.c})</text>
+          <text x="392" y="216" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="${stMeta.inkCol}">${littleLine1}</text>
+          <text x="392" y="230" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#55504a">${littleLine2}</text>
+        </svg>
+      `;
+    }
+
+    /* ---------- Estado inicial (caso base: λ=16, μ=10, c=2 -> ρ=80%) ---------- */
+    const initState = {
+      pal: 'cobalt',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      lam: 16,
+      mu: 10,
+      c: 2,
+      burst: null,
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's6_01_colas',
+      semester: 'Semestre 6 · IO II y Control de Calidad',
+      stepLabel: 'Pieza 1 de 3',
+      title: 'Teoría de Colas: M/M/1 vs. M/M/c y Saturación',
+      subtitle: 'Observa cómo la fila explota de forma no lineal cuando la utilización ρ se acerca al 100% y compara uno vs. varios servidores.',
+      intuition: 'Tener los servidores ocupados al 95% parece eficiente en papel, pero la variabilidad aleatoria hace que la fila se multiplique seis veces. Agregar un servidor paralelo o bajar ρ al 75–80% derrumba el tiempo de espera Wq.',
+      prev: { label: 'Pieza 9 · Redes CPM y PERT', href: '../semestre-05/03-redes-cpm-pert.html' },
+      next: { label: 'Pieza 11 · SPC, Cp y Cpk', href: '02-spc-capacidad.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'lam',
+          label: 'Tasa de llegadas (λ)',
+          min: 2, max: 36, step: 1, unit: '/h',
+          format: v => `${Number(v).toFixed(0)} /h`,
+        },
+        {
+          key: 'mu',
+          label: 'Tasa de servicio por servidor (μ)',
+          min: 6, max: 24, step: 1, unit: '/h',
+          format: v => `${Number(v).toFixed(0)} /h`,
+        },
+        {
+          key: 'c',
+          label: 'Servidores paralelos (c)',
+          min: 1, max: 4, step: 1, unit: 'serv.',
+          format: v => `${Number(v).toFixed(0)} serv.`,
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_explosion',
+          title: 'La explosión no lineal al acercarse al 100%',
+          summary: 'Entre ρ = 80% y ρ = 95%, la cola crece más de 6 veces por culpa del término 1/(1 − ρ).',
+          body: `
+            <p>En una línea con llegadas Poisson (<code>λ</code>) y tiempos exponenciales (<code>μ</code>), el factor <code>1 / (1 − ρ)</code> gobierna la congestión.</p>
+            <p>Con el caso base (<code>λ=16, μ=10, c=2</code>), la utilización es <code>ρ = 80%</code> y esperan <code>Lq = 2.84</code> clientes (<code>Wq = 10.7 min</code>). Sube la carga hacia <code>ρ = 95%</code> y observa cómo la fila explota.</p>
+          `,
+          buttonLabel: 'Cargar caso base (λ=16, μ=10, c=2 · ρ=80%)',
+          apply: (st) => {
+            st.lam = 16;
+            st.mu = 10;
+            st.c = 2;
+          },
+          challengeTitle: 'Reto 1 · Entra en la zona de explosión',
+          challengeText: 'Sube la utilización al rango crítico (<code>0.90 ≤ ρ &lt; 1.00</code>, p. ej. pulsando <strong>Saturar al 95%</strong>) para observar cómo <code>Lq</code> se dispara por encima de <strong>15 clientes</strong>.',
+          check: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            return !qRes.saturated && qRes.rho >= 0.90 && qRes.rho < 1.0 && qRes.Lq > 15;
+          },
+          feedback: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            const lqStr = qRes.saturated ? '∞ (saturado)' : qRes.Lq.toFixed(2);
+            return `ρ = ${(qRes.rho * 100).toFixed(1)}% (req. 90%–99.9%) · Lq = ${lqStr} (req. > 15.0)`;
+          }
+        },
+        {
+          id: 'l2_mmc_vs_mm1',
+          title: 'Un servidor rápido (M/M/1) vs. varios paralelos (M/M/c)',
+          summary: 'A igual capacidad total (c·μ = 20/h), consolidar una fila única hacia 2 servidores cambia Lq y W.',
+          body: `
+            <p>Compara <code>M/M/2</code> estándar (<code>c=2, μ=10</code>) contra un único súper-servidor <code>M/M/1</code> del doble de velocidad (<code>c=1, μ=20</code>), ambos con demanda <code>λ = 16/h</code> (<code>ρ = 80%</code>).</p>
+            <p>En <code>M/M/2</code> la fila promedio es menor (<code>Lq = 2.84</code> vs. <code>3.20</code>) porque la probabilidad de esperar cae del <code>80.0%</code> al <code>71.1%</code>; pero el servidor rápido procesa cada unidad en <code>3 min</code> en lugar de <code>6 min</code>.</p>
+          `,
+          buttonLabel: 'Cargar M/M/2 base (λ=16, μ=10, c=2)',
+          apply: (st) => {
+            st.lam = 16;
+            st.mu = 10;
+            st.c = 2;
+          },
+          challengeTitle: 'Reto 2 · Contrasta M/M/1 rápido vs. M/M/2',
+          challengeText: 'Configura <code>c = 1</code> con <code>μ ≥ 20 /h</code> y <code>λ = 16 /h</code> (<code>ρ = 80%</code> si <code>μ=20</code>) y compara <code>Lq = 3.20</code> (M/M/1) frente a <code>Lq = 2.84</code> (M/M/2).',
+          check: st => st.c === 1 && st.mu >= 20 && st.lam === 16,
+          feedback: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            return `c = ${st.c} (req. 1) · μ = ${st.mu}/h (req. ≥20) · λ = ${st.lam}/h (req. 16) · Lq = ${qRes.saturated ? '∞' : qRes.Lq.toFixed(2)}`;
+          }
+        },
+        {
+          id: 'l3_rescate',
+          title: 'Rescatar una fila colapsada',
+          summary: 'Cuando ρ ≥ 100%, las llegadas superan la capacidad y la cola crece sin límite.',
+          body: `
+            <p>Si <code>λ ≥ c · μ</code>, el sistema es inestable: la tasa media de entrada iguala o excede la capacidad máxima de atención y la fila 3D se apila hasta el colapso.</p>
+            <p>Activa <strong>Rayos X</strong> para inspeccionar el enrutador Erlang-C y el bus subterráneo de la Ley de Little mientras abres una bahía adicional.</p>
+          `,
+          buttonLabel: 'Cargar sistema saturado (λ=20, μ=10, c=2)',
+          apply: (st) => {
+            st.lam = 20;
+            st.mu = 10;
+            st.c = 2;
+          },
+          challengeTitle: 'Reto 3 · Estabiliza con Rayos X y más servidores',
+          challengeText: 'Con demanda alta (<code>λ ≥ 20 /h</code>), activa <strong>Rayos X</strong> y sube a <code>c ≥ 3</code> servidores para recuperar estabilidad con <strong><code>Wq ≤ 4.0 min</code></strong> y <strong><code>ρ &lt; 80%</code></strong>.',
+          check: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            return (st.xr || 0) >= 0.6 && st.lam >= 20 && st.c >= 3 && !qRes.saturated && qRes.Wq_min <= 4.0 && qRes.rho < 0.80;
+          },
+          feedback: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            const xrOn = (st.xr || 0) >= 0.6 ? 'Sí' : 'No';
+            const wqTxt = qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min`;
+            return `Rayos X: ${xrOn} · λ=${st.lam}/h (≥20) · c=${st.c} (≥3) · Wq=${wqTxt} (≤4.0) · ρ=${(qRes.rho * 100).toFixed(1)}% (<80%)`;
+          }
+        },
+        {
+          id: 'l4_capacidad',
+          title: 'Reto de diseño de capacidad',
+          summary: 'Cumple un acuerdo de nivel de servicio (SLA) de espera sin sobredimensionar.',
+          body: `
+            <p>Un centro de despacho recibe una demanda pico de <code>λ = 24 /h</code> con servidores de <code>μ = 10 /h</code>.</p>
+            <p>Fíjate en el gráfico comparativo derecho: con <code>c = 3</code> el sistema ya es estable (<code>ρ = 80%</code>), pero todavía incumple la meta de espera rápida <code>Wq ≤ 5.0 min</code> (da <code>6.5 min</code>). Decide cuántos servidores se requieren.</p>
+          `,
+          buttonLabel: 'Cargar demanda pico (λ=24, μ=10, c=2)',
+          apply: (st) => {
+            st.lam = 24;
+            st.mu = 10;
+            st.c = 2;
+          },
+          challengeTitle: 'Reto 4 · Diseña la capacidad para SLA ≤ 5.0 min',
+          challengeText: 'Con <code>λ ≥ 24 /h</code> y <code>μ = 10 /h</code>, ajusta los servidores <code>c</code> hasta garantizar <strong><code>Wq ≤ 5.0 min</code></strong> y <strong><code>ρ ≤ 85%</code></strong>.',
+          check: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            return st.lam >= 24 && st.mu === 10 && !qRes.saturated && qRes.Wq_min <= 5.0 && qRes.rho <= 0.85;
+          },
+          feedback: st => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            const wqTxt = qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min`;
+            return `λ=${st.lam}/h (≥24) · μ=${st.mu}/h (=10) · c=${st.c} · Wq=${wqTxt} (≤5.0) · ρ=${(qRes.rho * 100).toFixed(1)}% (≤85%)`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const qRes = solveMMC(st.lam, st.mu, st.c);
+        const wqText = qRes.saturated ? '∞ (colapso)' : `${qRes.Wq_min.toFixed(1)} min`;
+        const lqText = qRes.saturated ? '∞' : qRes.Lq.toFixed(2);
+        const wText  = qRes.saturated ? '∞' : `${qRes.W_min.toFixed(1)} min`;
+        const lText  = qRes.saturated ? '∞' : qRes.L.toFixed(2);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Modelo Erlang-C (M/M/c) y Ley de Little</div>
+            <div>Llegadas Poisson <code>λ</code>, servicio exponencial <code>μ</code>, <code>c</code> servidores paralelos con fila única:</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Tráfico ofrecido y Utilización (ρ):</strong><br>
+              <code>a = λ / μ = ${qRes.a.toFixed(2)}</code> · <code>ρ = λ / (c·μ) = ${(qRes.rho * 100).toFixed(1)}%</code>
+            </div>
+            <div class="formula-var">
+              <strong>2. Probabilidad de esperar (Erlang-C):</strong><br>
+              <code>P(espera) = [(aᶜ / c!) / (1 − ρ)] · P₀</code> = <strong>${(qRes.P_wait * 100).toFixed(1)}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Longitud y Espera en Cola:</strong><br>
+              <code>Lq = P(espera)·ρ / (1 − ρ) = ${lqText}</code> · <code>Wq = Lq / λ = ${wqText}</code>
+            </div>
+            <div class="formula-var">
+              <strong>4. Ley de Little en todo el sistema:</strong><br>
+              <code>L = Lq + a = λ·W = ${lText}</code> · <code>W = Wq + 1/μ = ${wText}</code>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Utilización <span class="sym">ρ</span></div>
+              <div class="v">${(qRes.rho * 100).toFixed(1)}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Prob. de espera</div>
+              <div class="v">${(qRes.P_wait * 100).toFixed(1)}%</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Clientes en cola <span class="sym">Lq</span></div>
+              <div class="v">${lqText}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Espera en cola <span class="sym">Wq</span></div>
+              <div class="v">${wqText}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const qRes = solveMMC(st.lam, st.mu, st.c);
+        if (qRes.saturated) {
+          return `<strong>Sistema saturado (ρ = ${(qRes.rho * 100).toFixed(1)}% ≥ 100%):</strong> llegan <code>${qRes.lam} u/h</code> pero las <code>${qRes.c}</code> bahías activas solo atienden <code>${qRes.c * qRes.mu} u/h</code>. La fila no alcanza estado estacionario y crece indefinidamente (<code>Lq → ∞</code>, <code>Wq → ∞</code>).`;
+        }
+        if (qRes.rho > 0.92) {
+          return `<strong>Zona de explosión (ρ = ${(qRes.rho * 100).toFixed(1)}%):</strong> el factor <code>1/(1 − ρ) = ${(1 / (1 - qRes.rho)).toFixed(1)}</code> amplifica cualquier ráfaga aleatoria. El <strong>${(qRes.P_wait * 100).toFixed(1)}%</strong> encuentra todas las bahías ocupadas y se acumulan <strong>${qRes.Lq.toFixed(2)} clientes</strong> (<code>Wq = ${qRes.Wq_min.toFixed(1)} min</code>).`;
+        }
+        if (qRes.rho > 0.80) {
+          return `<strong>Carga alta (ρ = ${(qRes.rho * 100).toFixed(1)}%):</strong> con <code>${qRes.c}</code> servidores y <code>μ = ${qRes.mu}/h</code>, la probabilidad de esperar es <strong>${(qRes.P_wait * 100).toFixed(1)}%</strong>, dejando <code>Lq = ${qRes.Lq.toFixed(2)}</code> y espera media <code>Wq = ${qRes.Wq_min.toFixed(1)} min</code>. Un pequeño aumento en <code>λ</code> disparará la cola.`;
+        }
+        return `<strong>Operación estable (ρ = ${(qRes.rho * 100).toFixed(1)}%):</strong> el colchón de capacidad ociosa (<code>${(100 - qRes.rho * 100).toFixed(1)}%</code>) absorbe la variabilidad de llegadas. La cola media es de apenas <strong>${qRes.Lq.toFixed(2)}</strong> unidades y la espera es <strong>${qRes.Wq_min.toFixed(1)} min</strong> (total en sistema <code>W = ${qRes.W_min.toFixed(1)} min</code>).`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_nolineal',
+          q: '¿Por qué la longitud promedio de cola Lq se dispara violentamente cuando la utilización ρ pasa de 80% a 95%?',
+          options: [
+            'Porque en M/M/c aparece el denominador (1 − ρ), que cae a la cuarta parte al pasar de 80% a 95% y multiplica el atraso aleatorio.',
+            'Porque al llegar al 90% los servidores reducen su velocidad nominal μ a la mitad automáticamente.',
+            'Porque la fila aumenta de forma estrictamente lineal con ρ hasta llegar a 100%.'
+          ],
+          answer: 0,
+          explain: 'En Erlang-C, Lq = P(espera) · ρ / (1 − ρ). Al pasar ρ de 0.80 a 0.95, (1 − ρ) se reduce de 0.20 a 0.05 (4 veces menos holgura) y además sube P(espera), multiplicando Lq unas 6 veces.'
+        },
+        {
+          id: 'q2_little',
+          q: 'Según la Ley de Little (Lq = λ · Wq), si a una estación estable llegan λ = 20 pedidos/hora y cada pedido espera en fila un promedio de Wq = 9 minutos (0.15 h), ¿cuántos pedidos hay en fila Lq en promedio?',
+          options: [
+            'Lq = 1.5 pedidos.',
+            'Lq = 3.0 pedidos.',
+            'Lq = 12.0 pedidos.'
+          ],
+          answer: 1,
+          explain: 'Por la Ley de Little, Lq = λ · Wq = (20 pedidos/h) × (9/60 h) = 20 × 0.15 = 3.0 pedidos promedio en cola, válida sin importar la distribución.'
+        },
+        {
+          id: 'q3_mm1_mmc',
+          q: 'Comparamos con igual capacidad total (20 u/h) y λ = 16/h (ρ = 80%): un súper-servidor M/M/1 (c=1, μ=20) frente a dos paralelos M/M/2 (c=2, μ=10). ¿Qué es correcto?',
+          options: [
+            'M/M/2 tiene menos unidades esperando en cola (Lq = 2.84 vs 3.20), aunque M/M/1 tiene menor tiempo de servicio 1/μ y menor tiempo total W.',
+            'M/M/1 siempre tiene menor Lq porque un solo servidor nunca forma fila única.',
+            'Ambos tienen exactamente el mismo Lq, Wq y W porque su utilización ρ = 80% es idéntica.'
+          ],
+          answer: 0,
+          explain: 'En M/M/2, P(espera) = 71.1% frente al 80.0% de M/M/1, por lo que Lq = 2.84 < 3.20 y Wq = 10.7 < 12.0 min. Sin embargo, el súper-servidor atiende en 3 min vs 6 min, dando W = 15.0 min vs 16.7 min.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Compuerta de llegadas (λ)',
+          role: 'Dosifica el flujo entrante Poisson de unidades a razón λ por hora; en Rayos X muestra el mecanismo rotativo.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(62, 34);
+            uiRef.flash(`Compuerta de llegadas: tasa λ = ${st.lam} unidades/h`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Fila única serpenteante (Lq)',
+          role: 'Carril con cintas separadoras que agrupa unidades en espera (verde-azul ≤80%, ámbar ≤92%, rojo >92%).',
+          focus: (st, uiRef) => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            uiRef.camTo(48, 36);
+            uiRef.flash(qRes.saturated ? 'Fila saturada: Lq → ∞ (12 bloques apilados)' : `Fila única: Lq = ${qRes.Lq.toFixed(2)} · Wq = ${qRes.Wq_min.toFixed(1)} min`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Enrutador Erlang y Ley de Little',
+          role: 'Asigna la unidad de cabecera al primer servidor libre; en Rayos X revela el bus Lq = λ·Wq bajo el piso.',
+          focus: (st, uiRef) => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            uiRef.camTo(45, 38);
+            uiRef.flash(`Enrutador Erlang-C: P(esperar) = ${(qRes.P_wait * 100).toFixed(1)}% hacia ${st.c} bahías`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Bahías de servicio (S1–S4)',
+          role: 'Hasta 4 servidores paralelos (μ c/u). Las bahías inactivas cierran con cortina metálica y candado.',
+          focus: (st, uiRef) => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            uiRef.camTo(28, 32);
+            uiRef.flash(`Bahías activas: c = ${st.c} de 4 · capacidad ${st.c * st.mu}/h · ρ = ${(qRes.rho * 100).toFixed(1)}%`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Tablero digital y Rayos X',
+          role: 'Pórtico aéreo con ρ%, Wq y c serv., más baliza de estado y vista interna en Rayos X.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(35, 34);
+            uiRef.setXR(true);
+            uiRef.flash('Rayos X activo: dosificador λ, bus Ley de Little, enrutador y barras térmicas ρ');
+          }
+        }
+      ],
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeQueueScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: Q_BOUNDS,
+      inside: st => {
+        const qRes = solveMMC(st.lam, st.mu, st.c);
+        return [
+          { at: [15, 61, 24.5], text: 'LLEGADAS λ', on: !!st.burst || st.lam >= 20 },
+          { at: [48, 51.5, 11], text: 'FILA ÚNICA Lq', on: qRes.saturated || qRes.Lq >= 3 },
+          { at: [67, 31.5, 11], text: 'ENRUTADOR ERLANG', on: !!st.burst || qRes.c > 1 },
+          { at: [60, 18, 22],   text: 'BAHÍAS c', on: qRes.rho > 0.80 },
+          { at: [52, 40, 6.2],  text: 'LEY DE LITTLE', on: true },
+        ];
+      },
+      surface: st => {
+        const qRes = solveMMC(st.lam, st.mu, st.c);
+        return [
+          { at: [15, 61, 25],   text: 'LLEGADAS λ', on: !!st.burst },
+          { at: [48, 56, 12],   text: 'FILA ÚNICA Lq', on: qRes.saturated || qRes.Lq >= 3 },
+          { at: [67, 34, 17],   text: 'ENRUTADOR ERLANG', on: !!st.burst },
+          { at: [58, 22, 29],   text: 'BAHÍAS c', on: qRes.rho > 0.80 },
+          { at: [52, 42, 7.5],  text: 'LEY DE LITTLE', on: true },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '10',
+      turn: 'full',
+      title: 'Estación de Colas M/M/1 vs. M/M/c',
+      credit: false,
+      palette: 'cobalt',
+      size: [Q_W, Q_D, Q_H],
+      center: [58, 39],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const qRes = solveMMC(st.lam, st.mu, st.c);
+        const wqStr = qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min`;
+        const lqStr = qRes.saturated ? '∞' : qRes.Lq.toFixed(2);
+        return `M/M/${qRes.c} · λ=${qRes.lam}/h · μ=${qRes.mu}/h · ρ=${(qRes.rho * 100).toFixed(1)}% · Lq=${lqStr} · Wq=${wqStr}`;
+      },
+
+      stats: st => {
+        const qRes = solveMMC(st.lam, st.mu, st.c);
+        return [
+          { label: "UTILIZACIÓN <span style='text-transform:none'>ρ</span>", value: `${(qRes.rho * 100).toFixed(1)}%` },
+          { label: "ESPERA EN COLA <span style='text-transform:none'>Wq</span>", value: qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min` },
+          { label: "CLIENTES EN COLA <span style='text-transform:none'>Lq</span>", value: qRes.saturated ? '∞' : qRes.Lq.toFixed(2), small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Simular ráfaga (pulso)',
+          onClick: (st, uiRef) => {
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            triggerBurstPulse(st, uiRef);
+            uiRef.flash(qRes.saturated
+              ? `Ráfaga en sistema colapsado (ρ=${(qRes.rho * 100).toFixed(0)}%): la fila se desborda`
+              : `Pulso enviado (${qRes.lam}/h → ${qRes.c} bahías) · espera media ${qRes.Wq_min.toFixed(1)} min`);
+          }
+        },
+        {
+          label: 'Saturar al 95% (ρ=0.95)',
+          onClick: (st, uiRef) => {
+            st.lam = 19;
+            st.mu = 10;
+            st.c = 2;
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            uiRef.flash(`ρ = 95.0% (λ=19, μ=10, c=2) · Lq = ${qRes.Lq.toFixed(2)} · Wq = ${qRes.Wq_min.toFixed(1)} min`);
+          }
+        },
+        {
+          label: 'Comparar M/M/1 rápido (c=1, μ=20)',
+          onClick: (st, uiRef) => {
+            st.lam = 16;
+            st.mu = 20;
+            st.c = 1;
+            const qRes = solveMMC(st.lam, st.mu, st.c);
+            uiRef.flash(`M/M/1 rápido (c=1, μ=20, ρ=80%): Lq=${qRes.Lq.toFixed(2)} · Wq=${qRes.Wq_min.toFixed(1)}m · W=${qRes.W_min.toFixed(1)}m`);
+          }
+        },
+        {
+          label: 'Reiniciar caso base (ρ=80%)',
+          onClick: (st, uiRef) => {
+            st.lam = 16;
+            st.mu = 10;
+            st.c = 2;
+            st.burst = null;
+            uiRef.flash('Caso base: λ=16/h, μ=10/h, c=2 → ρ=80.0%, Lq=2.84, Wq=10.7 min');
+          }
+        }
+      ],
+
+      acts: {
+        fila: (st, _el, uiRef) => {
+          const qRes = solveMMC(st.lam, st.mu, st.c);
+          uiRef.flash(qRes.saturated
+            ? `Fila colapsada (ρ=${(qRes.rho * 100).toFixed(1)}%): Lq → ∞, Wq → ∞`
+            : `Fila única: Lq = ${qRes.Lq.toFixed(2)} clientes · Wq = ${qRes.Wq_min.toFixed(1)} min`);
+        },
+        bahias: (st, _el, uiRef) => {
+          st.c = (st.c % 4) + 1;
+          const qRes = solveMMC(st.lam, st.mu, st.c);
+          uiRef.flash(`Bahías abiertas: c=${st.c} · ρ=${(qRes.rho * 100).toFixed(1)}% · ${qRes.saturated ? 'COLAPSO' : 'Wq=' + qRes.Wq_min.toFixed(1) + ' min'}`);
+        },
+        llegadas: (st, _el, uiRef) => {
+          triggerBurstPulse(st, uiRef);
+          uiRef.flash(`Llegadas Poisson λ = ${st.lam}/h (media entre llegadas ${(60 / st.lam).toFixed(1)} min)`);
+        },
+        enrutador: (st, _el, uiRef) => {
+          const qRes = solveMMC(st.lam, st.mu, st.c);
+          uiRef.flash(`Enrutador Erlang-C: P(esperar > 0) = ${(qRes.P_wait * 100).toFixed(1)}%`);
+        },
+        tablero: (st, _el, uiRef) => {
+          const qRes = solveMMC(st.lam, st.mu, st.c);
+          uiRef.flash(`Tablero M/M/${qRes.c}: ρ=${(qRes.rho * 100).toFixed(1)}% · ${qRes.saturated ? 'COLAPSO' : 'W total=' + qRes.W_min.toFixed(1) + ' min'}`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('lam')) st.lam = clampVal(Math.round(+q.get('lam') || 16), 2, 36);
+        if (q.has('mu'))  st.mu  = clampVal(Math.round(+q.get('mu')  || 10), 6, 24);
+        if (q.has('c'))   st.c   = clampVal(Math.round(+q.get('c')   || 2), 1, 4);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const qRes = solveMMC(st.lam, st.mu, st.c);
+      const lqStr = qRes.saturated ? '∞ (saturado)' : qRes.Lq.toFixed(2);
+      const wqStr = qRes.saturated ? '∞' : `${qRes.Wq_min.toFixed(1)} min`;
+      return `Rayos X activo: compuerta dosificadora Poisson (λ=${qRes.lam}/h), sensores de ocupación en fila (Lq=${lqStr}), enrutador Erlang-C hacia ${qRes.c} bahías, barras térmicas de utilización (ρ=${(qRes.rho * 100).toFixed(1)}%) y bus subterráneo Ley de Little (Wq=${wqStr}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
