@@ -1,0 +1,1672 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estudio de Tiempos, Suplementos OIT y Curva de Aprendizaje — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .tm-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .tm-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .tm-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .tm-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      background: #fbf9f3;
+    }
+    .tm-elem-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .tm-elem-card {
+      all: unset;
+      box-sizing: border-box;
+      cursor: pointer;
+      padding: 6px 8px;
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--ink);
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: background .12s, border-color .12s;
+    }
+    .tm-elem-card:hover {
+      background: rgba(255, 255, 255, 0.92);
+      border-color: var(--ink);
+    }
+    .tm-elem-card.active {
+      background: #eae5d8;
+      border-color: var(--ink);
+    }
+    .tm-elem-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .tm-elem-sub {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      color: var(--muted);
+    }
+    @media (max-width: 680px) {
+      .tm-elem-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      #lab-root #fig { width: 100%; min-width: 0; max-width: 100%; height: auto; }
+      #lab-root .cf-host header h1 { font-size: 12px; line-height: 1.3; }
+      #lab-root .cf-host .stats { flex-wrap: wrap; justify-content: flex-start; gap: 8px 14px; }
+      #lab-root .cf-host .stat .v { font-size: 22px; }
+      #lab-root .cf-host .stat.small .v { font-size: 15px; }
+      #lab-root .cf-host .act { font-size: 11px; padding: 4px 9px; }
+      #lab-root .cf-host .mcap { font-size: 11px; line-height: 1.4; }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Estación de Ensamble Manual Cronometrado (Colorfigures 3D)
+       Verdad física y conexiones puerto a puerto (1 unidad ≈ 1 cm):
+       - Tablero base: x=12..170, y=12..106, z=0..4 (BOARD).
+       - Banco de trabajo: x=24..128, y=32..86, patas z=4..29, tablero z=29..33.
+       - Tapete ESD pizarra verde oscuro: x=48..108, y=42..82, z=33..33.6.
+       - Bandeja de piezas (Tomar): x=28..45, y=46..72, z=33..45 + taza tornillos.
+       - Prensa Fixture central: x=66..86, y=50..70, z=33.6..48; bajo el tablero
+         está el cilindro neumático (z=15..29) cuyo vástago atraviesa la mesa
+         hasta la leva/mordaza del fixture (visible en Rayos X).
+       - Pórtico trasero (y=35..39, z=33..92) + brazo voladizo sobre (x=76, y=60):
+         sostiene el balanceador aéreo de tambor (z=77..88, resorte espiral interno
+         en Rayos X) del cual cuelga el atornillador neumático (motor rotativo y
+         conducto de aire en Rayos X) + manguera espiral azul desde el colector.
+       - Consola Cronómetro lateral derecha (x=104..122, y=41..51, z=54..67) +
+         Sensor óptico de fin de ciclo en la salida (x=104..108, y=58..62, z=33..43).
+       - Tarima de unidades terminadas (x=136..166, y=40..80, z=4..9) con pila
+         física 3D de 1..64 unidades (cuadrícula 4x4x4) según st.n_lote.
+       ============================================================ */
+
+    const SCENE_W = 182;
+    const SCENE_D = 118;
+    const SCENE_H = 104;
+    const BRD = [12, 12, 170, 106, 4, 6];
+    const BTOP = boardTop(...BRD);
+    const STATION_BOUNDS = [20, 168, 28, 92, 4, 92];
+
+    const ELEMENTS = [
+      { id: 0, name: 'Tomar',      short: 'TOMAR',   frac: 0.20, col: '#e6c268' },
+      { id: 1, name: 'Posicionar', short: 'POSIC.',  frac: 0.25, col: '#8cb3d9' },
+      { id: 2, name: 'Atornillar', short: 'ATORN.',  frac: 0.35, col: '#d9826c' },
+      { id: 3, name: 'Retirar',    short: 'RETIRAR', frac: 0.20, col: '#7fb896' },
+    ];
+
+    const M_MAT_ESD = matOf('#2d5246');
+    const M_STEEL   = { l: '#dce2e4', m: '#b1babd', d: '#7d878b' };
+    const M_BLUE    = { l: '#7ca7e6', m: '#5680c4', d: '#28406b' };
+    const M_BRASS   = { l: '#ecc268', m: '#c99a3e', d: '#86611c' };
+    const M_PART    = { l: '#f7f3e7', m: '#ded8c6', d: '#b0a994' };
+    const M_PART_OK = { l: '#b4dfc3', m: '#86bf9a', d: '#4f8564' };
+    const M_COPPER  = { l: '#e7a974', m: '#c6824b', d: '#865228' };
+    const M_BENCH   = { l: '#dfba84', m: '#c4965b', d: '#8e6535' };
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const lerp3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+    const boxOfPts = (pts, pad = 0.25) => [
+      [Math.min(...pts.map(p => p[0])) - pad, Math.min(...pts.map(p => p[1])) - pad, Math.min(...pts.map(p => p[2])) - pad],
+      [Math.max(...pts.map(p => p[0])) + pad, Math.max(...pts.map(p => p[1])) + pad, Math.max(...pts.map(p => p[2])) + pad],
+    ];
+    const boxCorners = (x0, y0, z0, x1, y1, z1) => [
+      [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+      [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+    ];
+
+    /* ---------- Modelo Matemático Exacto ---------- */
+    function computeTimes(st) {
+      const T_obs = Number(st.t_obs) || 24;
+      const ritmo = (Number(st.ritmo_pct) || 100) / 100;
+      const supl = (Number(st.supl_pct) || 0) / 100;
+      const learnFrac = (Number(st.learn_pct) || 85) / 100;
+      const nLote = Math.max(1, Math.round(Number(st.n_lote) || 1));
+
+      const T_normal = T_obs * ritmo;
+      const T_est = T_normal * (1 + supl);
+      const cap_h = 3600 / T_est;
+      const b = Math.log(learnFrac) / Math.LN2;
+      const Y_N = T_est * Math.pow(nLote, b);
+      const pct_of_T1 = (Y_N / T_est) * 100;
+      const suplPers = T_normal * 0.05;
+      const suplFatiga = Math.max(0, T_est - T_normal - suplPers);
+
+      return {
+        T_obs,
+        ritmo,
+        supl,
+        learnFrac,
+        nLote,
+        T_normal,
+        T_est,
+        cap_h,
+        b,
+        Y_N,
+        pct_of_T1,
+        suplPers,
+        suplFatiga,
+      };
+    }
+
+    /* ---------- Cinemática de los 4 Elementos ---------- */
+    function palletSlotCenter(idx) {
+      const layer = Math.floor(idx / 16);
+      const rem = idx % 16;
+      const row = Math.floor(rem / 4);
+      const col = rem % 4;
+      return [140.7 + col * 6.6, 46.2 + row * 8.9, 9 + layer * 4.5];
+    }
+
+    function poseForProgress(p, nLote) {
+      // p in [0..1] across 4 elements: 0..0.20, 0.20..0.45, 0.45..0.80, 0.80..1.00
+      const targetSlot = palletSlotCenter(Math.min(63, Math.max(0, nLote - 1)));
+      const restPiece = [76, 60, 40.5];
+      const trayPiece = [37.5, 59, 39.2];
+
+      if (p < 0.20) {
+        const u = ease(p / 0.20);
+        const arcZ = Math.sin(u * Math.PI) * 11;
+        return {
+          elem: 0,
+          piece: [lerp(trayPiece[0], 62, u), lerp(trayPiece[1], 60, u), lerp(trayPiece[2], 42, u) + arcZ],
+          hasScrew: false,
+          clampOpen: 1,
+          toolZ: 58,
+          spinPhase: 0,
+          sensorLit: false,
+          pistonLift: 0,
+        };
+      }
+      if (p < 0.45) {
+        const u = (p - 0.20) / 0.25;
+        const moveU = ease(Math.min(1, u / 0.55));
+        const clampU = ease(Math.max(0, (u - 0.50) / 0.50));
+        return {
+          elem: 1,
+          piece: [lerp(62, restPiece[0], moveU), lerp(60, restPiece[1], moveU), lerp(42, restPiece[2], moveU)],
+          hasScrew: false,
+          clampOpen: 1 - clampU,
+          toolZ: 58,
+          spinPhase: 0,
+          sensorLit: false,
+          pistonLift: clampU,
+        };
+      }
+      if (p < 0.80) {
+        const u = (p - 0.45) / 0.35;
+        let toolZ = 58;
+        if (u < 0.25) toolZ = lerp(58, 44.0, ease(u / 0.25));
+        else if (u < 0.78) toolZ = 44.0;
+        else toolZ = lerp(44.0, 58, ease((u - 0.78) / 0.22));
+        return {
+          elem: 2,
+          piece: restPiece,
+          hasScrew: u >= 0.45,
+          clampOpen: 0,
+          toolZ,
+          spinPhase: u * 6,
+          sensorLit: false,
+          pistonLift: 1,
+        };
+      }
+      const u = (p - 0.80) / 0.20;
+      const openU = ease(Math.min(1, u / 0.25));
+      const carryU = ease(Math.max(0, (u - 0.15) / 0.85));
+      const px = lerp(restPiece[0], targetSlot[0], carryU);
+      const py = lerp(restPiece[1], targetSlot[1], carryU);
+      const pz = lerp(restPiece[2], targetSlot[2], carryU) + Math.sin(carryU * Math.PI) * 14;
+      return {
+        elem: 3,
+        piece: [px, py, pz],
+        hasScrew: true,
+        clampOpen: openU,
+        toolZ: 58,
+        spinPhase: 0,
+        sensorLit: px >= 98 && px <= 122,
+        pistonLift: 1 - openU,
+      };
+    }
+
+    function computePose(st) {
+      if (st.cycleRunning) {
+        return poseForProgress(clamp(st.cycleProg || 0, 0, 1), st.n_lote);
+      }
+      if (st.fixedElem != null && st.fixedElem >= 0 && st.fixedElem <= 3) {
+        const mids = [0.11, 0.36, 0.62, 0.88];
+        return poseForProgress(mids[st.fixedElem], st.n_lote);
+      }
+      return {
+        elem: st.activeElem != null ? st.activeElem : -1,
+        piece: [76, 60, 40.5],
+        hasScrew: st.cyclesRun > 0,
+        clampOpen: 1,
+        toolZ: 58,
+        spinPhase: 0,
+        sensorLit: false,
+        pistonLift: 0,
+      };
+    }
+
+    /* ---------- Utilidades 3D para Rayos X y Partes ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [n, q] of faces) {
+        if (!vis(n)) {
+          const col = mix(toneI(n.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function cylY(x, y0, y1, z, r, m, shade = toneI, w = 1.1, n = 20) {
+      const A = on(PY(y0), ellUV(x, z, r, r, n));
+      const B = on(PY(y1), ellUV(x, z, r, r, n));
+      const capB = vis([0, 1, 0]), cap = capB ? B : A, cn = capB ? [0, 1, 0] : [0, -1, 0];
+      return loft(A, B, nr => shade(nr, m))
+        + (vis(cn) ? fill(pd(cap), shade(cn, m)) : '')
+        + hullInk([...A, ...B], w)
+        + (vis(cn) ? ink(pd(cap), w * 0.8) : '');
+    }
+
+    /* ---------- Constructores 3D de la Estación ---------- */
+
+    // 1. Sub-mesa: 4 patas + travesaños + cilindro neumático bajo el fixture
+    function buildUnderTableParts(st, k, pose) {
+      const parts = [];
+      const legCoords = [[26, 34], [122, 34], [26, 80], [122, 80]];
+      for (const [lx, ly] of legCoords) {
+        parts.push({
+          box: [[lx, ly, 4], [lx + 4, ly + 4, 29]],
+          svg: box(lx, ly, 4, lx + 4, ly + 4, 29, DARK, toneI, 0.9)
+            + box(lx - 0.6, ly - 0.6, 4, lx + 4.6, ly + 4.6, 5.2, M_STEEL, toneI, 0.7)
+        });
+      }
+      // Travesaños inferiores separados sin solapar patas
+      parts.push({
+        box: [[30, 35, 11], [122, 37, 13]],
+        svg: box(30, 35, 11, 122, 37, 13, DARK, toneI, 0.75)
+      });
+      parts.push({
+        box: [[27, 38, 11], [29, 80, 13]],
+        svg: box(27, 38, 11, 29, 80, 13, DARK, toneI, 0.75)
+      });
+      parts.push({
+        box: [[123, 38, 11], [125, 80, 13]],
+        svg: box(123, 38, 11, 125, 80, 13, DARK, toneI, 0.75)
+      });
+
+      // Tubo neumático bajo mesa: desde la trasera [58, 32, 19] hasta el cilindro bajo fixture [76, 56, 19]
+      const tubePts = [
+        [58, 32, 19],
+        [58, 46, 19],
+        [72, 56, 19],
+        [76, 56, 19],
+      ];
+      for (let i = 0; i < tubePts.length - 1; i++) {
+        const seg = [tubePts[i], tubePts[i + 1]];
+        parts.push({
+          box: boxOfPts(seg, 0.6),
+          svg: rod(seg[0], seg[1], 0.75, M_BLUE, toneI, 0.7, 0.75, 10)
+        });
+      }
+
+      // Cilindro neumático bajo el fixture (x=76, y=60, z=15..29)
+      {
+        const cx = 76, cy = 60, r = 3.8, z0 = 16, z1 = 27.5;
+        const cA = on(PZ(z0), ellUV(cx, cy, r, r, 20));
+        const cB = on(PZ(z1), ellUV(cx, cy, r, r, 20));
+        const pistonZ = 18.5 + pose.pistonLift * 4.5;
+        let cylSvg = '';
+        // Placa de anclaje bajo tablero
+        cylSvg += box(70.5, 54.5, 27.5, 81.5, 65.5, 29, DARK, toneI, 0.8);
+        if (k > 0.02) {
+          // Far wall -> internal piston, spring & rod -> translucent near wall
+          cylSvg += `<g opacity="${f(0.45 * k)}">${loft(cA, cB, nr => mix(toneI(nr.map(v => -v), M_STEEL), '#f2efe7', 0.55), true)}</g>`;
+          const mech = cyl(cx, cy, pistonZ - 1.2, pistonZ + 1.2, r - 0.8, M_BRASS, toneI, 0.85, 16)
+            + cyl(cx, cy, pistonZ + 1.2, 29, 1.0, M_STEEL, toneI, 0.75, 12)
+            + cyl(cx, cy, z0 + 0.5, pistonZ - 1.2, 1.6, M_COPPER, toneI, 0.65, 12);
+          cylSvg += `<g opacity="${f(k)}">${mech}</g>`;
+          cylSvg += `<g opacity="${f(1 - 0.75 * k)}">${loft(cA, cB, nr => toneI(nr, M_STEEL))}</g>`;
+          cylSvg += hullInk([...cA, ...cB], 1.4);
+        } else {
+          cylSvg += cyl(cx, cy, z0, z1, r, M_STEEL, toneI, 1.1, 20)
+            + cyl(cx, cy, z0 - 0.8, z0, r + 0.5, DARK, toneI, 0.85, 18);
+        }
+        parts.push({ box: [[70, 54, 15], [82, 66, 29]], svg: cylSvg });
+      }
+      return parts;
+    }
+
+    // 1B. Regulador FRL trasero y tubería ascendente (y = 29..32, anclado al borde del banco y al piso z=4)
+    function renderRearAirSupply() {
+      let s = '';
+      // Base en el piso + pedestal de acometida neumática (z=4..16)
+      s += box(55.5, 29.2, 4, 60.5, 31.8, 5.5, M_STEEL, toneI, 0.8);
+      s += cyl(58, 30.5, 5.5, 16, 1.4, DARK, toneI, 0.85, 14);
+      // Cuerpo del regulador FRL + placa de anclaje al borde trasero del tablero (z=29..32)
+      s += box(54.5, 29.2, 16, 61.5, 31.8, 27, DARK, toneI, 0.8);
+      s += box(55.2, 30.2, 27, 60.8, 32.0, 32, M_STEEL, toneI, 0.8);
+      s += cyl(58, 30.5, 15.5, 31, 1.5, M_BLUE, toneI, 0.85, 14);
+      s += rod([58, 30.5, 19], [58, 32, 19], 0.75, M_BLUE, toneI, 0.7, 0.75, 10);
+      s += rod([58, 30.5, 31], [58, 30.5, 88.5], 0.85, M_BLUE, toneI, 0.75, 0.85, 12);
+      s += rod([58, 30.5, 88.5], [68, 36.8, 89.8], 0.85, M_BLUE, toneI, 0.75, 0.85, 12);
+      return s;
+    }
+
+    // 2. Tablero del banco + Tapete verde ESD (z = 29..33.6)
+    function renderBenchTop(k) {
+      const x0 = 24, y0 = 32, x1 = 128, y1 = 86, z0 = 29, z1 = 33;
+      const pts8 = boxCorners(x0, y0, z0, x1, y1, z1);
+
+      // Tapete ESD verde pizarra (x=48..108, y=42..82, z=33..33.6)
+      const drawMat = (alpha) => {
+        let mSvg = box(48, 42, 33, 108, 82, 33.6, M_MAT_ESD, toneI, 0.9);
+        if (vis([0, 0, 1])) {
+          for (let gx = 56; gx <= 100; gx += 8) mSvg += line([[gx, 43, 33.64], [gx, 81, 33.64]], 0.45).replace(INK, '#4a7a69');
+          for (let gy = 48; gy <= 76; gy += 7) mSvg += line([[49, gy, 33.64], [107, gy, 33.64]], 0.45).replace(INK, '#4a7a69');
+          // Guía de salida sobre el tapete hacia el sensor
+          mSvg += shape([[86, 57, 33.64], [124, 57, 33.64], [124, 63, 33.64], [86, 63, 33.64]], '#3f6356', 0.55);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${mSvg}</g>` : mSvg;
+      };
+
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, M_BENCH, tone, 1.1)
+          + drawMat(1)
+          + hullInk(pts8, 1.9);
+      }
+      // En Rayos X el tablero se vuelve semitransparente para ver el vástago que lo atraviesa
+      const rodThrough = cyl(76, 60, 29, 33.6, 1.1, M_STEEL, toneI, 0.85, 12);
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, M_BENCH, 0.42 * k)
+        + `<g opacity="${f(k)}">${rodThrough}</g>`
+        + `<g opacity="${f(1 - 0.65 * k)}">${box(x0, y0, z0, x1, y1, z1, M_BENCH, tone, 1.0)}</g>`
+        + drawMat(1 - 0.55 * k)
+        + hullInk(pts8, 1.9);
+    }
+
+    // 3. Bandeja / Tolva de Componentes (Tomar: x=28..45, y=46..72, z=33..45)
+    function renderTray(st, m, pose) {
+      const x0 = 28, x1 = 45, y0 = 46, y1 = 72, z0 = 33;
+      const zBack = 45, zFront = 38.2;
+      const isActive = pose.elem === 0;
+      const trayMat = isActive ? m : M_BLUE;
+
+      let s = '';
+      // Paredes internas lejanas -> piezas dentro -> paredes cercanas
+      const walls = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, zFront], [x0, y1, zBack]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, zFront], [x1, y0, zFront]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, zFront], [x0, y0, zBack]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, zBack], [x0, y0, zBack]]],
+      ];
+      for (const [n, q] of walls) {
+        if (!vis(n)) s += shape(q, toneI(n.map(v => -v), trayMat), 0.85);
+      }
+      // Piso inclinado interior
+      s += shape([[x0 + 0.8, y0 + 0.8, 34.5], [x1 - 0.8, y0 + 0.8, 34], [x1 - 0.8, y1 - 0.8, 34], [x0 + 0.8, y1 - 0.8, 34.5]], trayMat.m, 0.7);
+      // Piezas de stock esperando dentro de la bandeja (3 bloques ordenados por profundidad)
+      const stockPts = [
+        [33, 51, 34.5, 38.5, 57, 38],
+        [33, 60, 34.5, 38.5, 66, 38],
+        [39, 53, 34.2, 43.8, 59, 37.5],
+      ];
+      s += byDepth(stockPts.map(b => ({
+        box: [[b[0], b[1], b[2]], [b[3], b[4], b[5]]],
+        svg: box(b[0], b[1], b[2], b[3], b[4], b[5], M_PART, toneI, 0.75)
+      })));
+
+      for (const [n, q] of walls) {
+        if (vis(n)) s += shape(q, tone(n, trayMat), 0.95);
+      }
+      // Etiqueta frontal en +y
+      if (vis([0, 1, 0])) {
+        s += shape([[30.5, y1 + 0.15, 34.2], [42.5, y1 + 0.15, 34.2], [42.5, y1 + 0.15, 38.4], [30.5, y1 + 0.15, 38.4]], '#fff4d6', 0.7);
+        s += txY(36.5, y1 + 0.3, 35.6, 'PIEZA', 2.8, INK, 800);
+      }
+      const pts8 = [[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,zBack],[x1,y0,zFront],[x1,y1,zFront],[x0,y1,zBack]];
+      s += hullInk(pts8, 1.5);
+      return act('bandeja', s);
+    }
+
+    // 3B. Recipiente de tornillos al lado de la bandeja (x=31..41, y=75..83, z=33..38)
+    function renderScrewCup() {
+      const cx = 36, cy = 79, r = 4.2, z0 = 33, z1 = 37.8;
+      const A = on(PZ(z0), ellUV(cx, cy, r, r, 18));
+      const B = on(PZ(z1), ellUV(cx, cy, r + 0.6, r + 0.6, 18));
+      const far = loft(A, B, nr => mix(toneI(nr.map(v => -v), DARK), '#f2efe7', 0.35), true);
+      const fillDisk = shape(on(PZ(36.2), ellUV(cx, cy, r - 0.3, r - 0.3, 16)), M_BRASS.l, 0.6);
+      const near = loft(A, B, nr => toneI(nr, DARK));
+      const rim = on(PZ(z1), ellUV(cx, cy, r + 0.6, r + 0.6, 18));
+      const rimIn = on(PZ(z1), ellUV(cx, cy, r - 0.3, r - 0.3, 16));
+      return far + fillDisk + near
+        + `<path d="${pd(rim)}${pd(rimIn)}" fill="${DARK.l}" fill-rule="evenodd"/>`
+        + ink(pd(rim), 0.9) + hullInk([...A, ...B], 1.3);
+    }
+
+    // 4. Pieza de Trabajo en movimiento (Tomar -> Posicionar -> Atornillar -> Retirar)
+    function renderWorkpiece(cx, cy, z0, hasScrew) {
+      const x0 = cx - 3.6, x1 = cx + 3.6, y0 = cy - 3.6, y1 = cy + 3.6, z1 = z0 + 3.5;
+      const mat = hasScrew ? M_PART_OK : M_PART;
+      let s = box(x0, y0, z0, x1, y1, z1, mat, toneI, 0.9);
+      // Anillo superior de alojamiento del tornillo
+      const hole = on(PZ(z1 + 0.05), ellUV(cx, cy, 1.3, 1.3, 14));
+      if (hasScrew) {
+        s += cyl(cx, cy, z1, z1 + 0.9, 1.1, M_BRASS, toneI, 0.8, 12);
+      } else {
+        s += fill(pd(hole), '#2b2522') + ink(pd(hole), 0.6);
+      }
+      return s;
+    }
+
+    // 5. Prensa / Fixture Central (dividido en partes con cajas disjuntas!)
+    function buildFixtureParts(k, pose) {
+      const parts = [];
+      const clampZ = 44.3 + pose.clampOpen * 3.8; // 44.3 cerrada, 48.1 abierta
+
+      // 5A. Bloque base del fixture (z = 33.6..40.5)
+      {
+        const x0 = 66, x1 = 86, y0 = 50, y1 = 70, z0 = 33.6, z1 = 40.5;
+        const pts8 = [];
+        for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) pts8.push([px, py, pz]);
+
+        const mech = () => {
+          // Vástago elevador interno + horquilla de leva en z=33.8..40.5
+          return cyl(76, 60, 33.6, 39.8, 1.2, M_STEEL, toneI, 0.8, 12)
+            + box(68, 57, 36.5, 76, 63, 39.2, M_BRASS, toneI, 0.75)
+            + cyl(69, 60, 35, 40.5, 1.1, M_STEEL, toneI, 0.75, 10);
+        };
+
+        const ledCol = pose.elem === 1 || pose.elem === 2 ? '#43c25c' : '#e6b83a';
+        const drawLed = () => vis([0, 1, 0])
+          ? shape([[79, y1 + 0.15, 35.4], [83, y1 + 0.15, 35.4], [83, y1 + 0.15, 38.2], [79, y1 + 0.15, 38.2]], ledCol, 0.7)
+          : '';
+
+        let fSvg = '';
+        if (k > 0.02) {
+          fSvg = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.45 * k)
+            + `<g opacity="${f(k)}">${mech()}</g>`
+            + `<g opacity="${f(1 - 0.78 * k)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}${drawLed()}</g>`
+            + hullInk(pts8, 1.6);
+        } else {
+          fSvg = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)
+            + box(71.2, 55.2, 40.2, 80.8, 64.8, 40.5, M_STEEL, toneI, 0.7)
+            + drawLed()
+            + hullInk(pts8, 1.6);
+        }
+        parts.push({ box: [[x0, y0, z0], [x1, y1, z1]], svg: act('fixture', fSvg) });
+      }
+
+      // 5B. Columna guía izquierda del fixture (x=66..71, y=55..65, z=40.5..50.5)
+      parts.push({
+        box: [[66, 55, 40.5], [71, 65, 50.5]],
+        svg: act('fixture', box(66.5, 56, 40.5, 70.8, 64, 50.2, M_STEEL, toneI, 0.9))
+      });
+
+      // 5C. Mordaza / Horquilla superior móvil (puente x=67..72, pata -y: y=54.5..57.3, pata +y: y=62.7..65.5)
+      // Todas por encima de z=44.3 y con hueco central abierto para el atornillador!
+      parts.push({
+        box: [[67, 54.5, clampZ], [72, 65.5, clampZ + 2.2]],
+        svg: act('fixture', box(67, 54.8, clampZ, 72, 65.2, clampZ + 2.0, M_BRASS, toneI, 0.85))
+      });
+      parts.push({
+        box: [[72, 54.5, clampZ], [80, 57.3, clampZ + 1.8]],
+        svg: act('fixture', box(72, 54.8, clampZ, 79.8, 57.2, clampZ + 1.7, M_STEEL, toneI, 0.8))
+      });
+      parts.push({
+        box: [[72, 62.7, clampZ], [80, 65.5, clampZ + 1.8]],
+        svg: act('fixture', box(72, 62.8, clampZ, 79.8, 65.2, clampZ + 1.7, M_STEEL, toneI, 0.8))
+      });
+
+      return parts;
+    }
+
+    // 6. Pórtico Superior + Brazo Balanceador (con resorte espiral en Rayos X) + Manguera + Atornillador
+    function buildGantryAndToolParts(st, m, k, pose) {
+      const parts = [];
+
+      // Postes traseros (y = 35..39, z = 33..88)
+      parts.push({
+        box: [[56, 35, 33], [60, 39, 88]],
+        svg: box(55.2, 34.4, 33, 60.8, 39.6, 34.8, M_STEEL, toneI, 0.8)
+          + box(56.4, 35.4, 34.8, 59.6, 38.6, 88, DARK, tone, 0.95)
+      });
+      parts.push({
+        box: [[92, 35, 33], [96, 39, 88]],
+        svg: box(91.2, 34.4, 33, 96.8, 39.6, 34.8, M_STEEL, toneI, 0.8)
+          + box(92.4, 35.4, 34.8, 95.6, 38.6, 88, DARK, tone, 0.95)
+      });
+      // Travesaño horizontal superior (z = 88..92)
+      parts.push({
+        box: [[55, 34.5, 88], [97, 39.5, 92]],
+        svg: box(55, 34.8, 88, 97, 39.2, 92, DARK, tone, 1.0)
+          + cyl(68, 39.5, 89.2, 90.8, 1.3, M_BLUE, toneI, 0.75, 12)
+      });
+      // Brazo voladizo sobre el eje del fixture (y = 39.5..64, z = 88..92)
+      parts.push({
+        box: [[73.5, 39.5, 88], [78.5, 64, 92]],
+        svg: box(74, 39.5, 88, 78, 63.5, 91.8, DARK, tone, 0.95)
+      });
+      // Cartela / puntal de refuerzo diagonal (y = 39.5..51, z = 77..88)
+      parts.push({
+        box: [[74.5, 39.5, 77], [77.5, 51, 88]],
+        svg: rod([76, 39.5, 78], [76, 50.5, 88], 1.25, M_STEEL, toneI, 0.85, 1.25, 12)
+      });
+
+      // Balanceador de Peso Aéreo (x=72..80, y=54.5..65.5, z=76.5..88)
+      {
+        const bx = 76, by0 = 57.2, by1 = 62.8, bz = 82.5, r = 5.4;
+        const bA = on(PY(by0), ellUV(bx, bz, r, r, 24));
+        const bB = on(PY(by1), ellUV(bx, bz, r, r, 24));
+        const capB = vis([0, 1, 0]), nearCap = capB ? bB : bA, farCap = capB ? bA : bB;
+        const nearN = capB ? [0, 1, 0] : [0, -1, 0];
+
+        let balSvg = '';
+        // Grillete de suspensión hacia el voladizo
+        balSvg += box(74.8, 58.6, 86.5, 77.2, 61.4, 88, M_STEEL, toneI, 0.8);
+
+        if (k > 0.02) {
+          balSvg += `<g opacity="${f(0.45 * k)}">${loft(bA, bB, nr => mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.55), true)}${fill(pd(farCap), mix(m.d, '#f2efe7', 0.55))}</g>`;
+          // Resorte espiral interno (Arquímedes en el plano x-z a y=60) + eje central
+          const dropFrac = (58 - pose.toolZ) / 14;
+          const rotOffset = dropFrac * Math.PI * 1.8;
+          const spiralPts = [];
+          const turns = 3.4, nPts = 72;
+          for (let i = 0; i <= nPts; i++) {
+            const t = i / nPts;
+            const ang = rotOffset + t * turns * Math.PI * 2;
+            const rad = 1.2 + t * 3.3;
+            spiralPts.push([bx + rad * Math.cos(ang), 60, bz + rad * Math.sin(ang)]);
+          }
+          const mech = cylY(bx, by0 + 0.3, by1 - 0.3, bz, 1.15, M_STEEL, toneI, 0.75, 12)
+            + `<path d="${pd(spiralPts, false)}" fill="none" stroke="${INK}" stroke-width="1.35" stroke-linecap="round"/>`
+            + `<path d="${pd(spiralPts, false)}" fill="none" stroke="${M_COPPER.l}" stroke-width="0.6" stroke-linecap="round"/>`;
+          balSvg += `<g opacity="${f(k)}">${mech}</g>`;
+          balSvg += `<g opacity="${f(1 - 0.78 * k)}">${loft(bA, bB, nr => tone(nr, m))}${vis(nearN) ? fill(pd(nearCap), tone(nearN, m)) : ''}</g>`;
+          balSvg += hullInk([...bA, ...bB], 1.6);
+        } else {
+          balSvg += cylY(bx, by0, by1, bz, r, m, tone, 1.2, 24);
+          if (vis([0, 1, 0])) {
+            const dial = on(PY(by1 + 0.15), ellUV(bx, bz, 2.2, 2.2, 16));
+            balSvg += fill(pd(dial), '#fff4d6') + ink(pd(dial), 0.7);
+          }
+        }
+        parts.push({ box: [[70.5, 54.5, 76.5], [81.5, 65.5, 88]], svg: balSvg });
+      }
+
+      // Atornillador Neumático Vertical + Cable desde Balanceador (x=73.5..78.5, y=57.5..62.5, z=toolZ..77)
+      {
+        const tz = pose.toolZ;
+        const cx = 76, cy = 60;
+        const tTop = tz + 15.2;
+        const cable = pd([[cx, cy, tTop], [cx, cy, 77]], false);
+        let tSvg = `<path d="${cable}" fill="none" stroke="${INK}" stroke-width="1.5" stroke-linecap="round"/>`
+          + `<path d="${cable}" fill="none" stroke="${M_STEEL.l}" stroke-width="0.6"/>`;
+
+        // Punta hexagonal + portapuntas (tz .. tz+2.4)
+        tSvg += cyl(cx, cy, tz, tz + 2.3, 0.7, DARK, toneI, 0.85, 12);
+        // Nariz cónica de embrague (tz+2.3 .. tz+5.0)
+        const nA = on(PZ(tz + 2.3), ellUV(cx, cy, 1.4, 1.4, 16));
+        const nB = on(PZ(tz + 5.0), ellUV(cx, cy, 2.35, 2.35, 16));
+
+        const bodyA = on(PZ(tz + 5.0), ellUV(cx, cy, 2.55, 2.55, 18));
+        const bodyB = on(PZ(tz + 14.2), ellUV(cx, cy, 2.55, 2.55, 18));
+
+        if (k > 0.02) {
+          tSvg += loft(nA, nB, nr => toneI(nr, M_STEEL)) + hullInk([...nA, ...nB], 1.0);
+          tSvg += `<g opacity="${f(0.45 * k)}">${loft(bodyA, bodyB, nr => mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.55), true)}</g>`;
+          // Mecanismo interno del atornillador: motor rotativo, conducto de aire y engranaje planetario
+          const spinA = pose.spinPhase * Math.PI * 2;
+          const v1 = [cx + 1.55 * Math.cos(spinA), cy + 1.55 * Math.sin(spinA), tz + 9.2];
+          const v2 = [cx - 1.55 * Math.cos(spinA), cy - 1.55 * Math.sin(spinA), tz + 9.2];
+          const mech = cyl(cx, cy, tz + 2.4, tz + 6.5, 0.65, M_STEEL, toneI, 0.65, 10)
+            + cyl(cx, cy, tz + 5.2, tz + 7.2, 1.65, M_BRASS, toneI, 0.75, 14)
+            + cyl(cx, cy, tz + 7.2, tz + 11.4, 1.45, M_COPPER, toneI, 0.75, 14)
+            + rod(v1, v2, 0.35, DARK, toneI, 0.5, 0.35, 8)
+            + cyl(cx, cy, tz + 11.4, tz + 14.5, 0.85, M_BLUE, toneI, 0.7, 10);
+          tSvg += `<g opacity="${f(k)}">${mech}</g>`;
+          tSvg += `<g opacity="${f(1 - 0.78 * k)}">${loft(bodyA, bodyB, nr => tone(nr, m))}${fill(pd(bodyB), tone([0,0,1], m))}</g>`;
+          tSvg += hullInk([...bodyA, ...bodyB], 1.2);
+        } else {
+          tSvg += loft(nA, nB, nr => toneI(nr, M_STEEL)) + hullInk([...nA, ...nB], 1.0);
+          tSvg += cyl(cx, cy, tz + 5.0, tz + 14.2, 2.55, m, tone, 1.05, 18);
+          // Empuñadura oscura antideslizante
+          tSvg += cyl(cx, cy, tz + 6.6, tz + 11.2, 2.75, DARK, toneI, 0.9, 18);
+          // Anillo LED de torque (verde cuando está atornillando)
+          const ringCol = pose.elem === 2 ? '#43c25c' : '#857d6e';
+          tSvg += cyl(cx, cy, tz + 5.1, tz + 5.8, 2.65, matOf(ringCol), toneI, 0.65, 16);
+        }
+        // Cáncamo superior de acople al cable
+        tSvg += cyl(cx, cy, tz + 14.2, tTop, 1.15, M_STEEL, toneI, 0.8, 12);
+
+        parts.push({ box: [[73.5, 57.5, tz], [78.5, 62.5, 76.5]], svg: act('atornillador', tSvg) });
+      }
+
+      // Manguera Espiral Neumática en segmentos cortos ordenados por profundidad
+      {
+        const p0 = [68, 39.5, 89.2];
+        const p1 = [74.5, 57.8, pose.toolZ + 12.8];
+        const pts = [];
+        const steps = 44;
+        const coils = 7;
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const bx = lerp(p0[0], p1[0], u) - Math.sin(u * Math.PI) * 5.2;
+          const by = lerp(p0[1], p1[1], u);
+          const bz = lerp(p0[2], p1[2], u) - Math.sin(u * Math.PI) * 9.0;
+          const taper = Math.sin(u * Math.PI);
+          const ang = u * coils * Math.PI * 2;
+          pts.push([
+            bx + 1.5 * taper * Math.cos(ang),
+            by + 1.1 * taper * Math.sin(ang),
+            bz + 0.9 * taper * Math.sin(ang),
+          ]);
+        }
+        const segSize = 4;
+        for (let i = 0; i < pts.length - 1; i += segSize) {
+          const subPts = pts.slice(i, Math.min(pts.length, i + segSize + 1));
+          const d = pd(subPts, false);
+          parts.push({
+            box: boxOfPts(subPts, 0.35),
+            svg: `<path d="${d}" fill="none" stroke="${INK}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`
+              + `<path d="${d}" fill="none" stroke="${M_BLUE.l}" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>`
+          });
+        }
+      }
+
+      return parts;
+    }
+
+    // 7. Cronómetro Digital (x=109..126, y=41..51, z=33..67) + Sensor Óptico (x=110..114, y=58..62, z=33..43)
+    function buildStopwatchAndSensorParts(st, m, k, pose) {
+      const parts = [];
+
+      // Pedestal del cronómetro (z=33..54)
+      parts.push({
+        box: [[115.5, 44, 33], [119.5, 48, 54]],
+        svg: box(114.7, 43.2, 33, 120.3, 48.8, 34.8, M_STEEL, toneI, 0.8)
+          + box(116.1, 44.6, 34.8, 118.9, 47.4, 54, DARK, tone, 0.9)
+      });
+
+      // Consola digital (x=109..126, y=41..51, z=54..67)
+      {
+        const x0 = 109, x1 = 126, y0 = 41, y1 = 51, z0 = 54, z1 = 67;
+        const pts8 = boxCorners(x0, y0, z0, x1, y1, z1);
+
+        const elemIdx = pose.elem >= 0 ? pose.elem : 0;
+        const elemObj = ELEMENTS[elemIdx];
+        const tObsVal = computeTimes(st).T_obs;
+        const timeStr = st.cycleRunning
+          ? `${(clamp(st.cycleProg || 0, 0, 1) * tObsVal).toFixed(1)}s`
+          : `${tObsVal.toFixed(1)}s`;
+
+        const drawScreen = () => {
+          let scr = '';
+          if (vis([0, 1, 0])) {
+            scr += shape([[110.5, y1 + 0.15, 55.8], [124.5, y1 + 0.15, 55.8], [124.5, y1 + 0.15, 65.2], [110.5, y1 + 0.15, 65.2]], '#1d2a26', 0.9);
+            scr += txY(117.5, y1 + 0.3, 62.2, pose.elem >= 0 ? elemObj.short : 'CRONO', 3.0, '#8af0ae', 800);
+            scr += txY(117.5, y1 + 0.3, 58.6, timeStr, 3.2, '#ffdf78', 800);
+            for (let i = 0; i < 4; i++) {
+              const lx = 112.4 + i * 3.4;
+              const lit = pose.elem === i;
+              scr += shape([[lx - 1.0, y1 + 0.2, 56.2], [lx + 1.0, y1 + 0.2, 56.2], [lx + 1.0, y1 + 0.2, 57.3], [lx - 1.0, y1 + 0.2, 57.3]], lit ? '#6df087' : '#3d4f48', 0.45);
+            }
+          }
+          if (vis([1, 0, 0])) {
+            scr += shape([[x1 + 0.15, 42.5, 56.5], [x1 + 0.15, 49.5, 56.5], [x1 + 0.15, 49.5, 64.5], [x1 + 0.15, 42.5, 64.5]], '#fff4d6', 0.8);
+            scr += tx(x1 + 0.3, 46, 61.0, 'RITMO', 2.4, INK, 800);
+            scr += tx(x1 + 0.3, 46, 58.0, `${st.ritmo_pct}%`, 2.8, '#8c2a19', 800);
+          }
+          return scr;
+        };
+
+        let cSvg = '';
+        if (k > 0.02) {
+          cSvg = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.45 * k)
+            + `<g opacity="${f(k)}">${box(111, 43.5, 56, 124, 48.5, 64.5, matOf('#388550'), toneI, 0.75)}${box(115, 45, 59, 119, 47, 62, DARK, toneI, 0.6)}</g>`
+            + `<g opacity="${f(1 - 0.75 * k)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0)}${drawScreen()}</g>`
+            + hullInk(pts8, 1.6);
+        } else {
+          cSvg = box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0) + drawScreen() + hullInk(pts8, 1.6);
+        }
+        parts.push({ box: [[x0, y0, z0], [x1, y1, z1]], svg: act('cronometro', cSvg) });
+      }
+
+      // Sensor óptico de fin de ciclo (x=110..114, y=58..62, z=33..43) + cable a pedestal
+      {
+        const sMat = pose.sensorLit ? matOf('#43c25c') : M_STEEL;
+        let sSvg = box(110.2, 58.2, 33, 113.8, 61.8, 34.4, DARK, toneI, 0.7)
+          + cyl(112, 60, 34.4, 41.2, 1.0, M_STEEL, toneI, 0.8, 12)
+          + box(109.8, 58.0, 40.5, 114.2, 62.0, 43.2, sMat, toneI, 0.85);
+        if (vis([-1, 0, 0]) || vis([0, 1, 0])) {
+          const beamCol = pose.sensorLit ? '#43c25c' : '#e2483d';
+          sSvg += `<path d="${pd([[110.5, 60, 41.8], [110.5, 66.5, 36.2]], false)}" fill="none" stroke="${beamCol}" stroke-width="${pose.sensorLit ? '1.6' : '0.9'}" stroke-dasharray="2 2"/>`;
+        }
+        if (k > 0.02) {
+          sSvg += `<g opacity="${f(k)}">`
+            + rod([112, 58, 34], [117.5, 48, 34], 0.45, M_COPPER, toneI, 0.5, 0.45, 8)
+            + `</g>`;
+        }
+        parts.push({ box: [[109.8, 58.0, 33], [114.2, 62.0, 43.2]], svg: sSvg });
+      }
+
+      return parts;
+    }
+
+    // 8. Tarima y Pila Física 3D del Lote N (1..64 unidades discretas)
+    function buildPalletParts(st, m) {
+      const parts = [];
+      // Tarima de madera (x=136..166, y=40..80, z=4..9)
+      let palSvg = '';
+      for (const ry of [41.5, 58.5, 75.5]) {
+        palSvg += box(136.5, ry, 4, 165.5, ry + 3, 7, M_BENCH, toneI, 0.8);
+      }
+      for (const sx of [136.5, 144, 151.5, 159]) {
+        palSvg += box(sx, 40.2, 7, sx + 6.2, 79.8, 9, M_BENCH, tone, 0.85);
+      }
+      if (vis([1, 0, 0])) {
+        palSvg += shape([[165.7, 50, 4.4], [165.7, 70, 4.4], [165.7, 70, 8.8], [165.7, 50, 8.8]], '#fff4d6', 0.7);
+        palSvg += tx(165.9, 60, 5.7, `N=${st.n_lote}`, 3.0, INK, 800);
+      }
+      parts.push({ box: [[136, 40, 4], [166, 80, 9]], svg: act('tarima', palSvg) });
+
+      // Unidades terminadas apiladas 1..64 en cuadrícula 4x4x4
+      const count = clamp(Math.round(Number(st.n_lote) || 1), 1, 64);
+      for (let i = 0; i < count; i++) {
+        const layer = Math.floor(i / 16);
+        const rem = i % 16;
+        const row = Math.floor(rem / 4);
+        const col = rem % 4;
+        const bx0 = 138 + col * 6.6;
+        const bx1 = bx0 + 5.4;
+        const by0 = 42.5 + row * 8.9;
+        const by1 = by0 + 7.4;
+        const bz0 = 9 + layer * 4.5;
+        const bz1 = bz0 + 4.2;
+        const isTopNewest = i === count - 1;
+        const unitMat = isTopNewest ? m : M_PART_OK;
+        let uSvg = box(bx0, by0, bz0, bx1, by1, bz1, unitMat, toneI, 0.72);
+        // Pequeño tornillo dorado encima de cada unidad ensamblada (solo visible desde arriba)
+        if (vis([0, 0, 1])) {
+          const screwTop = on(PZ(bz1 + 0.06), ellUV((bx0 + bx1) / 2, (by0 + by1) / 2, 0.85, 0.85, 10));
+          uSvg += fill(pd(screwTop), M_BRASS.l) + ink(pd(screwTop), 0.45);
+        }
+        parts.push({
+          box: [[bx0, by0, bz0], [bx1, by1, bz1]],
+          svg: act('tarima', uSvg)
+        });
+      }
+
+      return parts;
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeScene(st, m) {
+      const k = ease(st.xr || 0);
+      const pose = computePose(st);
+
+      let s = '';
+      // 1. Tablero base
+      s += board(...BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre el tablero (recortadas a BTOP)
+      const shadowGroups = [
+        // 4 patas + tablero del banco
+        boxCorners(26, 34, 4, 30, 38, 29),
+        boxCorners(122, 34, 4, 126, 38, 29),
+        boxCorners(26, 80, 4, 30, 84, 29),
+        boxCorners(122, 80, 4, 126, 84, 29),
+        boxCorners(24, 32, 29, 128, 86, 33),
+        // Pórtico trasero + consola cronómetro
+        boxCorners(56, 35, 33, 96, 39, 90),
+        boxCorners(73, 39, 77, 79, 64, 92),
+        boxCorners(109, 41, 33, 126, 51, 67),
+        // Tarima + pila N
+        boxCorners(136, 40, 4, 166, 80, 9 + Math.ceil(st.n_lote / 16) * 4.5),
+      ];
+      s += clipTo(BTOP, shadowGroups.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Marcas de piso del taller (después de sombras)
+      s += shape([[134.5, 38, 4.04], [167.5, 38, 4.04], [167.5, 82, 4.04], [134.5, 82, 4.04]], '#efe6ce', 0.7);
+      s += line([[128, 60, 4.06], [135, 60, 4.06]], 1.0)
+        + line([[132.5, 58.2, 4.06], [135, 60, 4.06], [132.5, 61.8, 4.06]], 1.0);
+
+      // 4. Ordenamiento jerárquico estricto:
+      //    - Sub-mesa (z=4..29) siempre bajo el tablero (z=29..33.6), vista siempre desde arriba (PITCH>=6°)
+      //    - Objetos sobre la mesa (z>=33) siempre arriba del tablero y del tapete ESD
+      //    - Todo el conjunto banco (x=24..128) separado de suministro trasero (y<32) y tarima (x>=136)
+      const [px, py, pz] = pose.piece;
+      const pieceInBench = px <= 125;
+
+      const underSvg = byDepth(buildUnderTableParts(st, k, pose));
+      const benchSlabSvg = renderBenchTop(k);
+      const onBenchParts = [
+        { box: [[28, 46, 33], [45, 72, 45]], svg: renderTray(st, m, pose) },
+        { box: [[31, 74, 33], [41, 83, 38.2]], svg: renderScrewCup() },
+        ...buildFixtureParts(k, pose),
+        ...buildGantryAndToolParts(st, m, k, pose),
+        ...buildStopwatchAndSensorParts(st, m, k, pose),
+      ];
+      if (pieceInBench) {
+        onBenchParts.push({
+          box: [[px - 3.6, py - 3.6, pz], [px + 3.6, py + 3.6, pz + 4.4]],
+          svg: renderWorkpiece(px, py, pz, pose.hasScrew)
+        });
+      }
+      const benchComposite = {
+        box: [[24, 32, 4], [128, 86, 92]],
+        svg: underSvg + benchSlabSvg + byDepth(onBenchParts),
+      };
+
+      const topParts = [
+        { box: [[54, 29, 4], [68.5, 32, 90]], svg: renderRearAirSupply() },
+        benchComposite,
+        ...buildPalletParts(st, m),
+      ];
+      if (!pieceInBench) {
+        topParts.push({
+          box: [[px - 3.6, py - 3.6, pz], [px + 3.6, py + 3.6, pz + 4.4]],
+          svg: renderWorkpiece(px, py, pz, pose.hasScrew)
+        });
+      }
+
+      s += byDepth(topParts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial y Control de Animación ---------- */
+    const initState = {
+      pal: 'mustard',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      t_obs: 24,
+      ritmo_pct: 105,
+      supl_pct: 15,
+      learn_pct: 85,
+      n_lote: 8,
+      activeElem: -1,
+      fixedElem: null,
+      cycleRunning: false,
+      cycleProg: 0,
+      cyclesRun: 0,
+      sawFastPace: false,
+      changedSupl: false,
+      userInteracted: false,
+    };
+
+    let ui = null;
+    let cycleAnimId = 0;
+
+    function runCycle(st, uiRef) {
+      const id = ++cycleAnimId;
+      st.fixedElem = null;
+      st.cycleRunning = true;
+      st.cycleProg = 0;
+      st.activeElem = 0;
+      let prevElem = 0;
+      let elapsed = 0;
+      const DURATION = 2.6;
+
+      uiRef.animate(dt => {
+        if (id !== cycleAnimId) return false;
+        elapsed += dt;
+        const p = Math.min(1, elapsed / DURATION);
+        st.cycleProg = p;
+        const curElem = p < 0.20 ? 0 : p < 0.45 ? 1 : p < 0.80 ? 2 : 3;
+        st.activeElem = curElem;
+
+        const done = p >= 1;
+        if (done) {
+          st.cycleRunning = false;
+          st.cycleProg = 1;
+          st.cyclesRun += 1;
+          st.userInteracted = true;
+          const m = computeTimes(st);
+          uiRef.flash(`Ciclo completado (4 elem.) · T_est = ${m.T_est.toFixed(1)} s`);
+        }
+
+        if (curElem !== prevElem || done) {
+          prevElem = curElem;
+          queueMicrotask(() => { if (id === cycleAnimId) uiRef.invalidate(false); });
+        }
+        return !done;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's3_02_tiempos',
+      semester: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
+      stepLabel: 'Pieza 2 de 3',
+      title: 'Estudio de Tiempos, Suplementos OIT y Curva de Aprendizaje',
+      subtitle: 'Convierte un tiempo cronometrado en tiempo estándar justo (ritmo + OIT) y proyecta cómo la repetición acelera el lote.',
+      intuition: 'Un operario rápido no debe ser castigado ni un turno sostenible ignora la fatiga. Valorar el ritmo normaliza el desempeño humano y los suplementos OIT añaden descanso real; luego, cada vez que duplicas la producción acumulada, el tiempo cae a tasa constante.',
+      prev: { label: 'Pieza 4 · TLC y Distribuciones', href: '01-tlc-distribuciones.html' },
+      next: { label: 'Pieza 6 · Ergonomía de Puesto', href: '03-ergonomia-puesto.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 't_obs',
+          label: 'Tiempo observado (T_obs)',
+          min: 12, max: 40, step: 1, unit: 's',
+          format: v => `${Number(v).toFixed(0)} s`,
+          onChange: st => { st.userInteracted = true; }
+        },
+        {
+          key: 'ritmo_pct',
+          label: 'Valoración de ritmo (R)',
+          min: 75, max: 125, step: 5, unit: '%',
+          format: v => `${Number(v).toFixed(0)}%`,
+          onChange: (st, _u, val) => {
+            st.userInteracted = true;
+            if (val >= 115) st.sawFastPace = true;
+          }
+        },
+        {
+          key: 'supl_pct',
+          label: 'Suplementos OIT totales (S)',
+          min: 5, max: 25, step: 1, unit: '%',
+          format: v => `${Number(v).toFixed(0)}%`,
+          onChange: st => {
+            st.userInteracted = true;
+            st.changedSupl = true;
+          }
+        },
+        {
+          key: 'learn_pct',
+          label: 'Curva de aprendizaje (Wright)',
+          min: 75, max: 95, step: 5, unit: '%',
+          format: v => `${Number(v).toFixed(0)}%`,
+          onChange: st => { st.userInteracted = true; }
+        },
+        {
+          key: 'n_lote',
+          label: 'Unidad acumulada (N)',
+          min: 1, max: 64, step: 1, unit: 'u',
+          format: v => `N = ${Number(v).toFixed(0)}`,
+          onChange: st => { st.userInteracted = true; }
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_elementos',
+          title: 'Descomponer en 4 elementos',
+          summary: 'Cada ciclo manual se divide en micro-etapas cronometrables.',
+          body: `
+            <p>Antes de calcular un estándar, el analista divide la tarea en <strong>elementos observables</strong> con puntos de quiebre claros:</p>
+            <ul>
+              <li><strong>1. Tomar (20%):</strong> alcanzar y extraer la pieza de la bandeja.</li>
+              <li><strong>2. Posicionar (25%):</strong> asentar en el fixture y cerrar la mordaza neumática.</li>
+              <li><strong>3. Atornillar (35%):</strong> bajar el atornillador suspendido y dar torque.</li>
+              <li><strong>4. Retirar (20%):</strong> liberar, cruzar el sensor óptico y apilar en tarima.</li>
+            </ul>
+          `,
+          buttonLabel: 'Mostrar etiquetas del puesto 3D',
+          apply: (_st, uiRef) => {
+            if (uiRef) {
+              uiRef.setLabels(true);
+              uiRef.camTo(45, 34);
+              uiRef.flash('Pulsa "Ejecutar 1 ciclo (4 elem.)" para cronometrar');
+            }
+          },
+          challengeTitle: 'Reto 1 · Cronometra un ciclo completo',
+          challengeText: 'Pulsa <strong>Ejecutar 1 ciclo (4 elem.)</strong> sobre la estación 3D y observa el recorrido físico de los 4 elementos en la escena y en el diagrama.',
+          check: st => st.cyclesRun >= 1,
+          feedback: st => `Ciclos ejecutados: ${st.cyclesRun} (meta ≥ 1) · Elemento actual: ${st.activeElem >= 0 ? ELEMENTS[st.activeElem].name : 'Listo'}`
+        },
+        {
+          id: 'l2_ritmo',
+          title: 'Valoración de ritmo (no castigar al rápido)',
+          summary: 'Normalizar convierte el tiempo observado al ritmo estándar de 100%.',
+          body: `
+            <p>Un operario veterano trabajando al <code>120%</code> hace el ciclo en menos segundos que el promedio sostenible de un turno.</p>
+            <p>Si usáramos su <code>T_obs</code> directo, castigaríamos su destreza exigiendo metas imposibles. Por eso multiplicamos: <code>T_normal = T_obs × (R / 100)</code>.</p>
+          `,
+          buttonLabel: 'Cargar operario a ritmo lento (85%)',
+          apply: (st, uiRef) => {
+            st.t_obs = 24;
+            st.ritmo_pct = 85;
+            st.sawFastPace = false;
+            st.userInteracted = true;
+            if (uiRef) uiRef.flash('Ritmo lento (85%): T_normal < T_obs');
+          },
+          challengeTitle: 'Reto 2 · Protege al operario rápido',
+          challengeText: 'Ajusta la <strong>Valoración de ritmo</strong> a un nivel rápido (<code>R ≥ 115%</code>) con el deslizador o con el botón <strong>Ritmo</strong> y comprueba que <code>T_normal &gt; T_obs</code>.',
+          check: st => st.ritmo_pct >= 115 && !!st.sawFastPace,
+          feedback: st => {
+            const m = computeTimes(st);
+            return `T_obs = ${m.T_obs.toFixed(1)} s · Ritmo R = ${st.ritmo_pct}% · T_normal = ${m.T_normal.toFixed(1)} s (${m.T_normal > m.T_obs ? 'T_normal > T_obs ✓' : 'sube R a ≥ 115%'})`;
+          }
+        },
+        {
+          id: 'l3_suplementos',
+          title: 'Suplementos OIT y Capacidad Horaria',
+          summary: 'Nadie trabaja 60 minutos sin pausas fisiológicas ni recuperación de fatiga.',
+          body: `
+            <p>El tiempo normal asume esfuerzo continuo sin pausas. La <strong>OIT</strong> suma suplementos porcentuales (<code>5%</code> fijo para necesidades personales + fatiga física, postura y atención): <code>T_est = T_normal × (1 + S)</code>.</p>
+            <p>Mejorar la ergonomía del puesto reduce la fatiga, baja <code>S</code> y eleva la capacidad horaria <code>3600 / T_est</code>.</p>
+          `,
+          buttonLabel: 'Cargar puesto con fatiga alta (S = 20%)',
+          apply: (st, uiRef) => {
+            st.t_obs = 22;
+            st.ritmo_pct = 100;
+            st.supl_pct = 20;
+            st.changedSupl = false;
+            st.userInteracted = true;
+            if (uiRef) uiRef.flash('Escenario cargado: S = 20%, cap = 136.4 pzas/h');
+          },
+          challengeTitle: 'Reto 3 · Sube la capacidad estándar',
+          challengeText: 'Mueve el deslizador de <strong>Suplementos OIT (S)</strong> y ajusta el estudio hasta lograr una capacidad estándar <code>cap_h ≥ 140 pzas/h</code> (<code>T_est ≤ 25.7 s</code>).',
+          check: st => !!st.changedSupl && computeTimes(st).cap_h >= 140,
+          feedback: st => {
+            const m = computeTimes(st);
+            return `Supl. OIT: ${st.supl_pct}% (${st.changedSupl ? 'ajustado ✓' : 'mueve S'}) · T_est = ${m.T_est.toFixed(1)} s · Cap = ${m.cap_h.toFixed(1)} pzas/h (meta ≥ 140)`;
+          }
+        },
+        {
+          id: 'l4_wright',
+          title: 'Reto de Curva de Aprendizaje (Wright)',
+          summary: 'Cada vez que duplicas N, el tiempo unitario cae a tasa constante.',
+          body: `
+            <p>En la ley de <strong>Wright</strong> (<code>Y_N = T_1 · N^b</code>), una curva del <code>85%</code> significa que al pasar de <code>N=1→2→4→8→16</code> unidades acumuladas, cada duplicación multiplica el tiempo por <code>0.85</code>.</p>
+          `,
+          buttonLabel: 'Cargar inicio de lote (L = 90%, N = 4)',
+          apply: (st, uiRef) => {
+            st.learn_pct = 90;
+            st.n_lote = 4;
+            st.userInteracted = true;
+            if (uiRef) uiRef.flash('Inicio de lote: L = 90%, N = 4 (Y_4 = 81.0% de T_1)');
+          },
+          challengeTitle: 'Reto 4 · Acelera el lote por repetición',
+          challengeText: 'Fija una curva de aprendizaje exigente (<code>L ≤ 85%</code>) y pulsa <strong>Duplicar lote (×2)</strong> hasta <code>N ≥ 16</code> para comprobar que el tiempo de la unidad <code>N</code> cae a <code>≤ 60%</code> de <code>T_1</code>.',
+          check: st => st.learn_pct <= 85 && st.n_lote >= 16 && computeTimes(st).pct_of_T1 <= 60,
+          feedback: st => {
+            const m = computeTimes(st);
+            return `Curva L = ${st.learn_pct}% (req. ≤ 85%) · N = ${st.n_lote} (req. ≥ 16) · Y_N/T_1 = ${m.pct_of_T1.toFixed(1)}% (meta ≤ 60%)`;
+          }
+        },
+      ],
+
+      formulaHTML: st => {
+        const m = computeTimes(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Estudio de Tiempos + Ley de Wright</div>
+            <div><code>T_obs = ${m.T_obs.toFixed(1)} s</code> · <code>R = ${st.ritmo_pct}%</code> · <code>S = ${st.supl_pct}%</code></div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Tiempo Normal (valorado por ritmo):</strong><br>
+              <code>T_normal = T_obs × (R / 100)</code><br>
+              = ${m.T_obs.toFixed(1)} × ${m.ritmo.toFixed(2)} = <strong>${m.T_normal.toFixed(2)} s</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Tiempo Estándar (+ Suplementos OIT):</strong><br>
+              <code>T_est = T_normal × (1 + S / 100)</code><br>
+              = ${m.T_normal.toFixed(2)} × ${(1 + m.supl).toFixed(2)} = <strong>${m.T_est.toFixed(2)} s</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Capacidad Estándar del Puesto:</strong><br>
+              <code>Capacidad = 3600 / T_est</code><br>
+              = 3600 / ${m.T_est.toFixed(2)} = <strong>${m.cap_h.toFixed(1)} pzas/h</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Tiempo Unidad N (Curva ${st.learn_pct}%):</strong><br>
+              <code>Y_N = T_1 · N^(ln L / ln 2)</code> (<code>b = ${m.b.toFixed(4)}</code>)<br>
+              = ${m.T_est.toFixed(2)} · ${m.nLote}^(${m.b.toFixed(4)}) = <strong>${m.Y_N.toFixed(2)} s</strong> (${m.pct_of_T1.toFixed(1)}% de T_1)
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Tiempo Normal</div>
+              <div class="v">${m.T_normal.toFixed(1)} s</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Tiempo Estándar</div>
+              <div class="v">${m.T_est.toFixed(1)} s</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Capacidad</div>
+              <div class="v">${m.cap_h.toFixed(1)} /h</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Unidad N = ${m.nLote}</div>
+              <div class="v">${m.Y_N.toFixed(1)} s</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const m = computeTimes(st);
+        const paceTxt = st.ritmo_pct > 100
+          ? `el operario trabaja rápido (<strong>R = ${st.ritmo_pct}%</strong>), por lo que la valoración suma <strong>+${(m.T_normal - m.T_obs).toFixed(1)} s</strong> al normalizar a ${m.T_normal.toFixed(1)} s sin penalizar su destreza`
+          : st.ritmo_pct < 100
+            ? `el operario trabaja pausado (<strong>R = ${st.ritmo_pct}%</strong>), por lo que el tiempo normal baja <strong>${(m.T_normal - m.T_obs).toFixed(1)} s</strong> hasta ${m.T_normal.toFixed(1)} s`
+            : `el operario marca el ritmo estándar de referencia (<strong>R = 100%</strong>), así que <code>T_normal = T_obs = ${m.T_normal.toFixed(1)} s</code>`;
+        const oitAdded = m.T_est - m.T_normal;
+        const savedN = m.T_est - m.Y_N;
+        return `<strong>Lectura del estudio:</strong> con ${m.T_obs.toFixed(1)} s cronometrados, ${paceTxt}. Los suplementos OIT (<strong>${st.supl_pct}%</strong>: 5% personales + ${st.supl_pct - 5}% fatiga) añaden <strong>+${oitAdded.toFixed(1)} s</strong> para fijar un estándar sostenible de <strong>${m.T_est.toFixed(1)} s</strong> (<strong>${m.cap_h.toFixed(1)} pzas/h</strong>). En la unidad <strong>N = ${m.nLote}</strong>, la curva de aprendizaje (${st.learn_pct}%) ahorra <strong>${savedN.toFixed(1)} s</strong> por pieza (${m.pct_of_T1.toFixed(1)}% de T_1).`;
+      },
+
+      extraHTML: st => {
+        const m = computeTimes(st);
+        const maxScale = Math.max(32, Math.max(m.T_obs, m.T_normal, m.T_est) * 1.08);
+        const barX0 = 22;
+        const barMaxW = 256; // ends at <= 278, right value labels live cleanly in 284..346
+        const toW = val => (val / maxScale) * barMaxW;
+
+        const wObs = toW(m.T_obs);
+        const wNorm = toW(m.T_normal);
+        const wEst = toW(m.T_est);
+        const wPers = toW(m.T_normal + m.suplPers);
+
+        // 4 element segments of T_obs
+        let segX = barX0;
+        const elemSegs = ELEMENTS.map(el => {
+          const w = wObs * el.frac;
+          const isAct = st.activeElem === el.id;
+          const r = `<rect x="${f(segX)}" y="68" width="${f(w)}" height="22" fill="${el.col}" stroke="#231e16" stroke-width="${isAct ? '1.8' : '0.85'}"/>`;
+          segX += w;
+          return r;
+        }).join('');
+
+        // Left panel T_normal diff visualization
+        const xObsEnd = barX0 + wObs;
+        const xNormEnd = barX0 + wNorm;
+        const baseNormW = Math.min(wObs, wNorm);
+        const normExtraSvg = m.T_normal > m.T_obs
+          ? `<rect x="${f(xObsEnd)}" y="127" width="${f(wNorm - wObs)}" height="22" fill="#76a0e2" stroke="#231e16" stroke-width="0.9"/>`
+          : m.T_normal < m.T_obs
+            ? `<rect x="${f(xNormEnd)}" y="127" width="${f(wObs - wNorm)}" height="22" fill="none" stroke="#8c2a19" stroke-width="1" stroke-dasharray="3 2"/>`
+            : '';
+
+        // Right panel: Wright Learning Curve (x: 376..728)
+        const plotX0 = 418, plotX1 = 708, plotW = plotX1 - plotX0;
+        const plotY0 = 56, plotY1 = 198, plotH = plotY1 - plotY0;
+        const yMax = m.T_est * 1.1;
+        const pxX = n => plotX0 + ((n - 1) / 63) * plotW;
+        const pxY = val => plotY1 - (val / yMax) * plotH;
+
+        const curveNs = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64];
+        const curvePts = curveNs.map(n => `${f(pxX(n))},${f(pxY(m.T_est * Math.pow(n, m.b)))}`).join(' ');
+        const areaPts = `${f(pxX(1))},${plotY1} ${curvePts} ${f(pxX(64))},${plotY1}`;
+
+        const milestoneDots = [1, 2, 4, 8, 16, 32, 64].map(n => {
+          const yn = m.T_est * Math.pow(n, m.b);
+          const isCur = n === m.nLote;
+          return `<circle cx="${f(pxX(n))}" cy="${f(pxY(yn))}" r="${isCur ? '0' : '2.7'}" fill="#fbf9f3" stroke="#231e16" stroke-width="1.2"/>`;
+        }).join('');
+
+        const curX = pxX(m.nLote);
+        const curY = pxY(m.Y_N);
+        const placeLeft = m.nLote > 34;
+        const lblAnchor = placeLeft ? 'end' : 'start';
+        const lblX = placeLeft ? curX - 10 : curX + 10;
+        const lblY = m.nLote === 1
+          ? curY - 4
+          : clamp(curY - 12, plotY0 + 10, plotY1 - 18);
+
+        const elemCards = ELEMENTS.map(el => {
+          const isAct = st.activeElem === el.id;
+          const secObs = m.T_obs * el.frac;
+          const secEst = m.T_est * el.frac;
+          return `
+            <button type="button" class="tm-elem-card${isAct ? ' active' : ''}" data-elem-btn="${el.id}" style="border-left-color:${el.col}">
+              <div class="tm-elem-top"><span>${el.id + 1}. ${el.name}</span><span>${(el.frac * 100).toFixed(0)}%</span></div>
+              <div class="tm-elem-sub">Obs ${secObs.toFixed(1)}s · Est ${secEst.toFixed(1)}s</div>
+            </button>
+          `;
+        }).join('');
+
+        const deltaR = m.T_normal - m.T_obs;
+        const deltaStr = `${deltaR >= 0 ? '+' : ''}${deltaR.toFixed(1)} s por ritmo`;
+
+        return `
+          <div class="tm-extra-head">
+            <span class="tm-extra-title">Análisis Gráfico: Descomposición Estándar &amp; Curva de Aprendizaje</span>
+            <span class="tm-extra-badge">T_est = ${m.T_est.toFixed(1)} s · Cap = ${m.cap_h.toFixed(1)} pzas/h · Y_${m.nLote} = ${m.Y_N.toFixed(1)} s</span>
+          </div>
+          <svg class="tm-svg" viewBox="0 0 740 245" role="img" aria-label="Cascada de tiempo estándar y curva de aprendizaje de Wright">
+            <!-- PANEL IZQUIERDO: Cascada Tiempo Estándar + 4 Elementos -->
+            <rect x="12" y="10" width="342" height="225" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+            <text x="22" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">CASCADA TIEMPO ESTÁNDAR (4 ELEMENTOS)</text>
+            <text x="22" y="40" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">Ritmo R=${st.ritmo_pct}% · OIT S=${st.supl_pct}% (5% pers. + ${st.supl_pct - 5}% fat.)</text>
+
+            <!-- Líneas verticales de referencia T_obs (sin cruzar la leyenda) -->
+            <line x1="${f(xObsEnd)}" y1="64" x2="${f(xObsEnd)}" y2="91" stroke="#857d6e" stroke-width="1" stroke-dasharray="3 3"/>
+            <line x1="${f(xObsEnd)}" y1="125" x2="${f(xObsEnd)}" y2="202" stroke="#857d6e" stroke-width="1" stroke-dasharray="3 3"/>
+
+            <!-- Barra 1: T_obs segmentado -->
+            <text x="22" y="62" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">T_obs (4 elementos)</text>
+            ${elemSegs}
+            <text x="344" y="83" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#231e16">${m.T_obs.toFixed(1)} s</text>
+
+            <!-- Leyenda compacta 4 elementos -->
+            <rect x="22" y="96" width="8" height="8" fill="#e6c268" stroke="#231e16" stroke-width="0.6"/>
+            <text x="33" y="103" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">Tom 20%</text>
+            <rect x="88" y="96" width="8" height="8" fill="#8cb3d9" stroke="#231e16" stroke-width="0.6"/>
+            <text x="99" y="103" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">Pos 25%</text>
+            <rect x="154" y="96" width="8" height="8" fill="#d9826c" stroke="#231e16" stroke-width="0.6"/>
+            <text x="165" y="103" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">Ato 35%</text>
+            <rect x="220" y="96" width="8" height="8" fill="#7fb896" stroke="#231e16" stroke-width="0.6"/>
+            <text x="231" y="103" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">Ret 20%</text>
+
+            <!-- Barra 2: T_normal -->
+            <text x="22" y="121" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">T_normal = T_obs × ${m.ritmo.toFixed(2)} (${deltaStr})</text>
+            <rect x="${barX0}" y="127" width="${f(baseNormW)}" height="22" fill="#dbd5c7" stroke="#231e16" stroke-width="0.9"/>
+            ${normExtraSvg}
+            <text x="344" y="142" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#231e16">${m.T_normal.toFixed(1)} s</text>
+
+            <!-- Barra 3: T_est -->
+            <text x="22" y="170" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">T_est = T_normal + OIT (${st.supl_pct}%)</text>
+            <rect x="${barX0}" y="176" width="${f(wNorm)}" height="22" fill="#e5dfd1" stroke="#231e16" stroke-width="0.9"/>
+            <rect x="${f(barX0 + wNorm)}" y="176" width="${f(Math.max(0, wPers - wNorm))}" height="22" fill="#93d3b0" stroke="#231e16" stroke-width="0.9"/>
+            <rect x="${f(barX0 + wPers)}" y="176" width="${f(Math.max(0, wEst - wPers))}" height="22" fill="#f4b829" stroke="#231e16" stroke-width="0.9"/>
+            <text x="344" y="191" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#24573e">${m.T_est.toFixed(1)} s</text>
+
+            <!-- Pie de barra -->
+            <text x="22" y="220" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#24573e">
+              Cap: ${m.cap_h.toFixed(1)} pzas/h · Descanso OIT: +${(m.T_est - m.T_normal).toFixed(2)} s/pza
+            </text>
+
+            <!-- PANEL DERECHO: Curva de Aprendizaje de Wright -->
+            <rect x="376" y="10" width="352" height="225" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+            <text x="388" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">CURVA DE APRENDIZAJE (${st.learn_pct}%)</text>
+            <text x="388" y="40" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">Y_N = T_1 · N^b  (b = ${m.b.toFixed(3)} · T_1 = ${m.T_est.toFixed(1)} s)</text>
+
+            <!-- Cuadrícula suave -->
+            <line x1="${plotX0}" y1="${f(pxY(m.T_est))}" x2="${plotX1}" y2="${f(pxY(m.T_est))}" stroke="#e3ddd0" stroke-width="0.9" stroke-dasharray="3 3"/>
+            <line x1="${plotX0}" y1="${f(pxY(m.T_est * 0.5))}" x2="${plotX1}" y2="${f(pxY(m.T_est * 0.5))}" stroke="#e3ddd0" stroke-width="0.9" stroke-dasharray="3 3"/>
+
+            <!-- Área bajo curva + Ejes -->
+            <polygon points="${areaPts}" fill="#f4b829" opacity="0.14"/>
+            <line x1="${plotX0}" y1="${plotY0}" x2="${plotX0}" y2="${plotY1}" stroke="#231e16" stroke-width="1.2"/>
+            <line x1="${plotX0}" y1="${plotY1}" x2="${plotX1}" y2="${plotY1}" stroke="#231e16" stroke-width="1.2"/>
+
+            <!-- Marcas eje Y -->
+            <text x="412" y="53" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#6c6558">s/u</text>
+            <text x="412" y="${f(pxY(m.T_est) + 3)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#231e16">${m.T_est.toFixed(1)}</text>
+            <text x="412" y="${f(pxY(m.T_est * 0.5) + 3)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">${(m.T_est * 0.5).toFixed(1)}</text>
+            <text x="412" y="${plotY1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">0</text>
+
+            <!-- Marcas eje X (1, 8, 16, 32, 64) sin apretar 1, 2, 4 -->
+            ${[1, 8, 16, 32, 64].map(n => {
+              const txPos = pxX(n);
+              const anch = n === 64 ? 'end' : 'middle';
+              const xDraw = n === 64 ? txPos + 2 : txPos;
+              return `<line x1="${f(txPos)}" y1="${plotY1}" x2="${f(txPos)}" y2="${plotY1 + 4}" stroke="#231e16" stroke-width="1"/>`
+                + `<text x="${f(xDraw)}" y="${plotY1 + 13}" text-anchor="${anch}" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">${n}</text>`;
+            }).join('')}
+            <text x="635" y="${plotY1 + 13}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">Lote N →</text>
+
+            <!-- Polilínea de Wright y puntos de duplicación -->
+            <polyline points="${curvePts}" fill="none" stroke="#231e16" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+            ${milestoneDots}
+
+            <!-- Guías al punto vivo N -->
+            <line x1="${f(curX)}" y1="${f(curY)}" x2="${f(curX)}" y2="${plotY1}" stroke="#cf5038" stroke-width="1" stroke-dasharray="3 2"/>
+            <line x1="${plotX0}" y1="${f(curY)}" x2="${f(curX)}" y2="${f(curY)}" stroke="#cf5038" stroke-width="1" stroke-dasharray="3 2"/>
+            <circle cx="${f(curX)}" cy="${f(curY)}" r="4.8" fill="#cf5038" stroke="#231e16" stroke-width="1.3"/>
+            <line x1="${f(curX)}" y1="${f(curY)}" x2="${f(lblX)}" y2="${f(lblY + 1)}" stroke="#231e16" stroke-width="0.9"/>
+            <text x="${f(lblX + (placeLeft ? -2 : 2))}" y="${f(lblY)}" text-anchor="${lblAnchor}" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#8c2a19">
+              N=${m.nLote}: ${m.Y_N.toFixed(1)}s (${m.pct_of_T1.toFixed(0)}%)
+            </text>
+
+            <!-- Pie derecho -->
+            <text x="388" y="226" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#231e16">
+              Ahorro vs T_1: −${(m.T_est - m.Y_N).toFixed(1)} s/u (${(100 - m.pct_of_T1).toFixed(1)}% más rápido)
+            </text>
+          </svg>
+          <div class="tm-elem-strip">${elemCards}</div>
+        `;
+      },
+
+      quiz: [
+        {
+          id: 'q1_ritmo',
+          q: 'Un operario experimentado completa una tarea en T_obs = 20 s mientras trabaja con una valoración de ritmo de R = 120%. ¿Cuál es su tiempo normal T_normal y por qué?',
+          options: [
+            '16.7 s, porque al ser rápido el estándar exige aún menos tiempo.',
+            '24.0 s, porque T_normal = 20 × 1.20 ajusta el tiempo hacia arriba para no castigar al operario rápido.',
+            '20.0 s, porque el cronómetro ya midió el tiempo real sin necesidad de ajuste.'
+          ],
+          answer: 1,
+          explain: 'Valorar el ritmo normaliza el desempeño al 100%. Como 120% es más rápido que el ritmo normal, T_normal = T_obs × (120/100) = 24.0 s, otorgando un estándar justo que un operario promedio puede sostener.'
+        },
+        {
+          id: 'q2_suplementos',
+          q: 'Si el tiempo normal es T_normal = 25.0 s y la OIT asigna 5% por necesidades personales más 15% por fatiga y atención (S = 20% total), ¿cuál es el tiempo estándar y la capacidad horaria?',
+          options: [
+            'T_est = 30.0 s y Capacidad = 120 pzas/h.',
+            'T_est = 26.25 s y Capacidad = 137 pzas/h.',
+            'T_est = 20.0 s y Capacidad = 180 pzas/h.'
+          ],
+          answer: 0,
+          explain: 'Los suplementos OIT se suman juntos: T_est = T_normal × (1 + 0.20) = 25.0 × 1.20 = 30.0 s. En una hora (3600 s), la estación produce 3600 / 30.0 = 120 pzas/h.'
+        },
+        {
+          id: 'q3_wright',
+          q: 'En una estación con curva de aprendizaje de Wright del 80% y tiempo inicial T_1 = 30.0 s, ¿qué tiempo tomará ensamblar la unidad N = 4?',
+          options: [
+            '24.0 s (cae 20% una sola vez desde la unidad 1).',
+            '19.2 s (duplica dos veces: 30 × 0.80 × 0.80).',
+            '15.0 s (se reduce linealmente a la mitad).'
+          ],
+          answer: 1,
+          explain: 'La ley de Wright multiplica el tiempo por la tasa de aprendizaje cada vez que N se duplica: N=1 → 30.0 s; N=2 → 30.0 × 0.80 = 24.0 s; N=4 → 24.0 × 0.80 = 19.2 s.'
+        },
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Bandeja de piezas (Tomar)',
+          role: 'Contiene las piezas sin ensamblar y el recipiente de tornillos al alcance izquierdo; corresponde al Elemento 1 (20%).',
+          focus: (st, uiRef) => {
+            const m = computeTimes(st);
+            st.fixedElem = 0;
+            st.activeElem = 0;
+            uiRef.camTo(30, 35);
+            uiRef.flash(`Tomar (20%): ${(m.T_obs * 0.20).toFixed(1)} s obs.`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Prensa fixture',
+          role: 'Centra la pieza y la bloquea con su mordaza; en Rayos X muestra el pistón neumático bajo la mesa que la acciona.',
+          focus: (st, uiRef) => {
+            st.fixedElem = 1;
+            st.activeElem = 1;
+            uiRef.camTo(45, 34);
+            uiRef.setXR(true);
+            uiRef.flash('Posicionar (25%): pistón neumático cierra la mordaza');
+          }
+        },
+        {
+          badge: '03',
+          name: 'Balanceador y atornillador',
+          role: 'Suspende el atornillador neumático sin peso en mano; en Rayos X revela el resorte espiral del tambor y el motor rotativo de aire.',
+          focus: (st, uiRef) => {
+            st.fixedElem = 2;
+            st.activeElem = 2;
+            uiRef.camTo(52, 30);
+            uiRef.setXR(true);
+            uiRef.flash('Atornillar (35%): motor rotativo neumático en acción');
+          }
+        },
+        {
+          badge: '04',
+          name: 'Cronómetro / sensor óptico',
+          role: 'Registra el tiempo por elemento y cuenta cada unidad terminada cuando cruza el haz óptico hacia la tarima.',
+          focus: (st, uiRef) => {
+            const m = computeTimes(st);
+            st.fixedElem = 3;
+            st.activeElem = 3;
+            uiRef.camTo(62, 36);
+            uiRef.flash(`Retirar (20%) · T_est = ${m.T_est.toFixed(1)} s (${m.cap_h.toFixed(1)}/h)`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Tarima del lote N',
+          role: 'Apila físicamente de 1 a 64 unidades ensambladas para visualizar cómo el tamaño acumulado reduce Y_N por curva de Wright.',
+          focus: (st, uiRef) => {
+            const m = computeTimes(st);
+            st.fixedElem = null;
+            uiRef.camTo(28, 38);
+            uiRef.flash(`Lote N = ${st.n_lote} · Unidad N: ${m.Y_N.toFixed(1)} s (${m.pct_of_T1.toFixed(1)}% de T_1)`);
+          }
+        },
+      ],
+    });
+
+    /* ---------- Clic en tarjetas de elementos del panel extra ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', e => {
+        const btn = e.target.closest('[data-elem-btn]');
+        if (!btn || !ui) return;
+        const idx = +btn.dataset.elemBtn;
+        cycleAnimId++;
+        ui.st.cycleRunning = false;
+        ui.st.fixedElem = idx;
+        ui.st.activeElem = idx;
+        const m = computeTimes(ui.st);
+        const el = ELEMENTS[idx];
+        ui.flash(`Elemento ${idx + 1}: ${el.name} (${(el.frac * 100).toFixed(0)}%) = ${(m.T_obs * el.frac).toFixed(1)} s obs.`);
+        ui.render();
+      });
+    }
+
+    /* ---------- Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: STATION_BOUNDS,
+      inside: st => {
+        const pose = computePose(st);
+        return [
+          { at: [36, 59, 41],             text: 'BANDEJA',      on: pose.elem === 0 },
+          { at: [76, 60, 24],             text: 'FIXTURE',      on: pose.elem === 1 || pose.elem === 2 },
+          { at: [76, 60, 83],             text: 'BALANCEADOR',  on: pose.elem === 2 },
+          { at: [76, 60, pose.toolZ + 9], text: 'ATORNILLADOR', on: pose.elem === 2 },
+          { at: [117, 46, 60],            text: 'CRONÓMETRO',   on: st.cycleRunning || pose.elem === 3 },
+          { at: [151, 60, 14],            text: 'LOTE N',       on: st.n_lote >= 16 },
+        ];
+      },
+      surface: st => {
+        const pose = computePose(st);
+        return [
+          { at: [36, 59, 45],             text: 'BANDEJA',      on: pose.elem === 0 },
+          { at: [76, 60, 44],             text: 'FIXTURE',      on: pose.elem === 1 },
+          { at: [76, 60, 88],             text: 'BALANCEADOR',  on: pose.elem === 2 },
+          { at: [76, 60, pose.toolZ + 9], text: 'ATORNILLADOR', on: pose.elem === 2 },
+          { at: [117, 46, 67],            text: 'CRONÓMETRO',   on: st.cycleRunning || pose.elem === 3 },
+          { at: [151, 60, 18],            text: 'LOTE N',       on: st.n_lote >= 16 },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '05',
+      turn: 'full',
+      title: 'Estación de Ensamble Manual Cronometrado',
+      credit: false,
+      palette: 'mustard',
+      size: [SCENE_W, SCENE_D, SCENE_H],
+      center: [91, 59],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const m = computeTimes(st);
+        return `T_est=${m.T_est.toFixed(1)}s · Cap=${m.cap_h.toFixed(1)} pzas/h · N=${m.nLote} · Y_N=${m.Y_N.toFixed(1)}s`;
+      },
+
+      stats: st => {
+        const m = computeTimes(st);
+        return [
+          { label: 'TIEMPO ESTÁNDAR', value: `${m.T_est.toFixed(1)} s` },
+          { label: 'CAPACIDAD ESTÁNDAR', value: `${m.cap_h.toFixed(1)} /h`, small: true },
+          { label: 'TIEMPO UNIDAD N', value: `${m.Y_N.toFixed(1)} s`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Ejecutar 1 ciclo (4 elem.)',
+          onClick: (st, uiRef) => runCycle(st, uiRef)
+        },
+        {
+          label: 'Duplicar lote (×2)',
+          onClick: (st, uiRef) => {
+            st.userInteracted = true;
+            if (st.n_lote >= 64) {
+              uiRef.flash('Lote en capacidad máxima (N = 64)');
+              return;
+            }
+            st.n_lote = Math.min(64, Math.max(1, st.n_lote * 2));
+            const m = computeTimes(st);
+            uiRef.flash(`Lote duplicado a N = ${st.n_lote} · Y_N = ${m.Y_N.toFixed(1)} s (${m.pct_of_T1.toFixed(1)}%)`);
+          }
+        },
+        {
+          label: 'Ritmo: Lento / Estándar / Rápido',
+          onClick: (st, uiRef) => {
+            st.userInteracted = true;
+            let tagTxt = 'Estándar';
+            if (st.ritmo_pct < 95) {
+              st.ritmo_pct = 100;
+              tagTxt = 'Estándar';
+            } else if (st.ritmo_pct < 112) {
+              st.ritmo_pct = 120;
+              tagTxt = 'Rápido';
+              st.sawFastPace = true;
+            } else {
+              st.ritmo_pct = 85;
+              tagTxt = 'Lento';
+            }
+            const m = computeTimes(st);
+            uiRef.flash(`Ritmo ${tagTxt} (${st.ritmo_pct}%) · T_normal = ${m.T_normal.toFixed(1)} s`);
+          }
+        },
+        {
+          label: 'Reiniciar estudio',
+          onClick: (st, uiRef) => {
+            cycleAnimId++;
+            st.t_obs = 24;
+            st.ritmo_pct = 105;
+            st.supl_pct = 15;
+            st.learn_pct = 85;
+            st.n_lote = 8;
+            st.activeElem = -1;
+            st.fixedElem = null;
+            st.cycleRunning = false;
+            st.cycleProg = 0;
+            uiRef.flash('Estudio reiniciado (T_obs=24 s, R=105%, S=15%, L=85%, N=8)');
+          }
+        },
+      ],
+
+      acts: {
+        bandeja: (st, _el, uiRef) => {
+          cycleAnimId++;
+          st.cycleRunning = false;
+          st.fixedElem = 0;
+          st.activeElem = 0;
+          const m = computeTimes(st);
+          uiRef.flash(`Tomar (20%): ${(m.T_obs * 0.20).toFixed(1)} s obs.`);
+        },
+        fixture: (st, _el, uiRef) => {
+          cycleAnimId++;
+          st.cycleRunning = false;
+          st.fixedElem = 1;
+          st.activeElem = 1;
+          const m = computeTimes(st);
+          uiRef.flash(`Posicionar (25%): ${(m.T_obs * 0.25).toFixed(1)} s obs.`);
+        },
+        atornillador: (st, _el, uiRef) => {
+          cycleAnimId++;
+          st.cycleRunning = false;
+          st.fixedElem = 2;
+          st.activeElem = 2;
+          const m = computeTimes(st);
+          uiRef.flash(`Atornillar (35%): ${(m.T_obs * 0.35).toFixed(1)} s obs.`);
+        },
+        cronometro: (st, _el, uiRef) => {
+          cycleAnimId++;
+          st.cycleRunning = false;
+          st.fixedElem = 3;
+          st.activeElem = 3;
+          const m = computeTimes(st);
+          uiRef.flash(`Cronómetro: T_normal=${m.T_normal.toFixed(1)}s → T_est=${m.T_est.toFixed(1)}s`);
+        },
+        tarima: (st, _el, uiRef) => {
+          const m = computeTimes(st);
+          uiRef.flash(`Lote N = ${st.n_lote} · Y_N = ${m.Y_N.toFixed(1)} s (${m.pct_of_T1.toFixed(1)}% de T_1)`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('t_obs')) st.t_obs = clamp(+q.get('t_obs') || 24, 12, 40);
+        if (q.has('ritmo')) st.ritmo_pct = clamp(+q.get('ritmo') || 105, 75, 125);
+        if (q.has('supl')) st.supl_pct = clamp(+q.get('supl') || 15, 5, 25);
+        if (q.has('learn')) st.learn_pct = clamp(+q.get('learn') || 85, 75, 95);
+        if (q.has('n')) st.n_lote = clamp(Math.round(+q.get('n') || 8), 1, 64);
+        if (q.has('elem')) {
+          const ev = parseInt(q.get('elem'), 10);
+          if (ev >= 0 && ev <= 3) {
+            st.fixedElem = ev;
+            st.activeElem = ev;
+          }
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const m = computeTimes(st);
+      return `Rayos X activo: resorte espiral en el balanceador, motor rotativo y conducto de aire en el atornillador, pistón neumático bajo el fixture y sensor óptico de conteo (T_est = ${m.T_est.toFixed(1)} s · Y_${m.nLote} = ${m.Y_N.toFixed(1)} s).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
