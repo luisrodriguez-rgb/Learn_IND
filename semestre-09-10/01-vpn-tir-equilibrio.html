@@ -1,0 +1,1656 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .vpn-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .vpn-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .vpn-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .vpn-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .vpn-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .vpn-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .vpn-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .vpn-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .vpn-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .vpn-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .vpn-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .vpn-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .vpn-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (min-width: 601px) {
+      .cf-host .stats { gap: 4px; }
+      .cf-host .stat .k { font-size: 9.5px; }
+      .cf-host .stat .v { font-size: 24px; line-height: 1.02; }
+      .cf-host .stat.small .v { font-size: 16px; }
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .vpn-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Fig. 19 — Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio
+       Verdad financiera y despiece 3D 360° (turn: 'full', byDepth disjunto):
+       1. Plataforma industrial (SC_BRD: x=4..132, y=4..82, z=0..4) con canalización
+          de flujo de capital desde Nave CAPEX y Torres Año 1..5 hacia la Balanza.
+       2. Nave CAPEX Año 0 (frente-izquierda, x=12..40, y=50..76, z=4..zCapex):
+          - Su altura escala monótonamente con I0_k ($100k..$350k).
+          - En Rayos X revela el bloque sólido de Costos Fijos ($60k/año) en ámbar
+            y el bloque variable (cv_u × Q_u) en tomate, más transformadores internos.
+       3. 5 Torres de Flujo en arco (Año 1..Año 5):
+          - Pedestal con pozo de déficit (z=10..16.6) y anillo cero en z=16.6.
+          - Si fcK >= 0: carcasa transparente a la altura nominal fcK y núcleo sólido
+            interior verde menta (VPN >= 0) o rojo tomate (VPN < 0) a la altura exacta
+            del Valor Presente descontado fcK/(1+WACC)^t.
+          - Si fcK < 0: barra roja invertida/hundida bajo el anillo cero (z=10..16.6).
+          - En Rayos X revela bandas graduadas de descuento temporal (1+r)^-t y
+            varilla de escala interna.
+       4. Balanza CAPEX vs. Σ VP (x=62..98, y=48..72, z=4..42):
+          - Columna izquierda CAPEX (I0_k) frente a columna derecha Σ VP de flujos,
+            conectadas por brazo basculante y comparador interno TIR vs WACC en Rayos X.
+       5. Semáforo de Decisión (x=112..126, y=22..36, z=4..56) junto al Año 5:
+          - Lámparas APROBAR (verde) / RECHAZAR (rojo) + baliza superior y relés en XR.
+       ============================================================ */
+
+    const N_YEARS = 5;
+    const PRICE_U = 120;
+    const CF_YR = 60000;
+
+    const SC_W = 136;
+    const SC_D = 86;
+    const SC_H = 82;
+    const SC_BRD = [4, 4, 132, 82, 4, 5];
+    const SC_BTOP = boardTop(...SC_BRD);
+    const SC_BOUNDS = [8, 128, 8, 78, 4, 68];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_AMBER = { l: '#f0ac3a', m: '#cf891d', d: '#7c4e0d' };
+    const M_COPPER = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_MINT = PALS.mint;
+    const M_EMERALD = { l: '#67c894', m: '#42a16f', d: '#21573b' };
+    const M_TOMATO = PALS.tomato;
+    const M_GOOD = matOf('#43c25c');
+    const M_ALERT = matOf('#e2483d');
+    const M_SLATE = { l: '#6a6863', m: '#4a4844', d: '#2e2d2a' };
+
+    const YEAR_TOWERS = [
+      { t: 1, cx: 16, cy: 28 },
+      { t: 2, cx: 34, cy: 18 },
+      { t: 3, cx: 54, cy: 14 },
+      { t: 4, cx: 74, cy: 16 },
+      { t: 5, cx: 94, cy: 20 },
+    ];
+
+    const clampNum = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
+    const snapStep = (val, step, lo, hi) => clampNum(Math.round(Number(val) / step) * step, lo, hi);
+    const fmtInt = val => Math.round(val).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const fmtSignedK = val => `${val >= 0 ? '+' : '-'}$${Math.abs(val).toFixed(1)}k`;
+    const fmtRate = val => (val == null || !isFinite(val)) ? 'N/A' : `${val.toFixed(1)}%`;
+
+    function computeFinance(st) {
+      const I0_k = st.I0_k != null ? snapStep(st.I0_k, 10, 100, 350) : 200;
+      const Q_u = st.Q_u != null ? snapStep(st.Q_u, 100, 1000, 3600) : 2200;
+      const cv_u = st.cv_u != null ? snapStep(st.cv_u, 5, 50, 95) : 70;
+      const wacc = st.wacc != null ? snapStep(st.wacc, 1, 6, 24) : 14;
+
+      const mc = PRICE_U - cv_u;
+      const qPe = CF_YR / mc;
+      const revPeK = (qPe * PRICE_U) / 1000;
+      const revK = (Q_u * PRICE_U) / 1000;
+      const cvTotK = (Q_u * cv_u) / 1000;
+      const cfK = CF_YR / 1000;
+      const fcK = (Q_u * mc - CF_YR) / 1000;
+
+      const vpnAt = (ratePct) => {
+        const base = 1 + ratePct / 100;
+        if (!(base > 0.05)) return NaN;
+        let total = -I0_k;
+        for (let t = 1; t <= N_YEARS; t++) {
+          total += fcK / Math.pow(base, t);
+        }
+        return total;
+      };
+
+      const vpn = vpnAt(wacc);
+      const pvFlows = [];
+      const nomFlows = [];
+      let sumPv = 0;
+      for (let t = 1; t <= N_YEARS; t++) {
+        const pv = fcK / Math.pow(1 + wacc / 100, t);
+        pvFlows.push(pv);
+        nomFlows.push(fcK);
+        sumPv += pv;
+      }
+
+      let tirPct = null;
+      if (fcK > 0) {
+        const lo = -45;
+        const hi = 250;
+        const fLo = vpnAt(lo);
+        const fHi = vpnAt(hi);
+        if (Math.abs(N_YEARS * fcK - I0_k) < 1e-9) {
+          tirPct = 0;
+        } else if (fLo > 0 && fHi < 0) {
+          let a = lo;
+          let b = hi;
+          for (let iter = 0; iter < 55; iter++) {
+            const mid = 0.5 * (a + b);
+            if (vpnAt(mid) > 0) a = mid;
+            else b = mid;
+          }
+          tirPct = 0.5 * (a + b);
+        }
+      }
+
+      const simplePayback = fcK > 0 ? I0_k / fcK : null;
+      let discPayback = null;
+      if (fcK > 0) {
+        let cumPv = 0;
+        for (let t = 1; t <= N_YEARS; t++) {
+          const prevCum = cumPv;
+          const nextCum = cumPv + pvFlows[t - 1];
+          if (prevCum < I0_k && nextCum >= I0_k) {
+            discPayback = (t - 1) + (I0_k - prevCum) / pvFlows[t - 1];
+            break;
+          }
+          cumPv = nextCum;
+        }
+      }
+
+      const approved = vpn >= 0;
+      const nomTotalK = N_YEARS * fcK;
+      const nomNetK = nomTotalK - I0_k;
+      const discLossK = nomTotalK - sumPv;
+      const peMarginPct = ((Q_u - qPe) / qPe) * 100;
+
+      return {
+        I0_k,
+        Q_u,
+        cv_u,
+        wacc,
+        mc,
+        qPe,
+        revPeK,
+        revK,
+        cvTotK,
+        cfK,
+        fcK,
+        vpn,
+        vpnAt,
+        sumPv,
+        pvFlows,
+        nomFlows,
+        tirPct,
+        simplePayback,
+        discPayback,
+        approved,
+        nomTotalK,
+        nomNetK,
+        discLossK,
+        peMarginPct,
+      };
+    }
+
+    /* ---------- Estado de animación finita (~3.2 s) ---------- */
+    function getSimState(st, fin) {
+      const tPhase = st.simPhase != null ? clampNum(st.simPhase, 0, 1) : null;
+      if (tPhase == null) {
+        return {
+          active: false,
+          phase: 1,
+          yearFrac: [1, 1, 1, 1, 1],
+          cumPvActive: fin.sumPv,
+          vpnActive: fin.vpn,
+          pulseIdx: -1,
+        };
+      }
+      const yearFrac = [];
+      let cumPvActive = 0;
+      let pulseIdx = -1;
+      for (let idx = 0; idx < N_YEARS; idx++) {
+        const raw = clampNum((tPhase * 5.6) - idx * 0.92, 0, 1);
+        const fr = ease(raw);
+        yearFrac.push(fr);
+        cumPvActive += fin.pvFlows[idx] * fr;
+        if (raw > 0.04 && raw < 0.96) pulseIdx = idx;
+      }
+      return {
+        active: true,
+        phase: tPhase,
+        yearFrac,
+        cumPvActive,
+        vpnActive: cumPvActive - fin.I0_k,
+        pulseIdx,
+      };
+    }
+
+    let flowAnimId = 0;
+    function startFlowSim(st, uiRef) {
+      if (!uiRef) return;
+      const myId = ++flowAnimId;
+      const dur = (typeof navigator !== 'undefined' && navigator.webdriver) ? 1.5 : 3.2;
+      st.simPhase = 0;
+      uiRef.animate(dt => {
+        if (myId !== flowAnimId || st.simPhase == null) return false;
+        st.simPhase = Math.min(1, st.simPhase + dt / dur);
+        if (st.simPhase >= 1) {
+          st.simPhase = null;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    /* ---------- Utilidades 3D ---------- */
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, matPal, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), matPal), '#f2efe7', 0.56);
+          out += fill(pd(quad), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(pt, Dv(CAM_R[0], CAM_R[1], 0), Dv(CAM_V[0] / vLen, CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    /* Escalas físicas consistentes */
+    function capexTopZ(I0_k) {
+      return 24 + ((I0_k - 100) / 250) * 28;
+    }
+
+    function nominalHeight(fcK) {
+      if (fcK <= 0) return 0;
+      return clampNum((fcK / 195) * 40 + 3.0, 3.0, 44.0);
+    }
+
+    function negDepth(fcK) {
+      if (fcK >= 0) return 0;
+      return clampNum((Math.abs(fcK) / 36) * 5.2 + 1.0, 1.0, 6.0);
+    }
+
+    function balanceColHeight(valK) {
+      if (valK <= 0) return 0;
+      return clampNum((valK / 680) * 25 + 1.8, 1.8, 27.0);
+    }
+
+    /* ---------- Módulos 3D ---------- */
+
+    // 1. Nave CAPEX Año 0 (x=12..40, y=50..76, z=4..zTop+2.4)
+    function renderCapexPlant(fin, k) {
+      const x0 = 12, x1 = 40, y0 = 50, y1 = 76;
+      const zPedTop = 10;
+      const zBodyTop = capexTopZ(fin.I0_k);
+      const zRoofTop = zBodyTop + 2.4;
+
+      let out = '';
+
+      // Pedestal base (z=4..10)
+      const pedPts = ptsOfBox(x0, y0, 4, x1, y1, zPedTop);
+      const pedScreens = (alpha) => {
+        let det = '';
+        const capTxt = `CAPEX -$${fin.I0_k}k`;
+        if (vis([0, 1, 0])) {
+          det += shape([[16, y1 + 0.14, 5.2], [36, y1 + 0.14, 5.2], [36, y1 + 0.14, 8.9], [16, y1 + 0.14, 8.9]], '#1d2a26', 0.8);
+          det += txY(26, y1 + 0.28, 6.3, capTxt, 2.0, '#f4b829', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[16, y0 - 0.14, 5.2], [36, y0 - 0.14, 5.2], [36, y0 - 0.14, 8.9], [16, y0 - 0.14, 8.9]], '#1d2a26', 0.8);
+          det += txNegY(26, y0 - 0.28, 6.3, capTxt, 2.0, '#f4b829', 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.14, 54, 5.2], [x1 + 0.14, 72, 5.2], [x1 + 0.14, 72, 8.9], [x1 + 0.14, 54, 8.9]], '#1d2a26', 0.8);
+          det += tx(x1 + 0.28, 63, 6.3, `CF $${fin.cfK.toFixed(0)}k`, 1.9, '#8af0ae', 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, 54, 5.2], [x0 - 0.14, 72, 5.2], [x0 - 0.14, 72, 8.9], [x0 - 0.14, 54, 8.9]], '#1d2a26', 0.8);
+          det += txNegX(x0 - 0.28, 63, 6.3, `CF $${fin.cfK.toFixed(0)}k`, 1.9, '#8af0ae', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        out += box(x0, y0, 4, x1, y1, zPedTop, DARK, tone, 1.0) + pedScreens(1) + hullInk(pedPts, 1.6);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        out += boxFarFaces(x0, y0, 4, x1, y1, zPedTop, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">`;
+        out += cyl(20, 63, 4.8, 9.2, 2.6, M_BRASS, toneI, 0.7, 14);
+        out += cyl(32, 63, 4.8, 9.2, 2.6, M_COPPER, toneI, 0.7, 14);
+        out += rod([20, 63, 7.0], [32, 63, 7.0], 0.8, M_STEEL, toneI, 0.6, 0.8, 10);
+        out += `</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, 4, x1, y1, zPedTop, DARK, tone, 0.95)}</g>`;
+        out += pedScreens(nearA) + hullInk(pedPts, 1.6);
+      }
+
+      // Cuerpo principal CAPEX (x=14..38, y=52..74, z=10..zBodyTop)
+      const bx0 = 14, bx1 = 38, by0 = 52, by1 = 74;
+      const bodyPts = ptsOfBox(bx0, by0, zPedTop, bx1, by1, zBodyTop);
+
+      // Núcleo interno de costos (CF fijo $60k + CV variable cv_u*Q_u)
+      const innerSpan = zBodyTop - zPedTop - 1.4;
+      const cfShare = clampNum(fin.cfK / (fin.cfK + fin.cvTotK), 0.16, 0.55);
+      const cfH = clampNum(innerSpan * cfShare * 0.84, 2.8, innerSpan * 0.48);
+      const cvShare = clampNum(fin.cvTotK / 360, 0.16, 1.0);
+      const cvH = clampNum((innerSpan - cfH - 1.2) * (0.28 + 0.72 * cvShare), 2.8, innerSpan - cfH - 0.8);
+      const zCF0 = zPedTop + 0.5;
+      const zCF1 = zCF0 + cfH;
+      const zCV0 = zCF1 + 0.5;
+      const zCV1 = Math.min(zBodyTop - 0.6, zCV0 + cvH);
+
+      const renderInsideCosts = () => {
+        let ins = '';
+        // Bloque Costos Fijos ($60k/año) en ámbar
+        ins += box(17.5, 55.5, zCF0, 34.5, 70.5, zCF1, M_AMBER, toneI, 0.85);
+        if (vis([0, 1, 0]) && zCF1 - zCF0 >= 2.6) {
+          ins += txY(26, 70.64, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
+        }
+        if (vis([1, 0, 0]) && zCF1 - zCF0 >= 2.6) {
+          ins += tx(34.64, 63, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
+        }
+        if (vis([0, -1, 0]) && zCF1 - zCF0 >= 2.6) {
+          ins += txNegY(26, 55.36, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
+        }
+        if (vis([-1, 0, 0]) && zCF1 - zCF0 >= 2.6) {
+          ins += txNegX(17.36, 63, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
+        }
+        // Bloque Costos Variables (cv_u * Q_u) en tomate
+        if (zCV1 > zCV0 + 0.6) {
+          ins += box(18.5, 56.5, zCV0, 33.5, 69.5, zCV1, M_TOMATO, toneI, 0.85);
+          if (vis([0, 1, 0]) && zCV1 - zCV0 >= 2.6) {
+            ins += txY(26, 69.64, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
+          }
+          if (vis([1, 0, 0]) && zCV1 - zCV0 >= 2.6) {
+            ins += tx(33.64, 63, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
+          }
+          if (vis([0, -1, 0]) && zCV1 - zCV0 >= 2.6) {
+            ins += txNegY(26, 56.36, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
+          }
+          if (vis([-1, 0, 0]) && zCV1 - zCV0 >= 2.6) {
+            ins += txNegX(18.36, 63, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
+          }
+        }
+        return ins;
+      };
+
+      const renderExteriorDecals = (alpha) => {
+        let det = '';
+        const zMid = (zPedTop + zBodyTop) / 2;
+        if (vis([0, 1, 0])) {
+          det += shape([[17, by1 + 0.12, zPedTop + 2.5], [35, by1 + 0.12, zPedTop + 2.5], [35, by1 + 0.12, zBodyTop - 2.5], [17, by1 + 0.12, zBodyTop - 2.5]], '#272421', 0.8);
+          det += txY(26, by1 + 0.25, zMid + 0.8, 'AÑO 0', 2.2, '#f4b829', 800);
+          det += txY(26, by1 + 0.25, zMid - 2.5, `-$${fin.I0_k}k`, 2.4, '#fbfaf3', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[17, by0 - 0.12, zPedTop + 2.5], [35, by0 - 0.12, zPedTop + 2.5], [35, by0 - 0.12, zBodyTop - 2.5], [17, by0 - 0.12, zBodyTop - 2.5]], '#272421', 0.8);
+          det += txNegY(26, by0 - 0.25, zMid + 0.8, 'AÑO 0', 2.2, '#f4b829', 800);
+          det += txNegY(26, by0 - 0.25, zMid - 2.5, `-$${fin.I0_k}k`, 2.4, '#fbfaf3', 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[bx1 + 0.12, 55, zPedTop + 2.5], [bx1 + 0.12, 71, zPedTop + 2.5], [bx1 + 0.12, 71, zBodyTop - 2.5], [bx1 + 0.12, 55, zBodyTop - 2.5]], '#272421', 0.8);
+          det += tx(bx1 + 0.25, 63, zMid - 0.8, `I0 -$${fin.I0_k}k`, 2.1, '#fbfaf3', 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[bx0 - 0.12, 55, zPedTop + 2.5], [bx0 - 0.12, 71, zPedTop + 2.5], [bx0 - 0.12, 71, zBodyTop - 2.5], [bx0 - 0.12, 55, zBodyTop - 2.5]], '#272421', 0.8);
+          det += txNegX(bx0 - 0.25, 63, zMid - 0.8, `I0 -$${fin.I0_k}k`, 2.1, '#fbfaf3', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        out += box(bx0, by0, zPedTop, bx1, by1, zBodyTop, CERAMIC, tone, 1.05);
+        out += renderExteriorDecals(1);
+        out += hullInk(bodyPts, 1.7);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        out += boxFarFaces(bx0, by0, zPedTop, bx1, by1, zBodyTop, CERAMIC, 0.42 * k);
+        out += `<g opacity="${f(k)}">${renderInsideCosts()}</g>`;
+        out += `<g opacity="${f(nearA)}">${box(bx0, by0, zPedTop, bx1, by1, zBodyTop, CERAMIC, tone, 0.9)}</g>`;
+        out += renderExteriorDecals(nearA);
+        out += hullInk(bodyPts, 1.7);
+      }
+
+      // Cornisa superior y placa AÑO 0 (baliza en esquina trasera para dejar placa central limpia)
+      out += box(13, 51, zBodyTop, 39, 75, zRoofTop, DARK, tone, 1.0);
+      out += cyl(17.5, 55.5, zRoofTop, zRoofTop + 2.0, 1.9, M_AMBER, toneI, 0.8, 12);
+      if (vis([0, 0, 1])) {
+        out += txTop(26.8, 63.8, zRoofTop + 0.18, `CAPEX -$${fin.I0_k}k`, 2.25, '#fbfaf3', 800);
+      }
+
+      return act('capex', out);
+    }
+
+    // 2. Torre Individual Año t (1..5)
+    function renderYearTower(cfgItem, fin, sim, palMat, k) {
+      const { t, cx, cy } = cfgItem;
+      const x0 = cx - 5.6, x1 = cx + 5.6;
+      const y0 = cy - 5.6, y1 = cy + 5.6;
+      const zZero = 16.6;
+      const yearFill = sim.yearFrac[t - 1];
+      const coreMat = fin.approved ? palMat : M_ALERT;
+
+      let out = '';
+
+      // A) Pedestal base (z=4..9.6)
+      const basePts = ptsOfBox(x0, y0, 4, x1, y1, 9.6);
+      const pvVal = fin.pvFlows[t - 1] * yearFill;
+      const pedTxt = `AÑO ${t}`;
+      const pvTxt = `${pvVal >= 0 ? '+' : '-'}$${Math.abs(pvVal).toFixed(0)}k`;
+
+      const pedBadges = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[cx - 4.4, y1 + 0.12, 4.8], [cx + 4.4, y1 + 0.12, 4.8], [cx + 4.4, y1 + 0.12, 8.8], [cx - 4.4, y1 + 0.12, 8.8]], '#1d2a26', 0.7);
+          det += txY(cx, y1 + 0.24, 6.0, pedTxt, 1.85, '#f4b829', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[cx - 4.4, y0 - 0.12, 4.8], [cx + 4.4, y0 - 0.12, 4.8], [cx + 4.4, y0 - 0.12, 8.8], [cx - 4.4, y0 - 0.12, 8.8]], '#1d2a26', 0.7);
+          det += txNegY(cx, y0 - 0.24, 6.0, pedTxt, 1.85, '#f4b829', 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.12, cy - 4.4, 4.8], [x1 + 0.12, cy + 4.4, 4.8], [x1 + 0.12, cy + 4.4, 8.8], [x1 + 0.12, cy - 4.4, 8.8]], '#1d2a26', 0.7);
+          det += tx(x1 + 0.24, cy, 6.0, pvTxt, 1.75, fin.approved ? '#8af0ae' : '#ff9b8f', 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.12, cy - 4.4, 4.8], [x0 - 0.12, cy + 4.4, 4.8], [x0 - 0.12, cy + 4.4, 8.8], [x0 - 0.12, cy - 4.4, 8.8]], '#1d2a26', 0.7);
+          det += txNegX(x0 - 0.24, cy, 6.0, pvTxt, 1.75, fin.approved ? '#8af0ae' : '#ff9b8f', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        out += box(x0, y0, 4, x1, y1, 9.6, DARK, tone, 0.95) + pedBadges(1) + hullInk(basePts, 1.4);
+      } else {
+        const nearA = 1 - 0.75 * k;
+        out += boxFarFaces(x0, y0, 4, x1, y1, 9.6, DARK, 0.4 * k);
+        out += `<g opacity="${f(k)}">${cyl(cx, cy, 4.6, 9.2, 1.8, M_BRASS, toneI, 0.65, 12)}</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, 4, x1, y1, 9.6, DARK, tone, 0.9)}</g>`;
+        out += pedBadges(nearA) + hullInk(basePts, 1.4);
+      }
+
+      // B) Pozo de referencia cero / déficit (z=9.6..15.6) + anillo zZero=15.6..16.6
+      const wellZ0 = 9.6, wellZ1 = 15.6;
+      const gx0 = cx - 4.2, gx1 = cx + 4.2, gy0 = cy - 4.2, gy1 = cy + 4.2;
+      const wellWalls = [
+        [[0, 1, 0],  [[gx0, gy1, wellZ0], [gx1, gy1, wellZ0], [gx1, gy1, wellZ1], [gx0, gy1, wellZ1]]],
+        [[1, 0, 0],  [[gx1, gy0, wellZ0], [gx1, gy1, wellZ0], [gx1, gy1, wellZ1], [gx1, gy0, wellZ1]]],
+        [[0, -1, 0], [[gx0, gy0, wellZ0], [gx1, gy0, wellZ0], [gx1, gy0, wellZ1], [gx0, gy0, wellZ1]]],
+        [[-1, 0, 0], [[gx0, gy0, wellZ0], [gx0, gy1, wellZ0], [gx0, gy1, wellZ1], [gx0, gy0, wellZ1]]],
+      ];
+      let wellFar = '', wellNear = '';
+      for (const [nr, quad] of wellWalls) {
+        const col = mix(toneI(nr, fin.fcK < 0 ? M_TOMATO : CLEAR), '#ffffff', 0.25);
+        if (!vis(nr)) wellFar += fill(pd(quad), col);
+        else wellNear += fill(pd(quad), col);
+      }
+
+      out += `<g opacity="0.34">${wellFar}</g>`;
+      if (fin.fcK < 0) {
+        // Barra roja invertida / hundida desde z=15.6 hacia abajo
+        const dNeg = negDepth(fin.fcK) * Math.max(0.15, yearFill);
+        const negBot = Math.max(wellZ0 + 0.3, wellZ1 - dNeg);
+        out += box(cx - 2.9, cy - 2.9, negBot, cx + 2.9, cy + 2.9, wellZ1, M_ALERT, toneI, 0.9);
+      } else if (k > 0.05) {
+        out += `<g opacity="${f(k)}">${cyl(cx, cy, wellZ0 + 0.2, wellZ1, 1.3, M_STEEL, toneI, 0.65, 10)}</g>`;
+      }
+      out += `<g opacity="0.20">${wellNear}</g>`;
+
+      // 4 postes finos del pozo (estrictamente disjuntos)
+      for (const px of [cx - 5.1, cx + 4.1]) {
+        for (const py of [cy - 5.1, cy + 4.1]) {
+          out += box(px, py, wellZ0, px + 1.0, py + 1.0, wellZ1, DARK, toneI, 0.65);
+        }
+      }
+
+      // Anillo datum cero (z=15.6..16.6)
+      out += box(x0 + 0.3, y0 + 0.3, 15.6, x1 - 0.3, y1 - 0.3, zZero, M_STEEL, toneI, 0.85);
+
+      // C) Torre superior de Flujo Nominal (carcasa transparente) + Núcleo sólido VP (z=16.6..zNom)
+      if (fin.fcK > 0) {
+        const hNom = nominalHeight(fin.fcK);
+        const discFactor = 1 / Math.pow(1 + fin.wacc / 100, t);
+        const hPV = hNom * discFactor * yearFill;
+        const zNom = zZero + hNom;
+        const zPV = zZero + hPV;
+
+        const glassFaces = [
+          [[0, 1, 0],  [[gx0, gy1, zZero], [gx1, gy1, zZero], [gx1, gy1, zNom], [gx0, gy1, zNom]]],
+          [[1, 0, 0],  [[gx1, gy0, zZero], [gx1, gy1, zZero], [gx1, gy1, zNom], [gx1, gy0, zNom]]],
+          [[0, -1, 0], [[gx0, gy0, zZero], [gx1, gy0, zZero], [gx1, gy0, zNom], [gx0, gy0, zNom]]],
+          [[-1, 0, 0], [[gx0, gy0, zZero], [gx0, gy1, zZero], [gx0, gy1, zNom], [gx0, gy0, zNom]]],
+        ];
+        let gFar = '', gNear = '';
+        for (const [nr, quad] of glassFaces) {
+          const col = mix(toneI(nr, CLEAR), '#ffffff', 0.28);
+          if (!vis(nr)) gFar += fill(pd(quad), col);
+          else gNear += fill(pd(quad), col);
+        }
+
+        // 1) Caras lejanas de carcasa transparente nominal
+        out += `<g opacity="${f(0.42 * (1 - 0.3 * k))}">${gFar}</g>`;
+
+        // 2) Rayos X: varilla graduada + anillo indicador de descuento temporal (1+r)^-t
+        if (k > 0.03) {
+          out += `<g opacity="${f(k)}">`;
+          out += cyl(cx, cy, zZero, zNom - 0.3, 0.75, M_BRASS, toneI, 0.6, 10);
+          // Banda de pérdida por descuento (zPV .. zNom) en ámbar suave
+          if (zNom - zPV > 0.9) {
+            const bandRing = [[gx0 + 0.3, gy0 + 0.3, zPV], [gx1 - 0.3, gy0 + 0.3, zPV], [gx1 - 0.3, gy1 - 0.3, zPV], [gx0 + 0.3, gy1 - 0.3, zPV]];
+            out += `<path d="${pd(bandRing)}" fill="none" stroke="#c85a17" stroke-width="1.25" stroke-dasharray="2.4 1.8"/>`;
+          }
+          out += `</g>`;
+        }
+
+        // 3) Núcleo sólido coloreado VP_t (verde mint si VPN >= 0, rojo tomato si VPN < 0)
+        if (hPV >= 0.45) {
+          const cOp = k > 0.02 ? 1 - 0.30 * k : 0.95;
+          out += `<g opacity="${f(cOp)}">`;
+          out += box(cx - 2.9, cy - 2.9, zZero, cx + 2.9, cy + 2.9, zPV, coreMat, toneI, 0.85);
+          out += `</g>`;
+          // Tapa superior del núcleo VP + lectura en Rayos X o normal
+          if (k > 0.06 && vis([0, 0, 1])) {
+            out += txTop(cx, cy, zPV + 0.25, `${Math.round(discFactor * 100)}%`, 1.8, INK, 800);
+          }
+        }
+
+        // 4) Caras cercanas del vidrio nominal + reflejo blanco + silueta
+        out += `<g opacity="${f(0.22 * (1 - 0.42 * k))}">${gNear}</g>`;
+        if (vis([0, 1, 0]) && hNom >= 4.0) {
+          out += `<path d="${pd([[gx0 + 1.2, gy1 + 0.06, zZero + 1.2], [gx0 + 2.0, gy1 + 0.06, zNom - 1.2]], false)}" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.42"/>`;
+        }
+        if (vis([1, 0, 0]) && hNom >= 4.0) {
+          out += `<path d="${pd([[gx1 + 0.06, gy0 + 1.2, zZero + 1.2], [gx1 + 0.06, gy0 + 2.0, zNom - 1.2]], false)}" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.38"/>`;
+        }
+        out += hullInk(ptsOfBox(gx0, gy0, zZero, gx1, gy1, zNom), 1.05);
+
+        // 5) Tapa superior del flujo nominal
+        out += box(gx0 - 0.4, gy0 - 0.4, zNom, gx1 + 0.4, gy1 + 0.4, zNom + 1.4, DARK, toneI, 0.85);
+        if (vis([0, 0, 1])) {
+          out += txTop(cx, cy, zNom + 1.55, `Y${t}`, 2.1, '#fbfaf3', 800);
+        }
+      } else {
+        // Caso extremo fcK <= 0: tapa cero sobre el anillo datum
+        out += box(gx0 - 0.4, gy0 - 0.4, zZero, gx1 + 0.4, gy1 + 0.4, zZero + 1.4, M_ALERT, toneI, 0.9);
+        if (vis([0, 0, 1])) {
+          out += txTop(cx, cy, zZero + 1.55, `Y${t}`, 2.0, '#fbfaf3', 800);
+        }
+      }
+
+      return act('torres', out);
+    }
+
+    // 3. Balanza CAPEX vs. Σ VP y comparador TIR vs WACC (x=60..100, y=50..70, z=4..42)
+    function renderDecisionBalance(fin, sim, palMat, k) {
+      const x0 = 60, x1 = 100, y0 = 50, y1 = 70, z0 = 4, z1 = 12;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      const pvCur = sim.cumPvActive;
+      const vpnCur = sim.vpnActive;
+      const isPos = vpnCur >= 0;
+      const vpMat = isPos ? palMat : M_ALERT;
+
+      const hCap = balanceColHeight(fin.I0_k);
+      const hVP = pvCur > 0 ? balanceColHeight(pvCur) : 0;
+      const tilt = clampNum((pvCur - fin.I0_k) / Math.max(80, fin.I0_k), -1, 1);
+
+      const renderInternals = () => {
+        let ins = '';
+        // Comparador interno TIR vs WACC dentro del pedestal
+        const waccBarX1 = 64 + clampNum(fin.wacc / 35, 0.08, 0.92) * 32;
+        const tirVal = fin.tirPct == null ? 0 : clampNum(fin.tirPct, 0, 45);
+        const tirBarX1 = 64 + clampNum(tirVal / 35, 0.04, 0.96) * 32;
+        ins += box(64, 54.5, 5.2, waccBarX1, 57.5, 8.2, M_AMBER, toneI, 0.7);
+        ins += box(64, 62.5, 5.2, tirBarX1, 65.5, 8.2, (fin.tirPct != null && fin.tirPct > fin.wacc) ? M_GOOD : M_ALERT, toneI, 0.7);
+        ins += rod([69, 60, 10.2], [91, 60, 10.2], 0.85, M_BRASS, toneI, 0.65, 0.85, 10);
+        return ins;
+      };
+
+      const renderScreens = (alpha) => {
+        let det = '';
+        const vpnTxt = `VPN ${fmtSignedK(vpnCur)}  (I0 $${fin.I0_k} vs VP $${Math.round(pvCur)})`;
+        const vpnShort = `VPN ${fmtSignedK(vpnCur)}`;
+        const colTxt = isPos ? '#8af0ae' : '#ff9b8f';
+        if (vis([0, 1, 0])) {
+          det += shape([[63, y1 + 0.14, 5.2], [97, y1 + 0.14, 5.2], [97, y1 + 0.14, 10.6], [63, y1 + 0.14, 10.6]], '#1d2a26', 0.85);
+          det += txY(80, y1 + 0.28, 8.0, vpnShort, 2.0, colTxt, 800);
+          det += txY(80, y1 + 0.28, 5.7, `I0 $${fin.I0_k}k  |  VP $${Math.round(pvCur)}k`, 1.55, '#fbfaf3', 700);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[63, y0 - 0.14, 5.2], [97, y0 - 0.14, 5.2], [97, y0 - 0.14, 10.6], [63, y0 - 0.14, 10.6]], '#1d2a26', 0.85);
+          det += txNegY(80, y0 - 0.28, 8.0, vpnShort, 2.0, colTxt, 800);
+          det += txNegY(80, y0 - 0.28, 5.7, `I0 $${fin.I0_k}k  |  VP $${Math.round(pvCur)}k`, 1.55, '#fbfaf3', 700);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.14, 53, 5.2], [x1 + 0.14, 67, 5.2], [x1 + 0.14, 67, 10.6], [x1 + 0.14, 53, 10.6]], '#1d2a26', 0.8);
+          det += tx(x1 + 0.28, 60, 6.8, `TIR ${fmtRate(fin.tirPct)}`, 1.85, '#f4b829', 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, 53, 5.2], [x0 - 0.14, 67, 5.2], [x0 - 0.14, 67, 10.6], [x0 - 0.14, 53, 10.6]], '#1d2a26', 0.8);
+          det += txNegX(x0 - 0.28, 60, 6.8, `WACC ${fin.wacc}%`, 1.85, '#f4b829', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      let out = '';
+      if (k <= 0.02) {
+        out += box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0) + renderScreens(1) + hullInk(pts8, 1.6);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        out += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">${renderInternals()}</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.95)}</g>`;
+        out += renderScreens(nearA) + hullInk(pts8, 1.6);
+      }
+
+      // Columna Izquierda (x=69): CAPEX I0_k
+      out += cyl(69, 60, 12, 13.5, 4.4, DARK, toneI, 0.85, 16);
+      out += cyl(69, 60, 13.5, 13.5 + hCap, 3.6, M_AMBER, toneI, 0.9, 16);
+      if (vis([0, 0, 1])) {
+        out += txTop(69, 60, 13.7 + hCap, 'I0', 2.0, INK, 800);
+      }
+
+      // Pivote Central y Brazo Basculante (x=76..84, z=12..29)
+      const dzTilt = tilt * 2.2;
+      out += box(78.6, 58.6, 12, 81.4, 61.4, 24.0, DARK, toneI, 0.9);
+      out += rod([73.2, 60, 24.0 - dzTilt], [86.8, 60, 24.0 + dzTilt], 0.85, M_BRASS, toneI, 0.8, 0.85, 10);
+      out += cyl(80.0, 60, 24.0, 27.6, 1.4, isPos ? M_GOOD : M_ALERT, toneI, 0.85, 12);
+
+      // Columna Derecha (x=91): Suma VP de Flujos
+      out += cyl(91, 60, 12, 13.5, 4.4, DARK, toneI, 0.85, 16);
+      if (hVP > 0.3) {
+        out += cyl(91, 60, 13.5, 13.5 + hVP, 3.6, vpMat, toneI, 0.9, 16);
+        if (vis([0, 0, 1])) {
+          out += txTop(91, 60, 13.7 + hVP, 'ΣVP', 2.0, INK, 800);
+        }
+      } else {
+        out += cyl(91, 60, 13.5, 15.0, 3.6, M_ALERT, toneI, 0.85, 16);
+        if (vis([0, 0, 1])) {
+          out += txTop(91, 60, 15.2, 'VP-', 1.9, '#fbfaf3', 800);
+        }
+      }
+
+      return act('balanza', out);
+    }
+
+    // 4. Semáforo de Decisión APROBAR / RECHAZAR junto al Año 5 (x=112..126, y=22..36, z=4..56)
+    function renderDecisionSemaphore(fin, sim, k) {
+      const cx = 119, cy = 29;
+      const isOk = sim.active ? sim.vpnActive >= 0 : fin.approved;
+      const x0 = 113, x1 = 125, y0 = 23, y1 = 35;
+      const pedPts = ptsOfBox(x0, y0, 4, x1, y1, 11.5);
+      const statusTxt = isOk ? 'APROBAR' : 'RECHAZAR';
+      const statusCol = isOk ? '#8af0ae' : '#ff9b8f';
+
+      let out = '';
+
+      const pedFaces = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[114.2, y1 + 0.14, 5.2], [123.8, y1 + 0.14, 5.2], [123.8, y1 + 0.14, 10.0], [114.2, y1 + 0.14, 10.0]], '#1d2a26', 0.8);
+          det += txY(cx, y1 + 0.28, 6.6, statusTxt, 1.7, statusCol, 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[114.2, y0 - 0.14, 5.2], [123.8, y0 - 0.14, 5.2], [123.8, y0 - 0.14, 10.0], [114.2, y0 - 0.14, 10.0]], '#1d2a26', 0.8);
+          det += txNegY(cx, y0 - 0.28, 6.6, statusTxt, 1.7, statusCol, 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.14, 24.2, 5.2], [x1 + 0.14, 33.8, 5.2], [x1 + 0.14, 33.8, 10.0], [x1 + 0.14, 24.2, 10.0]], '#1d2a26', 0.8);
+          det += tx(x1 + 0.28, cy, 6.6, statusTxt, 1.7, statusCol, 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, 24.2, 5.2], [x0 - 0.14, 33.8, 5.2], [x0 - 0.14, 33.8, 10.0], [x0 - 0.14, 24.2, 10.0]], '#1d2a26', 0.8);
+          det += txNegX(x0 - 0.28, cy, 6.6, statusTxt, 1.7, statusCol, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      // Pedestal
+      if (k <= 0.02) {
+        out += box(x0, y0, 4, x1, y1, 11.5, DARK, tone, 1.0) + pedFaces(1) + hullInk(pedPts, 1.5);
+      } else {
+        const nearA = 1 - 0.76 * k;
+        out += boxFarFaces(x0, y0, 4, x1, y1, 11.5, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">${box(116, 26, 5.2, 122, 32, 10.2, M_COPPER, toneI, 0.7)}</g>`;
+        out += `<g opacity="${f(nearA)}">${box(x0, y0, 4, x1, y1, 11.5, DARK, tone, 0.95)}</g>`;
+        out += pedFaces(nearA) + hullInk(pedPts, 1.5);
+      }
+
+      // Mástil doble de acero (z=11.5..33)
+      out += cyl(116.5, cy, 11.5, 33.0, 1.15, M_STEEL, toneI, 0.8, 12);
+      out += cyl(121.5, cy, 11.5, 33.0, 1.15, M_STEEL, toneI, 0.8, 12);
+
+      // Cuerpo del semáforo (x=114.4..123.6, y=24.4..33.6, z=33..50)
+      const hx0 = 114.4, hx1 = 123.6, hy0 = 24.4, hy1 = 33.6, hz0 = 33, hz1 = 50;
+      const headPts = ptsOfBox(hx0, hy0, hz0, hx1, hy1, hz1);
+
+      const renderLenses = (alpha) => {
+        let lns = '';
+        const upCol = isOk ? '#43c25c' : '#3a423d';
+        const dnCol = isOk ? '#483432' : '#e2483d';
+        const drawFaceLenses = (planeFn, offsetCoord, normVec) => {
+          if (!vis(normVec)) return '';
+          let sFace = '';
+          sFace += shape(on(planeFn(offsetCoord), ellUV(normVec[0] !== 0 ? cy : cx, 45.2, 2.2, 2.2, 14)), upCol, 0.8);
+          sFace += shape(on(planeFn(offsetCoord), ellUV(normVec[0] !== 0 ? cy : cx, 38.2, 2.2, 2.2, 14)), dnCol, 0.8);
+          return sFace;
+        };
+        lns += drawFaceLenses(PY, hy1 + 0.12, [0, 1, 0]);
+        lns += drawFaceLenses(PY, hy0 - 0.12, [0, -1, 0]);
+        lns += drawFaceLenses(PX, hx1 + 0.12, [1, 0, 0]);
+        lns += drawFaceLenses(PX, hx0 - 0.12, [-1, 0, 0]);
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${lns}</g>` : lns;
+      };
+
+      if (k <= 0.02) {
+        out += box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, tone, 1.0) + renderLenses(1) + hullInk(headPts, 1.5);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        out += boxFarFaces(hx0, hy0, hz0, hx1, hy1, hz1, DARK, 0.42 * k);
+        out += `<g opacity="${f(k)}">`;
+        out += cyl(cx, cy, 35.2, 40.5, 2.1, isOk ? M_SLATE : M_ALERT, toneI, 0.75, 12);
+        out += cyl(cx, cy, 42.5, 47.8, 2.1, isOk ? M_GOOD : M_SLATE, toneI, 0.75, 12);
+        out += `</g>`;
+        out += `<g opacity="${f(nearA)}">${box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, tone, 0.95)}</g>`;
+        out += renderLenses(nearA) + hullInk(headPts, 1.5);
+      }
+
+      // Baliza superior (z=50..55.5)
+      out += box(115.6, 25.6, 50, 122.4, 32.4, 51.4, M_STEEL, toneI, 0.8);
+      out += cyl(cx, cy, 51.4, 55.6, 2.4, isOk ? M_GOOD : M_ALERT, toneI, 0.95, 16);
+
+      return act('semaforo', out);
+    }
+
+    /* ---------- Escena Completa ---------- */
+    function makeFinanceScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const fin = computeFinance(st);
+      const sim = getSimState(st, fin);
+      const zCapTop = capexTopZ(fin.I0_k) + 2.4;
+
+      let out = '';
+      // 1. Plataforma industrial
+      out += board(...SC_BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre el tablero (recortadas a SC_BTOP)
+      const hNom = nominalHeight(fin.fcK);
+      const hCap = balanceColHeight(fin.I0_k);
+      const hVP = sim.cumPvActive > 0 ? balanceColHeight(sim.cumPvActive) : 1.5;
+
+      const shadowSets = [
+        ptsOfBox(12, 50, 4, 40, 76, zCapTop),
+        ptsOfBox(60, 50, 4, 100, 70, 14 + Math.max(hCap, hVP, 14)),
+        ptsOfBox(113, 23, 4, 125, 35, 55.6),
+      ];
+      for (const yt of YEAR_TOWERS) {
+        const topZ = fin.fcK > 0 ? 16.6 + hNom + 1.4 : 18.0;
+        shadowSets.push(ptsOfBox(yt.cx - 5.6, yt.cy - 5.6, 4, yt.cx + 5.6, yt.cy + 5.6, topZ));
+      }
+      out += clipTo(SC_BTOP, shadowSets.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Zonas pintadas y canalización en el piso (z=4.04)
+      out += fill(pd(on(PZ(4.04), rectUV(10, 48, 42, 78))), '#e0d9ca');
+      out += line([[10, 48, 4.06], [42, 48, 4.06], [42, 78, 4.06], [10, 78, 4.06], [10, 48, 4.06]], 0.7);
+      out += fill(pd(on(PZ(4.04), rectUV(58, 48, 102, 72))), '#e0d9ca');
+      out += line([[58, 48, 4.06], [102, 48, 4.06], [102, 72, 4.06], [58, 72, 4.06], [58, 48, 4.06]], 0.7);
+
+      // Bus de flujo de caja hacia la balanza y semáforo
+      out += line([[40, 62, 4.08], [60, 62, 4.08]], 1.25);
+      out += line([[16, 34, 4.08], [16, 40, 4.08], [94, 40, 4.08], [94, 26, 4.08]], 1.0);
+      for (const yt of YEAR_TOWERS) {
+        out += line([[yt.cx, yt.cy + 5.6, 4.08], [yt.cx, 40, 4.08]], 0.9);
+      }
+      out += line([[91, 40, 4.08], [91, 50, 4.08]], 1.15);
+      out += line([[100, 58, 4.08], [119, 58, 4.08], [119, 35, 4.08]], 1.1);
+
+      // Pulsos animados sobre el bus durante la simulación
+      if (sim.active && sim.pulseIdx >= 0 && sim.pulseIdx < YEAR_TOWERS.length) {
+        const ptT = YEAR_TOWERS[sim.pulseIdx];
+        const pulsePt = on(PZ(4.15), ellUV(ptT.cx, 40, 1.4, 1.4, 10));
+        out += fill(pd(pulsePt), fin.approved ? '#43c25c' : '#e2483d') + ink(pd(pulsePt), 0.7);
+      }
+
+      // 4. Ensambles disjuntos ordenados 360° con byDepth
+      const parts3D = [
+        {
+          box: [[12, 50, 4], [40, 76, zCapTop + 2.2]],
+          svg: renderCapexPlant(fin, k),
+        },
+        ...YEAR_TOWERS.map(yt => ({
+          box: [[yt.cx - 6, yt.cy - 6, 4], [yt.cx + 6, yt.cy + 6, fin.fcK > 0 ? 16.6 + hNom + 2 : 18.5]],
+          svg: renderYearTower(yt, fin, sim, palMat, k),
+        })),
+        {
+          box: [[60, 50, 4], [100, 70, 44]],
+          svg: renderDecisionBalance(fin, sim, palMat, k),
+        },
+        {
+          box: [[113, 23, 4], [125, 35, 56]],
+          svg: renderDecisionSemaphore(fin, sim, k),
+        },
+      ];
+
+      out += byDepth(parts3D);
+      return out;
+    }
+
+    /* ---------- Callouts sin colisión con botones / KPIs ---------- */
+    function vpnCallouts(items, boxB) {
+      const pts = [];
+      for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
+      const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const colL = [], colR = [];
+      const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
+      const btn = document.getElementById('btns');
+      const vsetEl = document.querySelector('.cf-host .vset');
+      const wMax = u ? hgt * 1.3 + 12 * k : Math.max(...items.map(it => it.text.length)) * fs * 0.60 + fs * 1.4 + 8 * k;
+      const roomL = xmin - vb.x >= wMax * 0.72, roomR = vb.x + vb.width - xmax >= wMax * 0.72;
+      for (const it of items) {
+        const [px, py] = P(...it.at);
+        ((px < cx && roomL) || !roomR ? colL : colR).push({ ...it, X: px, Y: py });
+      }
+      const topLimit = { [-1]: fs, [1]: fs + 30 * k };
+      if (btn && svgEl.getScreenCTM()) {
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const qPt = new DOMPoint(r.right, r.bottom + 44).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qPt.y > 0 && isFinite(qPt.y)) topLimit[-1] = qPt.y + hgt;
+        }
+      }
+      if (vsetEl && svgEl.getScreenCTM() && getComputedStyle(vsetEl).position === 'absolute') {
+        const rv = vsetEl.getBoundingClientRect();
+        if (rv.width > 0 && rv.height > 0) {
+          const qv = new DOMPoint(rv.left, rv.bottom + 18).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qv.y > 0 && qv.y < vb.y + vb.height * 0.75 && isFinite(qv.y)) topLimit[1] = Math.max(topLimit[1], qv.y + hgt * 0.6);
+        }
+      }
+      let out = '';
+      for (const [colArr, side] of [[colL, -1], [colR, 1]]) {
+        colArr.sort((a, b) => a.Y - b.Y);
+        let yy = -1e9;
+        for (const cIt of colArr) {
+          cIt.py = Math.max(cIt.Y, yy + gap, topLimit[side]);
+          yy = cIt.py;
+        }
+        const shift = colArr.length ? Math.max(0, colArr.reduce((acc, cIt) => acc + cIt.py - cIt.Y, 0) / colArr.length) : 0;
+        const room = colArr.length ? colArr[0].py - topLimit[side] : 0;
+        for (const cIt of colArr) cIt.py -= Math.min(shift, room);
+        for (const cIt of colArr) {
+          cIt.n = ((window.__ln || (window.__ln = {}))[cIt.text] || (__ln[cIt.text] = Object.keys(__ln).length + 1));
+          const wPill = u ? hgt * (cIt.n > 9 ? 1.3 : 1) : cIt.text.length * fs * 0.60 + fs * 1.4;
+          let px = side < 0 ? xmin - 10 * k - wPill / 2 : xmax + 10 * k + wPill / 2;
+          px = Math.max(vb.x + wPill / 2 + 2 * k, Math.min(vb.x + vb.width - wPill / 2 - 2 * k, px));
+          const ex = px - side * wPill / 2;
+          out += `<g class="tag${cIt.on ? ' on' : ''}" data-n="${cIt.n}" data-t="${cIt.text}"><path d="M${f(cIt.X)} ${f(cIt.Y)}L${f(ex + side * -4 * k)} ${f(cIt.py)}L${f(ex)} ${f(cIt.py)}" fill="none" stroke="${INK}" stroke-width="1"/>`
+            + `<circle cx="${f(cIt.X)}" cy="${f(cIt.Y)}" r="${f(1.4 * k)}" fill="${INK}"/>`
+            + `<rect x="${f(px - wPill / 2)}" y="${f(cIt.py - hgt / 2)}" width="${f(wPill)}" height="${f(hgt)}" rx="${f(hgt / 2)}" fill="${cIt.on ? 'var(--accent,#93d3b0)' : '#fff4d6'}" stroke="${INK}" stroke-width="1.2"/>`
+            + `<text x="${f(px)}" y="${f(cIt.py + fs * 0.36)}" font-size="${f(fs)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em" fill="${INK}">${u ? cIt.n : cIt.text}</text></g>`;
+        }
+      }
+      return out;
+    }
+
+    function sceneWithXR(st, palMat) {
+      const k = ease(st.xr || 0);
+      const fin = computeFinance(st);
+      const sim = getSimState(st, fin);
+      let sScene = makeFinanceScene(st, palMat);
+
+      const hNom = nominalHeight(fin.fcK);
+      const zCapTop = capexTopZ(fin.I0_k);
+      const zY1Top = fin.fcK > 0 ? 16.6 + hNom : 16.0;
+      const zY1PV = fin.fcK > 0 ? 16.6 + hNom / (1 + fin.wacc / 100) : 13.0;
+      const zY4PV = fin.fcK > 0 ? 16.6 + hNom / Math.pow(1 + fin.wacc / 100, 4) : 13.0;
+
+      const items = k > 0.6 ? [
+        { at: [26, 63, (10 + zCapTop) * 0.5], text: 'COSTOS CF + CV', on: fin.cv_u <= 60 },
+        { at: [16, 28, zY1PV], text: 'DESCUENTO (1+R)^-T', on: fin.wacc >= 20 },
+        { at: [74, 16, zY4PV], text: 'VALOR PRESENTE VP', on: fin.approved },
+        { at: [91, 60, 10], text: 'TIR VS WACC', on: fin.tirPct !== null && fin.tirPct > fin.wacc },
+        { at: [119, 29, 44], text: fin.approved ? 'RELE APROBAR' : 'RELE RECHAZAR', on: true },
+      ] : [
+        { at: [26, 63, zCapTop + 1.2], text: 'CAPEX ANO 0', on: false },
+        { at: [16, 28, zY1Top], text: 'FLUJOS ANO 1-5', on: sim.active },
+        { at: [74, 16, zY4PV], text: 'NUCLEO VP', on: fin.approved },
+        { at: [91, 60, 26], text: 'BALANZA VPN', on: fin.approved },
+        { at: [119, 29, 50], text: fin.approved ? 'APROBAR' : 'RECHAZAR', on: true },
+      ];
+
+      return sScene + (items.length ? vpnCallouts(items, SC_BOUNDS) : '');
+    }
+
+    /* ---------- Diagramas Duales SVG Vivos (viewBox="0 0 740 248") ---------- */
+    function buildLiveDiagrams(st) {
+      const fin = computeFinance(st);
+
+      /* Panel Izquierdo (x: 10..356): Perfil VPN(r) vs Tasa r (0%..35%) */
+      const px0 = 56, px1 = 342, py0 = 54, py1 = 198;
+      const pW = px1 - px0, pH = py1 - py0;
+      const rMax = 35;
+
+      const vpnVals = [];
+      for (let r = 0; r <= rMax; r += 1) {
+        const v = fin.vpnAt(r);
+        if (isFinite(v)) vpnVals.push(v);
+      }
+      const vMin = Math.min(...vpnVals, -40);
+      const vMax = Math.max(...vpnVals, 40);
+      const vSpan = Math.max(80, vMax - vMin);
+      const yMinPlot = vMin - vSpan * 0.12;
+      const yMaxPlot = vMax + vSpan * 0.12;
+
+      const xOfR = r => px0 + clampNum(r / rMax, 0, 1) * pW;
+      const yOfV = val => py1 - clampNum((val - yMinPlot) / (yMaxPlot - yMinPlot), 0, 1) * pH;
+
+      const ptsVpn = [];
+      for (let i = 0; i <= 70; i++) {
+        const rv = (rMax * i) / 70;
+        const vv = fin.vpnAt(rv);
+        if (isFinite(vv)) ptsVpn.push(`${xOfR(rv).toFixed(1)},${yOfV(vv).toFixed(1)}`);
+      }
+
+      const yZero = yOfV(0);
+      const xWacc = xOfR(fin.wacc);
+      const yWacc = yOfV(fin.vpn);
+      const waccColor = fin.approved ? '#24573e' : '#8c2a19';
+      const waccDot = fin.approved ? '#43c25c' : '#e2483d';
+
+      let tirMarker = '';
+      if (fin.tirPct !== null && fin.tirPct >= 0 && fin.tirPct <= rMax) {
+        const xTir = xOfR(fin.tirPct);
+        const anchorT = xTir > px1 - 45 ? 'end' : xTir < px0 + 45 ? 'start' : 'middle';
+        const dyLbl = yZero > py1 - 18 ? -8 : 13;
+        const lblX = anchorT === 'end' ? xTir - 26 : anchorT === 'start' ? xTir + 26 : xTir;
+        tirMarker = `
+          <line x1="${xTir.toFixed(1)}" y1="${yZero.toFixed(1)}" x2="${xTir.toFixed(1)}" y2="${py1}" stroke="#857d6e" stroke-width="0.9" stroke-dasharray="2 2"/>
+          <circle cx="${xTir.toFixed(1)}" cy="${yZero.toFixed(1)}" r="3.8" fill="#f4b829" stroke="#231e16" stroke-width="1.2"/>
+          <rect x="${(lblX - 26).toFixed(1)}" y="${(yZero + dyLbl - 8.5).toFixed(1)}" width="52" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.92"/>
+          <text x="${xTir.toFixed(1)}" y="${(yZero + dyLbl).toFixed(1)}" text-anchor="${anchorT}" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="#231e16">TIR ${fin.tirPct.toFixed(1)}%</text>
+        `;
+      } else {
+        const tirBadgeTxt = fin.tirPct === null ? 'TIR: N/A' : fin.tirPct > rMax ? `TIR ${fin.tirPct.toFixed(1)}% →` : `← TIR ${fin.tirPct.toFixed(1)}%`;
+        const isRight = fin.tirPct !== null && fin.tirPct > rMax;
+        const txPos = isRight ? px1 - 5 : px0 + 6;
+        const txAnc = isRight ? 'end' : 'start';
+        const lblY = isRight ? clampNum(yZero + 12, py0 + 12, py1 - 5) : clampNum(yZero - 5, py0 + 12, py1 - 5);
+        const rxBox = isRight ? txPos - 64 : txPos - 2;
+        tirMarker = `
+          <rect x="${rxBox.toFixed(1)}" y="${(lblY - 8.5).toFixed(1)}" width="66" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.92"/>
+          <text x="${txPos}" y="${lblY.toFixed(1)}" text-anchor="${txAnc}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="${fin.tirPct !== null && fin.tirPct > fin.wacc ? '#24573e' : '#8c2a19'}">${tirBadgeTxt}</text>
+        `;
+      }
+
+      /* Panel Derecho (x: 374..730): Punto de Equilibrio Anual (Ingresos vs Costo Total) */
+      const sx0 = 424, sx1 = 716, sy0 = 54, sy1 = 198;
+      const sW = sx1 - sx0, sH = sy1 - sy0;
+      const qMax = 3600;
+      const yMoneyMax = 450; // $k/año (3600 * 120 = 432k)
+
+      const xOfQ = qv => sx0 + clampNum(qv / qMax, 0, 1) * sW;
+      const yOfK = kVal => sy1 - clampNum(kVal / yMoneyMax, 0, 1) * sH;
+
+      const x0Q = xOfQ(0), xMaxQ = xOfQ(qMax);
+      const yRev0 = yOfK(0), yRevMax = yOfK((qMax * PRICE_U) / 1000);
+      const yCost0 = yOfK(fin.cfK), yCostMax = yOfK(fin.cfK + (qMax * fin.cv_u) / 1000);
+      const yCFLine = yOfK(fin.cfK);
+
+      const xCurQ = xOfQ(fin.Q_u);
+      const yCurRev = yOfK(fin.revK);
+      const yCurCost = yOfK(fin.cfK + fin.cvTotK);
+
+      let peGraphics = '';
+      if (fin.qPe <= qMax) {
+        const xPE = xOfQ(fin.qPe);
+        const yPE = yOfK(fin.revPeK);
+        const lossPoly = `${x0Q.toFixed(1)},${yRev0.toFixed(1)} ${x0Q.toFixed(1)},${yCost0.toFixed(1)} ${xPE.toFixed(1)},${yPE.toFixed(1)}`;
+        const profPoly = `${xPE.toFixed(1)},${yPE.toFixed(1)} ${xMaxQ.toFixed(1)},${yRevMax.toFixed(1)} ${xMaxQ.toFixed(1)},${yCostMax.toFixed(1)}`;
+        const peLblX = clampNum(xPE, sx0 + 42, sx1 - 48);
+        const peLblY = clampNum(yPE + 16, sy0 + 16, sy1 - 8);
+        peGraphics = `
+          <polygon points="${lossPoly}" fill="#e2483d" fill-opacity="0.12"/>
+          <polygon points="${profPoly}" fill="#43c25c" fill-opacity="0.13"/>
+          <line x1="${xPE.toFixed(1)}" y1="${yPE.toFixed(1)}" x2="${xPE.toFixed(1)}" y2="${sy1}" stroke="#857d6e" stroke-width="0.9" stroke-dasharray="2.5 2"/>
+          <circle cx="${xPE.toFixed(1)}" cy="${yPE.toFixed(1)}" r="3.6" fill="#f4b829" stroke="#231e16" stroke-width="1.2"/>
+          <rect x="${(peLblX - 36).toFixed(1)}" y="${(peLblY - 9).toFixed(1)}" width="72" height="11.5" rx="2" fill="#fbf9f3" fill-opacity="0.92"/>
+          <text x="${peLblX.toFixed(1)}" y="${peLblY.toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#231e16">Qpe ${Math.round(fin.qPe)}u</text>
+        `;
+      } else {
+        const lossPoly = `${x0Q.toFixed(1)},${yRev0.toFixed(1)} ${x0Q.toFixed(1)},${yCost0.toFixed(1)} ${xMaxQ.toFixed(1)},${yCostMax.toFixed(1)} ${xMaxQ.toFixed(1)},${yRevMax.toFixed(1)}`;
+        peGraphics = `<polygon points="${lossPoly}" fill="#e2483d" fill-opacity="0.12"/>`;
+      }
+
+      const opColor = fin.fcK >= 0 ? '#24573e' : '#8c2a19';
+      const opStripe = fin.fcK >= 0 ? '#43c25c' : '#e2483d';
+
+      const badgeCls = fin.approved ? 'vpn-extra-badge' : 'vpn-extra-badge warn';
+      const badgeTxt = fin.approved
+        ? `APROBAR ✓ · VPN ${fmtSignedK(fin.vpn)} · TIR ${fmtRate(fin.tirPct)} > WACC ${fin.wacc}%`
+        : `RECHAZAR ✕ · VPN ${fmtSignedK(fin.vpn)} · TIR ${fmtRate(fin.tirPct)} vs WACC ${fin.wacc}%`;
+
+      return `
+        <div class="vpn-extra-head">
+          <span class="vpn-extra-title">Perfil <span style="text-transform:none">VPN(r)</span> vs. Tasa &amp; Punto de Equilibrio (<span style="text-transform:none">Ingresos vs. Costo Total</span>)</span>
+          <span class="${badgeCls}">${badgeTxt}</span>
+        </div>
+
+        <svg class="vpn-svg" viewBox="0 0 740 248" role="img" aria-label="Perfil de VPN respecto a la tasa de descuento a la izquierda y gráfica de Punto de Equilibrio operativo a la derecha">
+          <defs>
+            <clipPath id="vpn-left-clip"><rect x="${px0}" y="${py0}" width="${pW}" height="${pH}"/></clipPath>
+            <clipPath id="vpn-right-clip"><rect x="${sx0}" y="${sy0}" width="${sW}" height="${sH}"/></clipPath>
+          </defs>
+
+          <!-- PANEL IZQUIERDO: Perfil VPN(r) -->
+          <rect x="10" y="8" width="346" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PERFIL VPN(r) vs. TASA r (%)</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">WACC = ${fin.wacc}% · VPN = ${fmtSignedK(fin.vpn)} · TIR = ${fmtRate(fin.tirPct)}</text>
+
+          <g clip-path="url(#vpn-left-clip)">
+            <rect x="${px0}" y="${py0}" width="${pW}" height="${Math.max(0, yZero - py0).toFixed(1)}" fill="#43c25c" fill-opacity="0.10"/>
+            <rect x="${px0}" y="${yZero.toFixed(1)}" width="${pW}" height="${Math.max(0, py1 - yZero).toFixed(1)}" fill="#e2483d" fill-opacity="0.09"/>
+            <line x1="${px0}" y1="${yZero.toFixed(1)}" x2="${px1}" y2="${yZero.toFixed(1)}" stroke="#857d6e" stroke-width="1.05" stroke-dasharray="3 2"/>
+            <polyline fill="none" stroke="#231e16" stroke-width="2.1" points="${ptsVpn.join(' ')}"/>
+            <line x1="${xWacc.toFixed(1)}" y1="${py0}" x2="${xWacc.toFixed(1)}" y2="${py1}" stroke="${waccColor}" stroke-width="1.2" stroke-dasharray="3 2.5"/>
+            <circle cx="${xWacc.toFixed(1)}" cy="${yWacc.toFixed(1)}" r="4.3" fill="${waccDot}" stroke="#231e16" stroke-width="1.3"/>
+            ${tirMarker}
+          </g>
+
+          <line x1="${px0}" y1="${py0}" x2="${px0}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${px0}" y1="${py1}" x2="${px1}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
+          <text x="${px0 - 5}" y="${py0 + 6}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" fill="#6c6558">${yMaxPlot >= 0 ? '+' : '-'}$${Math.abs(yMaxPlot).toFixed(0)}k</text>
+          <text x="${px0 - 5}" y="${(yZero + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">$0</text>
+          <text x="${px0 - 5}" y="${py1 + 2}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" fill="#6c6558">${yMinPlot >= 0 ? '+' : '-'}$${Math.abs(yMinPlot).toFixed(0)}k</text>
+
+          ${[0, 10, 20, 30, 35].map(rt => `
+            <line x1="${xOfR(rt).toFixed(1)}" y1="${py1}" x2="${xOfR(rt).toFixed(1)}" y2="${py1 + 3}" stroke="#857d6e" stroke-width="0.9"/>
+            <text x="${xOfR(rt).toFixed(1)}" y="${py1 + 13}" text-anchor="${rt === 0 ? 'start' : rt === 35 ? 'end' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.9" fill="#6c6558">${rt}%</text>
+          `).join('')}
+
+          <text x="${clampNum(xWacc, px0 + 30, px1 - 30).toFixed(1)}" y="${py0 - 4}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="${waccColor}">WACC ${fin.wacc}%</text>
+
+          <line x1="20" y1="217" x2="346" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
+          <circle cx="24" cy="228" r="3.5" fill="${waccDot}" stroke="#231e16" stroke-width="1"/>
+          <text x="32" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">VPN(WACC)</text>
+          <circle cx="116" cy="228" r="3.5" fill="#f4b829" stroke="#231e16" stroke-width="1"/>
+          <text x="124" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">Cruce VPN=0 (TIR)</text>
+          <text x="346" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="${waccColor}">I₀ = $${fin.I0_k}k</text>
+
+          <!-- PANEL DERECHO: Punto de Equilibrio -->
+          <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PUNTO DE EQUILIBRIO ANUAL (Q vs. $k)</text>
+          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Q_pe = ${fin.qPe.toFixed(0)} u/año · Q actual = ${fmtInt(fin.Q_u)} u · FC = ${fmtSignedK(fin.fcK)}/a</text>
+
+          <g clip-path="url(#vpn-right-clip)">
+            ${peGraphics}
+            <line x1="${sx0}" y1="${yCFLine.toFixed(1)}" x2="${sx1}" y2="${yCFLine.toFixed(1)}" stroke="#857d6e" stroke-width="0.9" stroke-dasharray="2.5 2"/>
+            <line x1="${x0Q.toFixed(1)}" y1="${yCost0.toFixed(1)}" x2="${xMaxQ.toFixed(1)}" y2="${yCostMax.toFixed(1)}" stroke="#d6453a" stroke-width="1.9"/>
+            <line x1="${x0Q.toFixed(1)}" y1="${yRev0.toFixed(1)}" x2="${xMaxQ.toFixed(1)}" y2="${yRevMax.toFixed(1)}" stroke="#3b74b8" stroke-width="2.0"/>
+
+            <line x1="${xCurQ.toFixed(1)}" y1="${sy0}" x2="${xCurQ.toFixed(1)}" y2="${sy1}" stroke="#231e16" stroke-width="0.9" stroke-dasharray="2 2" stroke-opacity="0.45"/>
+            <line x1="${xCurQ.toFixed(1)}" y1="${yCurRev.toFixed(1)}" x2="${xCurQ.toFixed(1)}" y2="${yCurCost.toFixed(1)}" stroke="${opStripe}" stroke-width="3.2"/>
+            <circle cx="${xCurQ.toFixed(1)}" cy="${yCurRev.toFixed(1)}" r="3.4" fill="#3b74b8" stroke="#231e16" stroke-width="1"/>
+            <circle cx="${xCurQ.toFixed(1)}" cy="${yCurCost.toFixed(1)}" r="3.4" fill="#d6453a" stroke="#231e16" stroke-width="1"/>
+          </g>
+
+          <line x1="${sx0}" y1="${sy0}" x2="${sx0}" y2="${sy1}" stroke="#857d6e" stroke-width="1"/>
+          <line x1="${sx0}" y1="${sy1}" x2="${sx1}" y2="${sy1}" stroke="#857d6e" stroke-width="1"/>
+          <text x="${sx0 - 5}" y="${sy1 + 2}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" fill="#6c6558">$0</text>
+          <text x="${sx0 - 5}" y="${(yCFLine + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.7" fill="#6c6558">$60k</text>
+          <text x="${sx0 - 5}" y="${sy0 + 6}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" fill="#6c6558">$450k</text>
+
+          ${[0, 1200, 2400, 3600].map(qt => `
+            <line x1="${xOfQ(qt).toFixed(1)}" y1="${sy1}" x2="${xOfQ(qt).toFixed(1)}" y2="${sy1 + 3}" stroke="#857d6e" stroke-width="0.9"/>
+            <text x="${xOfQ(qt).toFixed(1)}" y="${sy1 + 13}" text-anchor="${qt === 0 ? 'start' : qt === 3600 ? 'end' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.9" fill="#6c6558">${qt === 0 ? '0' : fmtInt(qt)}</text>
+          `).join('')}
+
+          <text x="${clampNum(xCurQ, sx0 + 28, sx1 - 28).toFixed(1)}" y="${sy0 - 4}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="${opColor}">Q = ${fmtInt(fin.Q_u)} u</text>
+
+          <line x1="384" y1="217" x2="720" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
+          <rect x="384" y="224" width="8" height="8" rx="1" fill="#3b74b8"/>
+          <text x="396" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">Ingresos ($120·Q)</text>
+          <rect x="498" y="224" width="8" height="8" rx="1" fill="#d6453a"/>
+          <text x="510" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">Costo Total</text>
+          <text x="720" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="${opColor}">MC = $${fin.mc}/u</text>
+        </svg>
+
+        <div class="vpn-check-strip">
+          <div class="vpn-check-pill ${fin.approved ? 'ok' : 'warn'}">
+            <strong>Criterio <span class="sym">VPN</span> y <span class="sym">TIR vs WACC</span></strong>
+            Σ VP = $${fin.sumPv.toFixed(1)}k vs CAPEX $${fin.I0_k}k → VPN = ${fmtSignedK(fin.vpn)} · TIR = ${fmtRate(fin.tirPct)} (${fin.tirPct !== null && fin.tirPct > fin.wacc ? '>' : '≤'} ${fin.wacc}% WACC)
+          </div>
+          <div class="vpn-check-pill">
+            <strong>Payback y Margen de Seguridad (<span class="sym">Q vs Q_pe</span>)</strong>
+            Q=${fmtInt(fin.Q_u)} u (${fin.peMarginPct >= 0 ? '+' : ''}${fin.peMarginPct.toFixed(0)}% vs Q_pe ${fin.qPe.toFixed(0)}u) · Simple: ${fin.simplePayback === null ? 'N/A' : fin.simplePayback.toFixed(2) + ' a'} · Desc.: ${fin.discPayback === null ? '> 5 a' : fin.discPayback.toFixed(2) + ' a'}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado Inicial (Caso base: Equilibrio operativo sin VPN) ---------- */
+    const initState = {
+      pal: 'mint',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      I0_k: 200,
+      Q_u: 2200,
+      cv_u: 70,
+      wacc: 14,
+      simPhase: null,
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's9_01_vpn',
+      semester: 'Semestre 9–10 · Proyectos e Industria 4.0',
+      stepLabel: 'Pieza 1 de 3',
+      title: 'Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio',
+      subtitle: 'Evalúa viabilidad financiera real en 5 años contrastando CAPEX contra flujos descontados al WACC, TIR y punto de equilibrio operativo.',
+      intuition: 'Superar el punto de equilibrio operativo solo cubre costos anuales contables; un proyecto únicamente crea valor económico si la suma de flujos futuros descontados al WACC supera la inversión inicial (VPN > 0 y TIR > WACC).',
+      prev: { label: 'Pieza 18 · Almacén ABC y Picking', href: '../semestre-08/03-almacen-abc-picking.html' },
+      next: { label: 'Pieza 20 · Confiabilidad y Curva P-F', href: '02-confiabilidad-mantenimiento.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'I0_k',
+          label: 'Inversión inicial CAPEX (I₀)',
+          min: 100, max: 350, step: 10, unit: '$k',
+          format: v => `$${Math.round(v)}k`,
+        },
+        {
+          key: 'Q_u',
+          label: 'Volumen anual de ventas (Q)',
+          min: 1000, max: 3600, step: 100, unit: 'u/año',
+          format: v => `${fmtInt(v)} u/año`,
+        },
+        {
+          key: 'cv_u',
+          label: 'Costo variable unitario (CV)',
+          min: 50, max: 95, step: 5, unit: '$/u',
+          format: v => `$${Math.round(v)}/u`,
+        },
+        {
+          key: 'wacc',
+          label: 'Costo de capital (WACC)',
+          min: 6, max: 24, step: 1, unit: '%',
+          format: v => `${Math.round(v)}%`,
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_breakeven_trap',
+          title: 'Equilibrio operativo no basta (Q > Q_pe pero VPN < 0)',
+          summary: 'Un proyecto puede casi duplicar su punto de equilibrio y aun así destruir valor al descontar al WACC.',
+          body: `
+            <p>En el <strong>caso base</strong> (<code>I₀ = $200k</code>, <code>Q = 2,200 u/año</code>, <code>CV = $70/u</code>, <code>WACC = 14%</code>), el precio fijo de <code>$120/u</code> deja un margen de <code>$50/u</code>. El punto de equilibrio es apenas <strong><code>1,200 u/año</code></strong> y el flujo anual es positivo (<code>+$50k/año</code>, <code>+$250k</code> nominales en 5 años).</p>
+            <p>Sin embargo, al descontar cada torre al <code>14%</code>, el valor presente suma solo <code>$171.7k &lt; $200k</code>: <strong><code>VPN = -$28.3k</code></strong> y <strong><code>TIR = 7.9% &lt; 14%</code></strong>. Las torres 3D muestran cómo el descuento encoge los flujos lejanos.</p>
+          `,
+          buttonLabel: 'Cargar caso base (Q > Q_pe pero VPN < 0)',
+          apply: (st, uiRef) => {
+            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 70; st.wacc = 14; st.simPhase = null;
+            if (uiRef) uiRef.flash('Caso base: Q=2,200 > Q_pe=1,200, pero VPN=-$28.3k (TIR 7.9% < WACC 14%)');
+          },
+          challengeTitle: 'Reto 1 · Haz rentable el proyecto',
+          challengeText: 'Ajusta volumen, costos o inversión desde el caso base hasta lograr <strong><code>VPN &gt; $0k</code></strong> y <strong><code>TIR &gt; WACC</code></strong> para encender el semáforo en <code>APROBAR</code>.',
+          check: st => {
+            const fin = computeFinance(st);
+            return fin.vpn > 0 && fin.tirPct !== null && fin.tirPct > fin.wacc;
+          },
+          feedback: st => {
+            const fin = computeFinance(st);
+            return `VPN = ${fmtSignedK(fin.vpn)} (req. > $0k) · TIR = ${fmtRate(fin.tirPct)} vs WACC = ${fin.wacc}%`;
+          },
+        },
+        {
+          id: 'l2_contribution_margin',
+          title: 'Margen de contribución y apalancamiento operativo',
+          summary: 'Reducir el costo variable unitario eleva MC = P − CV, baja Q_pe y multiplica cada unidad vendida.',
+          body: `
+            <p>Cuando <code>CV = $75/u</code>, el margen unitario es <code>MC = $45/u</code> y necesitas <strong><code>1,333 u/año</code></strong> solo para cubrir los costos fijos de <code>$60k</code>. Cada peso que ahorras en costo variable por unidad baja el punto de equilibrio y amplifica el flujo de caja anual.</p>
+            <p>Activa <strong>Rayos X</strong> y mira la Nave CAPEX: al bajar <code>CV</code>, el bloque rojo de costos variables se comprime respecto al costo fijo y las 5 torres crecen simultáneamente.</p>
+          `,
+          buttonLabel: 'Cargar costo variable alto (CV = $75/u, Q = 2,200)',
+          apply: (st, uiRef) => {
+            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 75; st.wacc = 14; st.simPhase = null;
+            if (uiRef) uiRef.flash('CV=$75/u: Q_pe=1,333 u y VPN=-$66.1k. Reduce CV ≤ $60/u');
+          },
+          challengeTitle: 'Reto 2 · Apalanca el margen de contribución',
+          challengeText: 'Reduce el costo variable a <strong><code>CV ≤ $60/u</code></strong> para bajar el Punto de Equilibrio a <strong><code>Q_pe ≤ 1,050 u/año</code></strong> y alcanzar <strong><code>VPN ≥ $40k</code></strong>.',
+          check: st => {
+            const fin = computeFinance(st);
+            return fin.cv_u <= 60 && fin.qPe <= 1050 && fin.vpn >= 40;
+          },
+          feedback: st => {
+            const fin = computeFinance(st);
+            return `CV = $${fin.cv_u}/u (≤$60) · Q_pe = ${fin.qPe.toFixed(0)} u (≤1,050) · VPN = ${fmtSignedK(fin.vpn)} (≥+$40k)`;
+          },
+        },
+        {
+          id: 'l3_wacc_stress',
+          title: 'Resistencia al costo de capital (WACC ≥ 20%)',
+          summary: 'Proyectos con flujos justos colapsan cuando sube la tasa mínima exigida por los inversionistas.',
+          body: `
+            <p>El <strong>WACC</strong> mide el costo de oportunidad del capital invertido. Un proyecto marginal que apenas aprobaba al <code>12%</code> se vuelve inviable si la tasa exigida sube a <code>20%</code>: observa en el gráfico izquierdo cómo tu punto verde/rojo se desliza a la derecha más allá de la <code>TIR</code>.</p>
+            <p>Solo un proyecto con margen sólido y volumen suficiente resiste tasas exigentes conservando holgura entre <code>TIR</code> y <code>WACC</code>.</p>
+          `,
+          buttonLabel: 'Cargar estrés financiero borderline (WACC = 20%)',
+          apply: (st, uiRef) => {
+            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 65; st.wacc = 20; st.simPhase = null;
+            if (uiRef) uiRef.flash('WACC 20%: TIR=16.0% < 20% → VPN=-$17.6k. Fortalece el proyecto');
+          },
+          challengeTitle: 'Reto 3 · Sobrevive a un WACC exigente',
+          challengeText: 'Somete el proyecto a una tasa exigente (<strong><code>WACC ≥ 20%</code></strong>) y aun así mantenlo rentable con <strong><code>VPN ≥ $25k</code></strong> y <strong><code>TIR ≥ 25%</code></strong>.',
+          check: st => {
+            const fin = computeFinance(st);
+            return fin.wacc >= 20 && fin.vpn >= 25 && fin.tirPct !== null && fin.tirPct >= 25;
+          },
+          feedback: st => {
+            const fin = computeFinance(st);
+            return `WACC = ${fin.wacc}% (≥20%) · VPN = ${fmtSignedK(fin.vpn)} (≥+$25k) · TIR = ${fmtRate(fin.tirPct)} (≥25%)`;
+          },
+        },
+        {
+          id: 'l4_discounted_payback',
+          title: 'Recuperación rápida en valor presente (Payback Descontado)',
+          summary: 'El payback simple subestima el tiempo real de recuperación al ignorar el valor del dinero en el tiempo.',
+          body: `
+            <p>Con <code>I₀ = $200k</code>, <code>Q = 2,200 u</code> y <code>CV = $60/u</code>, el payback simple parece rápido (<code>2.78 años</code>), pero en <strong>valor presente al 14%</strong> tardas <strong><code>3.77 años</code></strong> en recuperar los <code>$200k</code>.</p>
+            <p>Optimiza volumen, costos o CAPEX para que los núcleos verdes de las primeras torres superen antes el umbral de inversión.</p>
+          `,
+          buttonLabel: 'Cargar payback engañoso (Simple 2.8a vs Desc. 3.8a)',
+          apply: (st, uiRef) => {
+            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 60; st.wacc = 14; st.simPhase = null;
+            if (uiRef) uiRef.flash('Payback simple=2.78 a, pero Descontado=3.77 a (>3.5 a) y VPN=$47.2k');
+          },
+          challengeTitle: 'Reto 4 · Acelera la recuperación descontada',
+          challengeText: 'Consigue recuperar la inversión descontada en <strong><code>Payback Descontado ≤ 3.5 años</code></strong> generando <strong><code>VPN ≥ $80k</code></strong>.',
+          check: st => {
+            const fin = computeFinance(st);
+            return fin.discPayback !== null && fin.discPayback <= 3.5 && fin.vpn >= 80;
+          },
+          feedback: st => {
+            const fin = computeFinance(st);
+            const dpTxt = fin.discPayback === null ? '> 5 a' : `${fin.discPayback.toFixed(2)} a`;
+            return `Payback Desc. = ${dpTxt} (req. ≤ 3.50 a) · VPN = ${fmtSignedK(fin.vpn)} (req. ≥ +$80k)`;
+          },
+        },
+      ],
+
+      formulaHTML: st => {
+        const fin = computeFinance(st);
+        const termsHtml = fin.pvFlows.map((pv, i) => `Año ${i + 1}: <code>${pv >= 0 ? '+' : '-'}$${Math.abs(pv).toFixed(1)}k</code>`).join(' · ');
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Modelo Financiero a 5 Años (P = $120/u · CF = $60k/año)</div>
+            <div>Flujo anual libre operativo: <code>FC = (Q·(P − CV) − CF) / 1,000 = ${fmtSignedK(fin.fcK)}/año</code>.</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Margen y Punto de Equilibrio Operativo:</strong><br>
+              <code>MC = P − CV = 120 − ${fin.cv_u}</code> = <strong>$${fin.mc}/u</strong><br>
+              <code>Q_pe = CF / MC = 60,000 / ${fin.mc}</code> = <strong>${fin.qPe.toFixed(0)} u/año</strong> (<code>$${fin.revPeK.toFixed(1)}k</code> en ventas)
+            </div>
+            <div class="formula-var">
+              <strong>2. Valor Presente Neto (VPN al WACC = ${fin.wacc}%):</strong><br>
+              <code>VPN = −I₀ + Σ FC / (1 + WACC)ᵗ</code><br>
+              ${termsHtml}<br>
+              <code>Σ VP = $${fin.sumPv.toFixed(1)}k</code> → <code>VPN = −$${fin.I0_k}k + $${fin.sumPv.toFixed(1)}k</code> = <strong>${fmtSignedK(fin.vpn)}</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Tasa Interna de Retorno (TIR) donde VPN(TIR) = 0:</strong><br>
+              <code>TIR = ${fmtRate(fin.tirPct)}</code> vs. <code>WACC = ${fin.wacc}%</code> → <strong>${fin.approved ? 'APROBAR (TIR > WACC)' : 'RECHAZAR (TIR ≤ WACC)'}</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Brecha Nominal vs. Descontado:</strong><br>
+              Flujo nominal acumulado = <code>${fmtSignedK(fin.nomTotalK)}</code> (neto <code>${fmtSignedK(fin.nomNetK)}</code>); el descuento al <code>${fin.wacc}%</code> recorta <code>$${Math.abs(fin.discLossK).toFixed(1)}k</code>.
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Margen (<span class="sym">MC</span>)</div>
+              <div class="v">$${fin.mc}/u</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Flujo Anual (<span class="sym">FC</span>)</div>
+              <div class="v">${fmtSignedK(fin.fcK)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Payback Simple</div>
+              <div class="v">${fin.simplePayback === null ? 'N/A' : fin.simplePayback.toFixed(2) + ' a'}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Payback Desc.</div>
+              <div class="v">${fin.discPayback === null ? '> 5 a' : fin.discPayback.toFixed(2) + ' a'}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const fin = computeFinance(st);
+        const sim = getSimState(st, fin);
+        if (sim.active) {
+          return `<strong>Simulación Año 1→5 (${Math.round(sim.phase * 100)}%):</strong> Valor Presente acumulado = <strong>$${sim.cumPvActive.toFixed(1)}k</strong> frente a CAPEX <strong>$${fin.I0_k}k</strong> → <code>VPN parcial = ${fmtSignedK(sim.vpnActive)}</code>.`;
+        }
+        if (fin.fcK <= 0) {
+          return `<strong>Pérdida operativa (Q=${fmtInt(fin.Q_u)} u ≤ Q_pe=${fin.qPe.toFixed(0)} u):</strong> el flujo anual es negativo (<code>${fmtSignedK(fin.fcK)}/año</code>); las barras rojas invertidas reflejan déficit operativo y <code>TIR = N/A</code>.`;
+        }
+        if (fin.approved) {
+          return `<strong>Proyecto viable (APROBAR):</strong> los flujos descontados suman <code>$${fin.sumPv.toFixed(1)}k</code> sobre una inversión de <code>$${fin.I0_k}k</code>, generando <strong><code>VPN = ${fmtSignedK(fin.vpn)}</code></strong> y <strong><code>TIR = ${fmtRate(fin.tirPct)} &gt; ${fin.wacc}%</code></strong>.`;
+        }
+        return `<strong>Trampa de equilibrio (RECHAZAR):</strong> aunque superas el punto de equilibrio (<code>${fmtInt(fin.Q_u)} &gt; ${fin.qPe.toFixed(0)} u/año</code>) y sumas <code>${fmtSignedK(fin.nomTotalK)}</code> nominales, al descontar al <code>${fin.wacc}%</code> solo recuperas <code>$${fin.sumPv.toFixed(1)}k</code> → <strong><code>VPN = ${fmtSignedK(fin.vpn)}</code></strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_pe_vs_vpn',
+          q: '¿Por qué un proyecto con ventas muy superiores al punto de equilibrio (Q > Q_pe) y flujos nominales acumulados mayores que la inversión puede resultar con VPN < 0?',
+          options: [
+            'Porque al descontar los flujos futuros al WACC (1 + r)⁻ᵗ, el valor presente de los años lejanos cae por debajo de la inversión inicial (TIR < WACC).',
+            'Porque el punto de equilibrio siempre ignora el precio unitario de venta.',
+            'Porque el VPN resta los costos fijos dos veces al final del quinto año.'
+          ],
+          answer: 0,
+          explain: 'El punto de equilibrio mide utilidad contable anual sin costo del capital. Cuando TIR < WACC, el descuento temporal reduce la suma de flujos futuros por debajo de I₀ y resulta VPN < 0.',
+        },
+        {
+          id: 'q2_cv_drop',
+          q: 'Si una mejora de procesos reduce el costo variable unitario (CV) manteniendo constantes P, CF, Q, I₀ y WACC, ¿qué ocurre simultáneamente con Q_pe, TIR y VPN?',
+          options: [
+            'Q_pe sube, mientras TIR y VPN disminuyen.',
+            'Q_pe baja (el margen MC = P − CV aumenta) y tanto la TIR como el VPN suben.',
+            'Q_pe cambia, pero la TIR permanece fija porque solo depende de I₀.'
+          ],
+          answer: 1,
+          explain: 'Al bajar CV crece el margen de contribución MC = P − CV; por tanto Q_pe = CF/MC disminuye, aumenta el flujo libre FC en los 5 años y suben tanto el VPN como la TIR.',
+        },
+        {
+          id: 'q3_tir_crossing',
+          q: 'En la curva VPN(r), ¿qué representa exactamente la tasa donde la curva cruza el eje horizontal (VPN = 0) y cuál es la regla de decisión frente al WACC?',
+          options: [
+            'Representa el Payback simple; se aprueba cuando Payback > WACC.',
+            'Representa el costo fijo anual; se aprueba cuando Q_pe = 0.',
+            'Representa la TIR; para flujos convencionales se aprueba si TIR > WACC (lo cual garantiza VPN > 0).'
+          ],
+          answer: 2,
+          explain: 'Por definición, la TIR es la tasa de descuento r* donde VPN(r*) = 0. Como VPN(r) es decreciente para flujos convencionales (−I₀ seguido de FC > 0), exigir TIR > WACC equivale exactamente a VPN(WACC) > 0.',
+        },
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Nave CAPEX Año 0 (Inversión I₀ y Costos)',
+          role: 'Su altura escala con la inversión inicial CAPEX; en Rayos X expone el bloque fijo ($60k) y variable (CV·Q).',
+          focus: (st, uiRef) => {
+            const fin = computeFinance(st);
+            uiRef.camTo(58, 34);
+            uiRef.flash(`CAPEX Año 0: I₀ = -$${fin.I0_k}k · CF = $${fin.cfK.toFixed(0)}k + CV = $${fin.cvTotK.toFixed(0)}k/año`);
+          },
+        },
+        {
+          badge: '02',
+          name: 'Torres de Flujo Nominal (FCₜ Año 1–5)',
+          role: 'Carcasa de vidrio graduada a la altura del flujo libre anual FC (o barra roja hundida si FC < 0).',
+          focus: (st, uiRef) => {
+            const fin = computeFinance(st);
+            uiRef.camTo(35, 34);
+            uiRef.flash(`Flujo nominal anual FC = ${fmtSignedK(fin.fcK)}/año (Total 5 años: ${fmtSignedK(fin.nomTotalK)})`);
+          },
+        },
+        {
+          badge: '03',
+          name: 'Núcleos de Valor Presente (VPₜ) y Descuento',
+          role: 'Núcleo sólido verde o rojo de altura FC/(1+WACC)ᵗ que se encoge del Año 1 al 5 al subir el WACC.',
+          focus: (st, uiRef) => {
+            const fin = computeFinance(st);
+            uiRef.camTo(45, 32);
+            uiRef.flash(`Año 1 VP=$${fin.pvFlows[0].toFixed(1)}k → Año 5 VP=$${fin.pvFlows[4].toFixed(1)}k (WACC ${fin.wacc}%)`);
+          },
+        },
+        {
+          badge: '04',
+          name: 'Balanza CAPEX vs. Σ VP y Comparador TIR/WACC',
+          role: 'Compara I₀ contra Σ VP; en Rayos X expone los émbolos internos TIR vs. WACC.',
+          focus: (st, uiRef) => {
+            const fin = computeFinance(st);
+            uiRef.camTo(28, 34);
+            uiRef.flash(`Balanza: Σ VP $${fin.sumPv.toFixed(1)}k vs CAPEX $${fin.I0_k}k → VPN ${fmtSignedK(fin.vpn)}`);
+          },
+        },
+        {
+          badge: '05',
+          name: 'Semáforo de Decisión y Rayos X',
+          role: 'Indica APROBAR (verde) o RECHAZAR (rojo) junto al Año 5; en Rayos X muestra bandas (1+r)⁻ᵗ y relés.',
+          focus: (st, uiRef) => {
+            const fin = computeFinance(st);
+            uiRef.camTo(24, 34);
+            uiRef.setXR(true);
+            uiRef.flash(`Rayos X activo: ${fin.approved ? 'APROBAR' : 'RECHAZAR'} · TIR ${fmtRate(fin.tirPct)} vs WACC ${fin.wacc}%`);
+          },
+        },
+      ],
+    });
+
+    /* ---------- 2) Montar Escena 3D (mountFigure) + xrMount ---------- */
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '19',
+      turn: 'full',
+      title: 'Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio',
+      credit: false,
+      palette: 'mint',
+      size: [SC_W, SC_D, SC_H],
+      center: [68, 43],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const fin = computeFinance(st);
+        return `VPN=${fmtSignedK(fin.vpn)} · TIR=${fmtRate(fin.tirPct)} · Q_pe=${fin.qPe.toFixed(0)}u · ${fin.approved ? 'APROBAR' : 'RECHAZAR'}`;
+      },
+
+      stats: st => {
+        const fin = computeFinance(st);
+        const decColor = fin.approved ? '#24573e' : '#8c2a19';
+        return [
+          { label: "VPN PROYECTO (<span style='text-transform:none'>$k</span>)", value: fmtSignedK(fin.vpn) },
+          { label: "TIR ANUAL", value: fmtRate(fin.tirPct), small: true },
+          { label: "P. EQUILIBRIO (<span style='text-transform:none'>u/año</span>)", value: `${fmtInt(fin.qPe)} u`, small: true },
+          { label: "DECISIÓN", value: `<span style="color:${decColor}">${fin.approved ? 'APROBAR' : 'RECHAZAR'}</span>`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Caso base (Equilibrio sin VPN)',
+          onClick: (st, uiRef) => {
+            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 70; st.wacc = 14; st.simPhase = null;
+            const fin = computeFinance(st);
+            uiRef.flash(`Caso base: Q_pe=${fin.qPe.toFixed(0)}u < Q=2,200u, pero VPN=${fmtSignedK(fin.vpn)}`);
+          },
+        },
+        {
+          label: 'Escenario rentable (Q=2600, CV=$60)',
+          onClick: (st, uiRef) => {
+            st.I0_k = 200; st.Q_u = 2600; st.cv_u = 60; st.wacc = 14; st.simPhase = null;
+            const fin = computeFinance(st);
+            uiRef.flash(`Escenario rentable: VPN=${fmtSignedK(fin.vpn)} · TIR=${fmtRate(fin.tirPct)} (APROBAR)`);
+          },
+        },
+        {
+          label: 'Estrés financiero (WACC 20%)',
+          onClick: (st, uiRef) => {
+            st.wacc = 20; st.simPhase = null;
+            const fin = computeFinance(st);
+            uiRef.flash(`Estrés WACC 20%: VPN=${fmtSignedK(fin.vpn)} · TIR=${fmtRate(fin.tirPct)} (${fin.approved ? 'APROBAR' : 'RECHAZAR'})`);
+          },
+        },
+        {
+          label: 'Simular 5 años de flujo',
+          onClick: (st, uiRef) => {
+            const fin = computeFinance(st);
+            startFlowSim(st, uiRef);
+            uiRef.flash(`Simulando Año 1→5: FC=${fmtSignedK(fin.fcK)}/a al WACC ${fin.wacc}% vs CAPEX $${fin.I0_k}k`);
+          },
+        },
+      ],
+
+      acts: {
+        capex: (st, _el, uiRef) => {
+          const fin = computeFinance(st);
+          uiRef.flash(`CAPEX Año 0: -$${fin.I0_k}k · CF=$${fin.cfK.toFixed(0)}k + CV=$${fin.cvTotK.toFixed(0)}k/año`);
+        },
+        torres: (st, _el, uiRef) => {
+          const fin = computeFinance(st);
+          uiRef.flash(`Torres Año 1→5: FC=${fmtSignedK(fin.fcK)}/a → Σ VP=$${fin.sumPv.toFixed(1)}k (WACC ${fin.wacc}%)`);
+        },
+        balanza: (st, _el, uiRef) => {
+          const fin = computeFinance(st);
+          uiRef.flash(`Balanza: Σ VP $${fin.sumPv.toFixed(1)}k vs I₀ $${fin.I0_k}k → VPN ${fmtSignedK(fin.vpn)}`);
+        },
+        semaforo: (st, _el, uiRef) => {
+          const fin = computeFinance(st);
+          uiRef.flash(`Decisión ${fin.approved ? 'APROBAR' : 'RECHAZAR'}: TIR ${fmtRate(fin.tirPct)} vs WACC ${fin.wacc}%`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('I0') && isFinite(+q.get('I0'))) st.I0_k = snapStep(+q.get('I0'), 10, 100, 350);
+        if (q.has('Q') && isFinite(+q.get('Q'))) st.Q_u = snapStep(+q.get('Q'), 100, 1000, 3600);
+        if (q.has('cv') && isFinite(+q.get('cv'))) st.cv_u = snapStep(+q.get('cv'), 5, 50, 95);
+        if (q.has('wacc') && isFinite(+q.get('wacc'))) st.wacc = snapStep(+q.get('wacc'), 1, 6, 24);
+        if (q.has('sim') && isFinite(+q.get('sim'))) st.simPhase = clampNum(+q.get('sim'), 0, 1);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const fin = computeFinance(st);
+      return `Rayos X activo: Nave CAPEX ($${fin.cfK.toFixed(0)}k fijo + $${fin.cvTotK.toFixed(0)}k variable), bandas de descuento (1+${fin.wacc}%)⁻ᵗ en Año 1–5 y comparador interno TIR (${fmtRate(fin.tirPct)}) vs WACC (${fin.wacc}%).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
