@@ -1,0 +1,1833 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Automatización Industrial: PLC, Sensores y SCADA — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .scada-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .scada-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .scada-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .scada-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .scada-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .scada-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .scada-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .scada-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .scada-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .scada-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .scada-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .scada-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .scada-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (min-width: 601px) {
+      .cf-host .stats { gap: 4px; }
+      .cf-host .stat .k { font-size: 9.5px; }
+      .cf-host .stat .v { font-size: 24px; line-height: 1.02; }
+      .cf-host .stat.small .v { font-size: 16px; }
+    }
+    @media (max-width: 680px) {
+      .lab-nav-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      .scada-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Fig. 21 — Celda Automatizada Industria 4.0: PLC, Sensores,
+       Pistón Desviador Neumático, Paro E-STOP y Estación SCADA/HMI
+       Verdad física y despiece 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Plataforma industrial (SC_BRD: x=2..134, y=4..80, z=0..4) con carriles
+          pintados de zona de proceso, ductos de bus y rampa de rechazo.
+       2. Alimentador de entrada (x=4..11.5, y=46..62, z=4..25) y Banda
+          Transportadora (x=12..104, y=47..61, z=4..18) con guías laterales
+          disjuntas y abertura en x=58..74 hacia la rampa de rechazo.
+          - En Rayos X revela motorreductor, transmisión y rodillos internos.
+       3. Arco de 3 Sensores (x=40..50, y=42..66):
+          - Pilares separados en y (42..46.5 y 61.5..66) y puente superior
+            en z=30..41 con cabezales fotoeléctrico (I0.0), inductivo (I0.1)
+            y láser de altura (I0.2) + LEDs indicadores visibles en 360°.
+       4. Pistón Desviador Neumático Q0.1 (pedestal x=61..71, y=35..46.5) con
+          cilindro, electroválvula 5/2 y paleta empujadora móvil hacia la
+          Rampa y Tolva de Rechazo (x=58.5..73.5, y=61.5..78, z=4..18).
+       5. Gabinete PLC Modular (x=16..52, y=12..31, z=4..56) con matriz LED
+          I/O, seta roja E-STOP cableada NC (y=31.1..34.4) y baliza tricolor
+          superior (z=56..68). En Rayos X revela fuente 24V, CPU, módulos I/O,
+          relevador de seguridad y contactor KM1 (Q0.0).
+       6. Estación HMI / SCADA (x=80..116, y=12..31, z=4..50) con pantalla
+          gráfica viva (estado, captura %, latencia) y bus OPC-UA / Modbus
+          visible en Rayos X desde el gabinete PLC hasta el gateway SCADA.
+       ============================================================ */
+
+    const SC_W = 136;
+    const SC_D = 84;
+    const SC_H = 74;
+    const SC_BRD = [2, 4, 134, 80, 4, 5];
+    const SC_BTOP = boardTop(...SC_BRD);
+    const SC_BOUNDS = [8, 128, 10, 74, 4, 66];
+
+    const M_STEEL   = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS   = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_COPPER  = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_BLUE    = { l: '#5a94d6', m: '#3b74b8', d: '#21487a' };
+    const M_AMBER   = { l: '#f0ac3a', m: '#cf891d', d: '#7c4e0d' };
+    const M_GOOD    = matOf('#43c25c');
+    const M_ALERT   = matOf('#e2483d');
+    const M_CHUTE   = { l: '#cfd6d8', m: '#a4aeb2', d: '#727c80' };
+    const M_SCREEN  = { l: '#253832', m: '#192622', d: '#101916' };
+
+    const clampNum = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
+    const snapStep = (val, step, lo, hi) => clampNum(Math.round(Number(val) / step) * step, lo, hi);
+
+    function computeScada(st) {
+      const velPpm = st.vel_ppm != null ? snapStep(st.vel_ppm, 10, 20, 120) : 60;
+      const scanMs = st.scan_ms != null ? snapStep(st.scan_ms, 10, 10, 200) : 140;
+      const defPct = st.def_pct != null ? snapStep(st.def_pct, 2, 2, 24) : 10;
+      const eStop = !!st.e_stop;
+      const sampleType = (st.sample_type === 'metal_err' || st.sample_type === 'altura_err')
+        ? st.sample_type
+        : 'ok';
+
+      const tPieceMs = 60000 / velPpm;
+      const tWindowMs = 0.28 * tPieceMs;
+      const tRespMs = 2 * scanMs + 40;
+      const marginMs = tWindowMs - tRespMs;
+      const captureEff = eStop
+        ? 0
+        : (marginMs >= 0 ? 100 : Math.max(15, (tWindowMs / tRespMs) * 100));
+      const escapedPct = eStop
+        ? 0
+        : (defPct / 100) * (1 - captureEff / 100) * 100;
+      const goodRatePpm = eStop
+        ? 0
+        : velPpm * (1 - defPct / 100);
+
+      const i00 = !eStop;
+      const i01 = sampleType === 'metal_err';
+      const i02 = sampleType === 'altura_err';
+      const i03 = !eStop;
+      const q00 = i03;
+      const q01 = i03 && i00 && (i01 || i02) && (marginMs >= 0);
+
+      return {
+        velPpm,
+        scanMs,
+        defPct,
+        eStop,
+        sampleType,
+        tPieceMs,
+        tWindowMs,
+        tRespMs,
+        marginMs,
+        captureEff,
+        escapedPct,
+        goodRatePpm,
+        i00,
+        i01,
+        i02,
+        i03,
+        q00,
+        q01,
+      };
+    }
+
+    function sampleLabel(sampleType) {
+      if (sampleType === 'metal_err') return 'Falla metálica (I0.1)';
+      if (sampleType === 'altura_err') return 'Altura fuera tol. (I0.2)';
+      return 'Pieza conforme (OK)';
+    }
+
+    /* ---------- Animación finita (~3.2 s) de ráfaga de piezas ---------- */
+    let burstAnimId = 0;
+    function startBurstSim(st, uiRef) {
+      if (!uiRef) return;
+      const myId = ++burstAnimId;
+      const dur = (typeof navigator !== 'undefined' && navigator.webdriver) ? 1.8 : 3.2;
+      st.burstActive = true;
+      st.burstT = 0;
+      uiRef.animate(dt => {
+        if (myId !== burstAnimId || !st.burstActive || st.e_stop) {
+          st.burstActive = false;
+          st.burstT = 0;
+          return false;
+        }
+        st.burstT = Math.min(1, st.burstT + dt / dur);
+        if (st.burstT >= 1) {
+          st.burstActive = false;
+          st.burstT = 0;
+          return false;
+        }
+        return true;
+      });
+    }
+
+    /* Evaluación de estado dinámico de banda, sensores y pistón durante ráfaga o prueba */
+    function getDynState(st, sc) {
+      if (!st.burstActive) {
+        const pistonFired = !sc.eStop && sc.sampleType !== 'ok' && sc.q01;
+        const missedStatic = !sc.eStop && sc.sampleType !== 'ok' && !sc.q01;
+        return {
+          inBurst: false,
+          burstT: 0,
+          beltShift: 0,
+          i00Lit: sc.i00,
+          i01Lit: sc.i01,
+          i02Lit: sc.i02,
+          q01Lit: sc.q01,
+          pistonExt: pistonFired ? 0.88 : 0,
+          missedDef: missedStatic,
+          pieces: [
+            { id: 'up', kind: 'ok', x: 24, y: 54, z: 18.1 },
+            { id: 'arch', kind: sc.sampleType, x: 45, y: 54, z: 18.1 },
+            pistonFired
+              ? { id: 'div', kind: sc.sampleType, x: 66, y: 63.2, z: 16.5 }
+              : missedStatic
+                ? { id: 'esc', kind: sc.sampleType, x: 85, y: 54, z: 18.1 }
+                : { id: 'dn', kind: 'ok', x: 84, y: 54, z: 18.1 },
+          ],
+        };
+      }
+
+      const bt = clampNum(st.burstT || 0, 0, 1);
+      const defs = [
+        { id: 'b0', kind: 'ok', off: 0.00 },
+        { id: 'b1', kind: 'metal_err', off: 0.23 },
+        { id: 'b2', kind: 'ok', off: 0.46 },
+        { id: 'b3', kind: 'altura_err', off: 0.69 },
+      ];
+      const travelSpan = 0.36;
+      const pieces = [];
+      let i00Lit = false;
+      let i01Lit = false;
+      let i02Lit = false;
+      let q01Lit = false;
+      let pistonExt = 0;
+
+      for (const item of defs) {
+        const u = (bt - item.off) / travelSpan;
+        if (u < -0.02 || u > 1.05) continue;
+        const uc = clampNum(u, 0, 1);
+        let px = 14 + uc * 88;
+        let py = 54;
+        let pz = 18.1;
+
+        // Zona sensor arch (x = 40..50)
+        if (px >= 40 && px <= 50) {
+          i00Lit = true;
+          if (item.kind === 'metal_err') i01Lit = true;
+          if (item.kind === 'altura_err') i02Lit = true;
+        }
+
+        // Zona desviador (x >= 63, uDiv ≈ 0.59)
+        const uDiv = (66 - 14) / 88; // ~0.591
+        if (item.kind !== 'ok') {
+          if (sc.marginMs >= 0) {
+            if (uc >= uDiv - 0.03 && uc <= uDiv + 0.16) {
+              const pPhase = clampNum((uc - (uDiv - 0.03)) / 0.19, 0, 1);
+              const pulse = Math.sin(pPhase * Math.PI);
+              pistonExt = Math.max(pistonExt, pulse);
+              if (pulse > 0.25) q01Lit = true;
+            }
+            if (uc >= uDiv) {
+              const dropU = clampNum((uc - uDiv) / 0.22, 0, 1);
+              px = 66;
+              py = 54 + ease(dropU) * 18.5;
+              pz = py <= 61 ? 18.1 : 18.1 - clampNum((py - 61) / 11, 0, 1) * 8.2;
+            }
+          } else {
+            // Desborde de tiempo de escaneo: el pistón reacciona tarde cuando la pieza ya pasó!
+            if (uc >= uDiv + 0.11 && uc <= uDiv + 0.25) {
+              const latePhase = clampNum((uc - (uDiv + 0.11)) / 0.14, 0, 1);
+              pistonExt = Math.max(pistonExt, 0.35 * Math.sin(latePhase * Math.PI));
+            }
+          }
+        }
+
+        pieces.push({ id: item.id, kind: item.kind, x: px, y: py, z: pz });
+      }
+
+      return {
+        inBurst: true,
+        burstT: bt,
+        beltShift: (bt * 72) % 8,
+        i00Lit,
+        i01Lit,
+        i02Lit,
+        q01Lit,
+        pistonExt,
+        missedDef: sc.marginMs < 0,
+        pieces,
+      };
+    }
+
+    /* ---------- Utilidades Geométricas 3D ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, mat, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, quad] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), mat), '#f2efe7', 0.56);
+          out += fill(pd(quad), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      return `<text transform="${txM(pt, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const pt = P(x, y, z);
+      const vLen = Math.hypot(CAM_V[0], CAM_V[1]) || 1;
+      return `<text transform="${txM(pt, Dv(CAM_R[0], CAM_R[1], 0), Dv(-CAM_V[0] / vLen, -CAM_V[1] / vLen, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function drawLedDotOnY(cx, yFace, cz, r, isLit, colLit, colOff = '#4e4a44', ySign = 1) {
+      if (!vis([0, ySign, 0])) return '';
+      const q = on(PY(yFace + 0.14 * ySign), ellUV(cx, cz, r, r, 12));
+      return fill(pd(q), isLit ? colLit : colOff) + ink(pd(q), 0.55);
+    }
+
+    /* ---------- Módulos 3D de la Celda Automatizada ---------- */
+
+    // 1. Alimentador de Entrada (x=4..11.5, y=46..62, z=4..25)
+    function renderInfeedStation(sc, palMat) {
+      let s = '';
+      // Pedestal
+      s += box(4.5, 48, 4, 11.2, 60, 17.5, DARK, tone, 0.95);
+      // Tolva superior inclinada alimentando la banda
+      s += box(4.0, 47, 17.5, 11.5, 61, 23.8, palMat, toneI, 0.9);
+      s += box(5.2, 49.5, 23.8, 10.2, 58.5, 24.8, DARK, toneI, 0.7);
+      if (vis([0, 1, 0])) {
+        s += txY(7.8, 61.2, 19.6, 'ALIM.', 1.9, '#fbfaf3', 800);
+      }
+      if (vis([-1, 0, 0])) {
+        s += shape([[3.88, 50, 9], [3.88, 58, 9], [3.88, 58, 15], [3.88, 50, 15]], '#3d3935', 0.7);
+      }
+      return act('conveyor', s);
+    }
+
+    // 2. Banda Transportadora (x=12..104, y=47..61, z=4..18)
+    function renderConveyorBed(sc, dyn, kXr) {
+      const x0 = 12, x1 = 104, y0 = 47, y1 = 61, z0 = 4, zBed = 13.5, zTop = 18.0;
+      let s = '';
+
+      // 4 pares de patas metálicas (z=4..13.5)
+      for (const lx of [15, 44, 76, 99]) {
+        s += box(lx - 1.3, y0 + 1.0, z0, lx + 1.3, y0 + 3.2, zBed, DARK, toneI, 0.85);
+        s += box(lx - 1.3, y1 - 3.2, z0, lx + 1.3, y1 - 1.0, zBed, DARK, toneI, 0.85);
+      }
+
+      // Chasis de banda (z=13.5..18.0): en Rayos X revela motorreductor + cadena + rodillos
+      const bedPts = ptsOfBox(x0, y0, zBed, x1, y1, zTop);
+      if (kXr <= 0.02) {
+        s += box(x0, y0, zBed, x1, y1, zTop, M_STEEL, tone, 1.0);
+        s += hullInk(bedPts, 1.6);
+      } else {
+        const nearA = 1 - 0.74 * kXr;
+        s += boxFarFaces(x0, y0, zBed, x1, y1, zTop, M_STEEL, 0.42 * kXr);
+        s += `<g opacity="${f(kXr)}">`;
+        // Motorreductor Q0.0 en x=90..100 y transmisión
+        s += cylX(89, 98, 54, 15.6, 1.8, sc.q00 ? M_GOOD : M_ALERT, toneI, 0.75, 12);
+        s += rod([98, 54, 15.6], [102, 54, 16.5], 0.75, M_BRASS, toneI, 0.65, 0.75, 10);
+        // Rodillos internos a lo largo de la banda
+        for (let rx = 16; rx <= 100; rx += 10.5) {
+          s += rod([rx, y0 + 1.5, 16.2], [rx, y1 - 1.5, 16.2], 0.9, M_BRASS, toneI, 0.6, 0.9, 10);
+        }
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, zBed, x1, y1, zTop, M_STEEL, tone, 0.95)}</g>`;
+        s += hullInk(bedPts, 1.6);
+      }
+
+      // Superficie superior de banda de goma oscura (z=18.02) + listones de arrastre
+      s += fill(pd(on(PZ(zTop + 0.02), rectUV(x0 + 0.6, y0 + 1.4, x1 - 0.6, y1 - 1.4))), '#3f3a35');
+      for (let bx = x0 + 3 + dyn.beltShift; bx < x1 - 2; bx += 8) {
+        s += line([[bx, y0 + 1.8, zTop + 0.05], [bx, y1 - 1.8, zTop + 0.05]], 0.75).replace(INK, '#635c54');
+      }
+
+      // Placa lateral de estado del motor Q0.0 (en +y y -y según visibilidad)
+      const q00Txt = `BANDA ${sc.velPpm} PPM`;
+      const q00Col = sc.q00 ? '#8af0ae' : '#ff9b8f';
+      if (vis([0, 1, 0])) {
+        s += shape([[21, y1 + 0.14, 14.3], [40, y1 + 0.14, 14.3], [40, y1 + 0.14, 17.2], [21, y1 + 0.14, 17.2]], '#1d2a26', 0.75);
+        s += txY(30.5, y1 + 0.28, 15.0, q00Txt, 1.8, q00Col, 800);
+      }
+      if (vis([0, -1, 0])) {
+        s += shape([[21, y0 - 0.14, 14.3], [40, y0 - 0.14, 14.3], [40, y0 - 0.14, 17.2], [21, y0 - 0.14, 17.2]], '#1d2a26', 0.75);
+        s += txNegY(30.5, y0 - 0.28, 15.0, q00Txt, 1.8, q00Col, 800);
+      }
+
+      return act('conveyor', s);
+    }
+
+    // 3. Arco de 3 Sensores (Pilares separados + Puente superior + Cabezales I0.0, I0.1, I0.2)
+    function renderSensorBridge(sc, dyn, palMat, kXr) {
+      const x0 = 40, x1 = 50, y0 = 42, y1 = 66, z0 = 30.0, z1 = 41.2;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+      let s = '';
+
+      if (kXr <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, DARK, tone, 1.0);
+        s += box(x0 + 0.4, y0 + 0.4, z1, x1 - 0.4, y1 - 0.4, z1 + 1.8, palMat, toneI, 0.85);
+        s += hullInk(pts8, 1.6);
+      } else {
+        const nearA = 1 - 0.76 * kXr;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * kXr);
+        s += `<g opacity="${f(kXr)}">`;
+        // Tarjeta bus interna de los 3 sensores + módulo oscilador inductivo
+        s += box(42.5, 44, 33.0, 47.5, 64, 35.5, matOf('#4fa36a'), toneI, 0.7);
+        s += cyl(45, 54, 30.5, 38.0, 1.6, M_COPPER, toneI, 0.7, 12);
+        s += rod([45, 44, 36.8], [45, 64, 36.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.95)}</g>`;
+        s += box(x0 + 0.4, y0 + 0.4, z1, x1 - 0.4, y1 - 0.4, z1 + 1.8, palMat, toneI, 0.85);
+        s += hullInk(pts8, 1.6);
+      }
+
+      // LEDs indicadores en caras visibles (+y, -y, +x)
+      const colI00 = dyn.i00Lit ? '#43c25c' : '#635d55';
+      const colI01 = dyn.i01Lit ? '#e2483d' : '#635d55';
+      const colI02 = dyn.i02Lit ? '#e2483d' : '#635d55';
+      s += drawLedDotOnY(45, y1, 35.6, 1.3, dyn.i00Lit, colI00, '#5a544c', 1);
+      s += drawLedDotOnY(45, y0, 35.6, 1.3, dyn.i00Lit, colI00, '#5a544c', -1);
+
+      if (vis([1, 0, 0])) {
+        s += shape([[x1 + 0.14, 46, 32], [x1 + 0.14, 62, 32], [x1 + 0.14, 62, 39], [x1 + 0.14, 46, 39]], '#1d2a26', 0.8);
+        const ledDefs = [[50.0, colI00], [54.0, colI01], [58.0, colI02]];
+        for (const [ly, lCol] of ledDefs) {
+          const q = on(PX(x1 + 0.24), ellUV(ly, 35.5, 1.35, 1.35, 12));
+          s += fill(pd(q), lCol) + ink(pd(q), 0.6);
+        }
+      }
+      if (vis([-1, 0, 0])) {
+        s += shape([[x0 - 0.14, 46, 32], [x0 - 0.14, 62, 32], [x0 - 0.14, 62, 39], [x0 - 0.14, 46, 39]], '#1d2a26', 0.8);
+        const ledDefs = [[50.0, colI00], [54.0, colI01], [58.0, colI02]];
+        for (const [ly, lCol] of ledDefs) {
+          const q = on(PX(x0 - 0.24), ellUV(ly, 35.5, 1.35, 1.35, 12));
+          s += fill(pd(q), lCol) + ink(pd(q), 0.6);
+        }
+      }
+      if (vis([0, 0, 1])) {
+        s += txTop(45, 54, z1 + 2.0, 'I0.0  I0.1  I0.2', 2.4, '#fbfaf3', 800);
+      }
+
+      return act('sensors', s);
+    }
+
+    function renderSensorHeads(dyn) {
+      let s = '';
+      // 3 cabezales bajando del puente (z=27.2..30.0) sobre y=49.5..58.5
+      // I0.0 Fotoeléctrico (y=50), I0.1 Inductivo (y=54), I0.2 Láser Altura (y=58)
+      s += cyl(45, 50.0, 27.2, 30.0, 1.35, dyn.i00Lit ? M_GOOD : M_STEEL, toneI, 0.75, 12);
+      s += cyl(45, 54.0, 27.2, 30.0, 1.45, dyn.i01Lit ? M_ALERT : M_COPPER, toneI, 0.75, 12);
+      s += cyl(45, 58.0, 27.2, 30.0, 1.35, dyn.i02Lit ? M_ALERT : M_BLUE, toneI, 0.75, 12);
+      return act('sensors', s);
+    }
+
+    function renderSensorBeams(dyn, kXr) {
+      // Haces verticales ópticos entre z=27.1 y parte superior de la pieza presente (o banda)
+      const archPiece = dyn.pieces.find(pc => Math.abs(pc.x - 45) < 4.5 && pc.y < 59);
+      const topZ = archPiece ? (archPiece.z + (archPiece.kind === 'altura_err' ? 7.4 : 4.2)) : 18.2;
+      if (topZ >= 26.8 && !dyn.i02Lit) return '';
+      let s = '';
+      const op = kXr > 0.05 ? Math.max(0.7, kXr) : 0.78;
+      s += `<g opacity="${f(op)}">`;
+      if (dyn.i00Lit || kXr > 0.1) {
+        const zEnd = Math.min(26.9, topZ + 0.15);
+        s += `<path d="${pd([[45, 50, 27.1], [45, 50, zEnd]], false)}" fill="none" stroke="${dyn.i00Lit ? '#43c25c' : '#8fd4a0'}" stroke-width="1.6" stroke-dasharray="2.2 1.8"/>`;
+      }
+      if (dyn.i02Lit || kXr > 0.1) {
+        const zEnd = Math.min(26.9, topZ + 0.15);
+        s += `<path d="${pd([[45, 58, 27.1], [45, 58, zEnd]], false)}" fill="none" stroke="${dyn.i02Lit ? '#e2483d' : '#f4b829'}" stroke-width="1.8"/>`;
+      }
+      if (dyn.i01Lit || kXr > 0.1) {
+        const ring = on(PZ(26.7), ellUV(45, 54, 1.9, 1.9, 12));
+        s += `<path d="${pd(ring)}" fill="none" stroke="${dyn.i01Lit ? '#e2483d' : '#d4a334'}" stroke-width="1.2"/>`;
+      }
+      s += `</g>`;
+      return s;
+    }
+
+    // 4. Pistón Desviador Neumático Q0.1 (x=61..71, y=35..46.5, z=4..26) + Vástago móvil
+    function renderDiverterStand(sc, dyn, palMat, kXr) {
+      const x0 = 61, x1 = 71, y0 = 35, y1 = 46.5;
+      let s = '';
+      // Pedestal (z=4..17.5)
+      const pedPts = ptsOfBox(x0 + 1, y0 + 1, 4, x1 - 1, y1 - 0.5, 17.5);
+      if (kXr <= 0.02) {
+        s += box(x0 + 1, y0 + 1, 4, x1 - 1, y1 - 0.5, 17.5, DARK, tone, 0.95);
+        s += hullInk(pedPts, 1.4);
+      } else {
+        const nearA = 1 - 0.74 * kXr;
+        s += boxFarFaces(x0 + 1, y0 + 1, 4, x1 - 1, y1 - 0.5, 17.5, DARK, 0.42 * kXr);
+        s += `<g opacity="${f(kXr)}">`;
+        // Electroválvula 5/2 y bloque FRL neumático interno
+        s += box(63, 37.5, 10, 69, 43.5, 16.5, M_BRASS, toneI, 0.75);
+        s += cyl(66, 40.5, 5.2, 10.0, 1.6, M_BLUE, toneI, 0.7, 12);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0 + 1, y0 + 1, 4, x1 - 1, y1 - 0.5, 17.5, DARK, tone, 0.9)}</g>`;
+        s += hullInk(pedPts, 1.4);
+      }
+
+      // Cuerpo del cilindro neumático (z=17.5..25.2)
+      const cylPts = ptsOfBox(x0 + 1.5, y0 + 0.5, 17.5, x1 - 1.5, y1, 25.2);
+      if (kXr <= 0.02) {
+        s += box(x0 + 1.5, y0 + 0.5, 17.5, x1 - 1.5, y1, 25.2, M_STEEL, toneI, 0.95);
+        s += hullInk(cylPts, 1.4);
+      } else {
+        const nearA = 1 - 0.78 * kXr;
+        s += boxFarFaces(x0 + 1.5, y0 + 0.5, 17.5, x1 - 1.5, y1, 25.2, M_STEEL, 0.42 * kXr);
+        s += `<g opacity="${f(kXr)}">`;
+        // Émbolo interior y cámara de aire
+        const pistY = 38.2 + dyn.pistonExt * 4.8;
+        s += rod([66, 36.2, 21.4], [66, y1, 21.4], 0.9, M_STEEL, toneI, 0.55, 0.9, 10);
+        s += rod([66, pistY - 1.3, 21.4], [66, pistY + 1.3, 21.4], 2.4, M_BRASS, toneI, 0.75, 2.4, 14);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0 + 1.5, y0 + 0.5, 17.5, x1 - 1.5, y1, 25.2, M_STEEL, toneI, 0.9)}</g>`;
+        s += hullInk(cylPts, 1.4);
+      }
+
+      // LED bobina Q0.1 en tapa superior y caras laterales
+      const q01Col = dyn.q01Lit ? M_GOOD : (dyn.missedDef && !sc.eStop ? M_ALERT : DARK);
+      s += cyl(66, 41.0, 25.2, 27.2, 1.35, q01Col, toneI, 0.8, 12);
+      if (vis([1, 0, 0])) {
+        s += shape([[x1 - 0.9, 37.5, 11], [x1 - 0.9, 44.5, 11], [x1 - 0.9, 44.5, 15.5], [x1 - 0.9, 37.5, 15.5]], '#1d2a26', 0.7);
+      }
+      if (vis([-1, 0, 0])) {
+        s += shape([[x0 + 0.9, 37.5, 11], [x0 + 0.9, 44.5, 11], [x0 + 0.9, 44.5, 15.5], [x0 + 0.9, 37.5, 15.5]], '#1d2a26', 0.7);
+      }
+      if (vis([0, 0, 1])) {
+        s += txTop(66, 41, 25.35, 'Q0.1', 2.0, INK, 800);
+      }
+      return act('diverter', s);
+    }
+
+    function renderDiverterPaddle(dyn, palMat) {
+      const yPad = 47.4 + dyn.pistonExt * 10.2;
+      let s = '';
+      // Vástago cromado desde y=46.5 hasta yPad
+      s += rod([66, 46.5, 21.4], [66, yPad, 21.4], 0.95, M_STEEL, toneI, 0.8, 0.95, 12);
+      // Paleta empujadora amarilla/cobalto
+      s += box(62.4, yPad, 18.4, 69.6, yPad + 1.8, 23.6, M_AMBER, toneI, 0.9);
+      return act('diverter', s);
+    }
+
+    // 5. Rampa y Tolva de Rechazo (x=58.5..73.5, y=61.5..78, z=4..18)
+    function renderRejectChute(sc) {
+      let s = '';
+      // Rampa inclinada desde y=61.5 (z=17.4) hasta y=69.5 (z=11.0)
+      const rampL = [[59.2, 61.6, 17.4], [59.2, 69.5, 11.2], [60.2, 69.5, 11.2], [60.2, 61.6, 17.4]];
+      const rampR = [[71.8, 61.6, 17.4], [71.8, 69.5, 11.2], [72.8, 69.5, 11.2], [72.8, 61.6, 17.4]];
+      const slide = [[60.2, 61.6, 17.1], [71.8, 61.6, 17.1], [71.8, 69.5, 10.8], [60.2, 69.5, 10.8]];
+      // Soporte bajo rampa
+      s += box(59.6, 62.0, 4, 72.4, 68.5, 10.8, DARK, tone, 0.85);
+      s += shape(slide, M_CHUTE.l, 0.85);
+      s += shape(rampL, M_AMBER.m, 0.75);
+      s += shape(rampR, M_AMBER.m, 0.75);
+
+      // Tolva de rechazo en y=69.5..77.5 (z=4..11.8)
+      s += box(59.0, 69.5, 4, 73.0, 77.5, 11.5, M_ALERT, tone, 0.95);
+      if (vis([0, 0, 1])) {
+        s += fill(pd(on(PZ(11.55), rectUV(60.5, 70.8, 71.5, 76.2))), '#3d221c');
+        // Piezas rechazadas acumuladas en la tolva
+        s += box(61.5, 71.6, 11.5, 65.5, 75.2, 13.4, M_ALERT, toneI, 0.7);
+        s += box(66.5, 72.0, 11.5, 70.5, 75.4, 13.8, M_TOMATO_PIECE, toneI, 0.7);
+      }
+      if (vis([0, 1, 0])) {
+        s += txY(66, 77.66, 7.0, 'RECHAZO', 1.85, '#fbfaf3', 800);
+      }
+      return act('diverter', s);
+    }
+
+    const M_TOMATO_PIECE = matOf('#e2483d');
+
+    // 6. Estación de Salida OK (x=105..123, y=46..62, z=4..16)
+    function renderOkOutputBin(sc, dyn) {
+      let s = '';
+      s += box(105, 47, 4, 122, 61, 12.2, DARK, tone, 0.95);
+      // Apilado de piezas conformes
+      s += box(107.5, 49.5, 12.2, 113.0, 54.5, 15.8, M_GOOD, toneI, 0.8);
+      s += box(114.2, 49.5, 12.2, 119.5, 54.5, 15.8, M_GOOD, toneI, 0.8);
+      // Si hay fuga (marginMs < 0 y defecto), mostrar una pieza roja escapada en bandeja de salida!
+      if (dyn.missedDef && !sc.eStop) {
+        s += box(110.5, 55.2, 12.2, 116.5, 59.5, 16.0, M_ALERT, toneI, 0.85);
+      } else {
+        s += box(110.5, 55.2, 12.2, 116.5, 59.5, 15.8, M_GOOD, toneI, 0.8);
+      }
+      if (vis([0, 1, 0])) {
+        s += txY(113.5, 61.18, 7.2, 'SALIDA OK', 1.9, '#8af0ae', 800);
+      }
+      if (vis([1, 0, 0])) {
+        s += tx(122.18, 54, 7.2, 'SALIDA', 1.9, '#8af0ae', 800);
+      }
+      return act('conveyor', s);
+    }
+
+    // 7. Pieza Individual sobre Banda o Rampa
+    function renderConveyorPiece(pc, kXr) {
+      const x0 = pc.x - 3.0;
+      const x1 = pc.x + 3.0;
+      const y0 = pc.y - 2.9;
+      const y1 = pc.y + 2.9;
+      const z0 = pc.z;
+      const h = pc.kind === 'altura_err' ? 7.4 : 4.2;
+      const z1 = z0 + h;
+      const pieceMat = pc.kind === 'ok' ? M_GOOD : M_ALERT;
+
+      let s = '';
+      if (kXr <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, pieceMat, toneI, 0.85);
+        if (pc.kind === 'metal_err' && vis([0, 0, 1])) {
+          // Remache metálico sobresaliente visible en la cara superior
+          s += cyl(pc.x, pc.y, z1, z1 + 0.9, 1.35, M_STEEL, toneI, 0.7, 10);
+        }
+      } else {
+        const nearA = 1 - 0.65 * kXr;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, pieceMat, 0.4 * kXr);
+        s += `<g opacity="${f(kXr)}">`;
+        const coreMat = pc.kind === 'metal_err' ? M_STEEL : M_BRASS;
+        s += box(pc.x - 1.5, pc.y - 1.5, z0 + 0.5, pc.x + 1.5, pc.y + 1.5, z1 - 0.5, coreMat, toneI, 0.7);
+        s += `</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, pieceMat, toneI, 0.8)}</g>`;
+        if (pc.kind === 'metal_err' && vis([0, 0, 1])) {
+          s += cyl(pc.x, pc.y, z1, z1 + 0.9, 1.35, M_STEEL, toneI, 0.7, 10);
+        }
+        s += hullInk(ptsOfBox(x0, y0, z0, x1, y1, z1), 1.0);
+      }
+      return act('piece', s);
+    }
+
+    // 8. Gabinete PLC Modular (x=16..52, y=12..31, z=4..56)
+    function renderPLCCabinet(sc, dyn, palMat, kXr) {
+      const x0 = 16, x1 = 52, y0 = 12, y1 = 31, z0 = 4, z1 = 56;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderInternals = () => {
+        let ins = '';
+        // Placa trasera de montaje + Rieles DIN
+        ins += box(17.5, 13.5, 7, 50.5, 15.2, 53, M_CHUTE, toneI, 0.7);
+        ins += box(18.5, 15.2, 38.5, 49.5, 17.0, 41.5, M_STEEL, toneI, 0.65);
+        ins += box(18.5, 15.2, 16.5, 49.5, 17.0, 19.5, M_STEEL, toneI, 0.65);
+
+        // Fuente 24V DC (x=19..25.5, z=32..50)
+        ins += box(19.0, 17.0, 32, 25.5, 25.0, 50, M_STEEL, toneI, 0.8);
+        // CPU PLC (x=26.5..36.0, z=32..50)
+        ins += box(26.5, 17.0, 32, 36.0, 26.0, 50, palMat, toneI, 0.85);
+        // Módulos I/O DI/DO (x=37.0..48.5, z=32..50)
+        ins += box(37.0, 17.0, 32, 42.5, 25.5, 50, DARK, toneI, 0.8);
+        ins += box(43.2, 17.0, 32, 48.8, 25.5, 50, M_BLUE, toneI, 0.8);
+
+        // Riel inferior: Relevador seguridad E-STOP + Contactor KM1 Q0.0 + Borneras
+        ins += box(20.0, 17.0, 12, 27.5, 24.5, 24, M_AMBER, toneI, 0.75);
+        ins += box(29.5, 17.0, 12, 39.0, 25.0, 24, sc.q00 ? M_GOOD : M_ALERT, toneI, 0.8);
+        ins += box(41.0, 17.0, 12, 48.5, 23.5, 20, M_COPPER, toneI, 0.7);
+
+        // Bus interno 24V y datos
+        ins += rod([22.2, 22.0, 32], [22.2, 22.0, 24], 0.65, M_ALERT, toneI, 0.55, 0.65, 8);
+        ins += rod([31.2, 22.5, 32], [31.2, 22.5, 24], 0.65, M_BLUE, toneI, 0.55, 0.65, 8);
+        ins += rod([45.5, 21.0, 32], [45.5, 21.0, 20], 0.65, M_BRASS, toneI, 0.55, 0.65, 8);
+        return ins;
+      };
+
+      const renderDoorDetails = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          // Marco de puerta y panel LED de entradas/salidas I0.0..I0.3, Q0.0..Q0.1
+          det += line([[18, y1 + 0.08, 7], [50, y1 + 0.08, 7], [50, y1 + 0.08, 53.5], [18, y1 + 0.08, 53.5], [18, y1 + 0.08, 7]], 0.85);
+          det += shape([[19.5, y1 + 0.12, 37.5], [48.5, y1 + 0.12, 37.5], [48.5, y1 + 0.12, 51.5], [19.5, y1 + 0.12, 51.5]], '#1d2a26', 0.9);
+          det += txY(34, y1 + 0.25, 48.0, 'PLC S7-1500 I/O', 2.0, '#fbfaf3', 800);
+
+          // LEDs Entradas I0.0..I0.3 (z=44.5)
+          const insLed = [
+            [23, dyn.i00Lit, '#43c25c'],
+            [30, dyn.i01Lit, '#f4b829'],
+            [37, dyn.i02Lit, '#f4b829'],
+            [44, sc.i03, '#43c25c'],
+          ];
+          for (const [lx, lit, col] of insLed) {
+            det += drawLedDotOnY(lx, y1 + 0.06, 44.5, 1.35, lit, col, '#4e4a44', 1);
+          }
+          det += txY(34, y1 + 0.25, 41.2, 'IN  0  1  2  3', 1.65, '#9ec3ec', 700);
+
+          // LEDs Salidas Q0.0 y Q0.1 (z=39.2)
+          det += drawLedDotOnY(28, y1 + 0.06, 39.2, 1.35, sc.q00, '#43c25c', '#5e3530', 1);
+          det += drawLedDotOnY(40, y1 + 0.06, 39.2, 1.35, dyn.q01Lit, '#43c25c', '#4e4a44', 1);
+          det += txY(34, y1 + 0.25, 37.8, 'Q0.0      Q0.1', 1.6, '#8af0ae', 700);
+
+          // Seccionador rotativo principal (x=42..47, z=21..27) y manija
+          det += shape([[41.5, y1 + 0.14, 21.5], [47.5, y1 + 0.14, 21.5], [47.5, y1 + 0.14, 27.5], [41.5, y1 + 0.14, 27.5]], DARK.l, 0.8);
+          det += line([[44.5, y1 + 0.25, 22.8], [44.5, y1 + 0.25, 26.2]], 1.4).replace(INK, '#f4b829');
+          det += txY(34, y1 + 0.25, 11.0, sc.eStop ? 'BLOQUEO NC' : `SCAN ${sc.scanMs}ms`, 2.0, sc.eStop ? '#ff9b8f' : '#f4b829', 800);
+        }
+        if (vis([0, -1, 0])) {
+          // Parte trasera: rejillas de ventilación reales
+          for (let vz = 14; vz <= 24; vz += 2.4) {
+            det += line([[22, y0 - 0.1, vz], [46, y0 - 0.1, vz]], 0.9);
+          }
+          det += txNegY(34, y0 - 0.24, 44, 'GABINETE PLC', 2.2, INK, 800);
+        }
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.12, 16, 12], [x0 - 0.12, 27, 12], [x0 - 0.12, 27, 24], [x0 - 0.12, 16, 24]], M_STEEL.m, 0.75);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      let s = '';
+      if (kXr <= 0.02) {
+        s += box(x0, y0, z0, x1, y1, z1, CERAMIC, tone, 1.05);
+        s += box(x0 + 0.5, y0 + 0.5, z1 - 2.2, x1 - 0.5, y1 - 0.5, z1, palMat, toneI, 0.9);
+        s += renderDoorDetails(1);
+        s += hullInk(pts8, 1.9);
+      } else {
+        const nearA = 1 - 0.78 * kXr;
+        s += boxFarFaces(x0, y0, z0, x1, y1, z1, CERAMIC, 0.44 * kXr);
+        s += `<g opacity="${f(kXr)}">${renderInternals()}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, CERAMIC, tone, 1.0)}</g>`;
+        s += renderDoorDetails(nearA);
+        s += hullInk(pts8, 1.9);
+      }
+      return act('plc', s);
+    }
+
+    // Seta Roja E-STOP montada en frente del Gabinete PLC (x=21.5..33.5, y=31.1..35.0, z=19.5..30)
+    function renderEStopButton(sc) {
+      let s = '';
+      const bx0 = 21.5, bx1 = 33.5, by0 = 31.1, by1 = 32.9, bz0 = 19.5, bz1 = 30.0;
+      // Caja amarilla de seguridad
+      s += box(bx0, by0, bz0, bx1, by1, bz1, M_AMBER, toneI, 0.95);
+      // Hongo rojo E-STOP (presionado hacia adentro si sc.eStop)
+      const capY = sc.eStop ? 33.7 : 35.1;
+      s += rod([27.5, by1, 25.2], [27.5, capY - 1.0, 25.2], 1.25, M_STEEL, toneI, 0.7, 1.25, 12);
+      s += rod([27.5, capY - 1.0, 25.2], [27.5, capY, 25.2], 2.9, M_ALERT, toneI, 0.95, 2.9, 16);
+      if (vis([0, 1, 0])) {
+        s += txY(27.5, by1 + 0.14, 20.4, 'E-STOP', 1.65, INK, 800);
+      }
+      return act('estop', s);
+    }
+
+    // Baliza Tricolor sobre Gabinete PLC (x=31..37, y=18.5..24.5, z=56..68)
+    function renderBeaconTower(sc) {
+      let s = '';
+      s += cyl(34, 21.5, 56, 59.0, 1.1, M_STEEL, toneI, 0.8, 12);
+      const colG = (!sc.eStop && sc.marginMs >= 0) ? M_GOOD : { l: '#4e6b58', m: '#3c5444', d: '#28382d' };
+      const colA = (!sc.eStop && sc.marginMs < 0) ? M_AMBER : { l: '#7a6845', m: '#5d4f34', d: '#3d3322' };
+      const colR = sc.eStop ? M_ALERT : { l: '#784642', m: '#5b3532', d: '#3d2321' };
+      if (sc.eStop) {
+        const [bx, by] = P(34, 21.5, 65.5);
+        s += `<circle cx="${f(bx)}" cy="${f(by)}" r="10.5" fill="#e2483d" fill-opacity="0.28" stroke="#e2483d" stroke-width="1.0" stroke-dasharray="2.5 2"/>`;
+      }
+      s += cyl(34, 21.5, 59.0, 61.6, 2.4, colG, toneI, 0.85, 16);
+      s += cyl(34, 21.5, 61.6, 64.2, 2.4, colA, toneI, 0.85, 16);
+      s += cyl(34, 21.5, 64.2, 66.8, 2.4, colR, toneI, 0.85, 16);
+      s += cyl(34, 21.5, 66.8, 67.8, 2.5, DARK, toneI, 0.8, 16);
+      return act('plc', s);
+    }
+
+    // 9. Estación SCADA / HMI (x=80..116, y=12..31, z=4..50)
+    function renderSCADAStation(sc, palMat, kXr) {
+      let s = '';
+      // Consola base (x=80..116, y=13..30, z=4..27)
+      const dx0 = 80, dx1 = 116, dy0 = 13, dy1 = 30, dz0 = 4, dz1 = 27;
+      const deskPts = ptsOfBox(dx0, dy0, dz0, dx1, dy1, dz1);
+
+      const renderGatewayInternals = () => {
+        let ins = '';
+        // Switch Industrial Ethernet (x=83..96, z=7..14)
+        ins += box(83, 16, 7.5, 96, 26, 13.5, M_BLUE, toneI, 0.8);
+        // Servidor Gateway OPC-UA / Historian SCADA (x=99..113, z=7..23)
+        ins += box(99, 16, 7.5, 113, 27, 23.0, DARK, toneI, 0.85);
+        ins += rod([96, 21, 10.5], [99, 21, 10.5], 0.65, M_BRASS, toneI, 0.6, 0.65, 8);
+        return ins;
+      };
+
+      if (kXr <= 0.02) {
+        s += box(dx0, dy0, dz0, dx1, dy1, dz1, DARK, tone, 1.0);
+        // Repisa teclado (y=26..30.6, z=24.8..27)
+        s += box(84, 25.5, 24.8, 112, 30.8, 27.0, M_STEEL, toneI, 0.85);
+        if (vis([0, 1, 0])) {
+          s += txY(98, dy1 + 0.14, 15.5, 'SCADA / HMI', 2.2, '#f4b829', 800);
+        }
+        s += hullInk(deskPts, 1.7);
+      } else {
+        const nearA = 1 - 0.78 * kXr;
+        s += boxFarFaces(dx0, dy0, dz0, dx1, dy1, dz1, DARK, 0.44 * kXr);
+        s += `<g opacity="${f(kXr)}">${renderGatewayInternals()}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(dx0, dy0, dz0, dx1, dy1, dz1, DARK, tone, 0.95)}</g>`;
+        s += box(84, 25.5, 24.8, 112, 30.8, 27.0, M_STEEL, toneI, 0.8);
+        s += hullInk(deskPts, 1.7);
+      }
+
+      // Pedestal y Monitor SCADA (x=82..114, y=18..25, z=27..49)
+      s += box(95, 19.5, 27, 101, 23.5, 31.2, M_STEEL, toneI, 0.85);
+      const mx0 = 82, mx1 = 114, my0 = 18, my1 = 25, mz0 = 31.2, mz1 = 49.0;
+      const monPts = ptsOfBox(mx0, my0, mz0, mx1, my1, mz1);
+      if (kXr <= 0.02) {
+        s += box(mx0, my0, mz0, mx1, my1, mz1, palMat, tone, 1.0);
+      } else {
+        const nearA = 1 - 0.72 * kXr;
+        s += boxFarFaces(mx0, my0, mz0, mx1, my1, mz1, palMat, 0.42 * kXr);
+        s += `<g opacity="${f(kXr)}">${box(85, 20, 34, 111, 23, 46, matOf('#4fa36a'), toneI, 0.75)}</g>`;
+        s += `<g opacity="${f(nearA)}">${box(mx0, my0, mz0, mx1, my1, mz1, palMat, tone, 0.9)}</g>`;
+      }
+
+      // Pantalla gráfica viva en cara frontal (+y = 25)
+      if (vis([0, 1, 0])) {
+        const sx0 = 83.8, sx1 = 112.2, sz0 = 32.8, sz1 = 47.2, sy = my1 + 0.14;
+        s += shape([[sx0, sy, sz0], [sx1, sy, sz0], [sx1, sy, sz1], [sx0, sy, sz1]], M_SCREEN.m, 0.9);
+        const stTxt = sc.eStop ? 'E-STOP' : (sc.marginMs >= 0 ? 'RUN OK' : 'FUGA !');
+        const stCol = sc.eStop ? '#ff8b80' : (sc.marginMs >= 0 ? '#8af0ae' : '#f4b829');
+        s += txY(98, sy + 0.12, 43.2, stTxt, 2.7, stCol, 800);
+
+        // Barra gráfica de eficiencia de captura dentro de la pantalla SCADA
+        const barW = 22.0 * (sc.captureEff / 100);
+        s += shape([[87, sy + 0.1, 38.6], [109, sy + 0.1, 38.6], [109, sy + 0.1, 41.0], [87, sy + 0.1, 41.0]], '#2d4039', 0.6);
+        if (barW > 0.3) {
+          s += shape([[87, sy + 0.16, 38.7], [87 + barW, sy + 0.16, 38.7], [87 + barW, sy + 0.16, 40.9], [87, sy + 0.16, 40.9]], stCol, 0.4);
+        }
+        s += txY(98, sy + 0.12, 34.4, `CAP ${sc.captureEff.toFixed(0)}%  ${sc.tRespMs}ms`, 1.75, '#fbfaf3', 700);
+      }
+
+      // Parte trasera del monitor (y = 18) con aletas de refrigeración y puerto
+      if (vis([0, -1, 0])) {
+        s += shape([[92, my0 - 0.12, 35], [104, my0 - 0.12, 35], [104, my0 - 0.12, 45], [92, my0 - 0.12, 45]], DARK.m, 0.8);
+        s += txNegY(98, my0 - 0.24, 38.5, 'OPC-UA', 2.1, '#fbfaf3', 800);
+      }
+      s += hullInk(monPts, 1.7);
+      return act('scada', s);
+    }
+
+    // 10. Bus Industrial OPC-UA / Modbus y Cableado de Campo (en canaletas y resaltado en Rayos X)
+    function renderBusSegment(x0, y0, x1, y1, colMat, labelStr, kXr, isActive) {
+      let s = '';
+      // Canaleta protectora baja
+      s += box(x0, y0, 4.05, x1, y1, 5.2, DARK, toneI, 0.65);
+      // Tubería / cable de datos industrial encima
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      const alongX = (x1 - x0) >= (y1 - y0);
+      const aPt = alongX ? [x0 + 0.2, my, 5.8] : [mx, y0 + 0.2, 5.8];
+      const bPt = alongX ? [x1 - 0.2, my, 5.8] : [mx, y1 - 0.2, 5.8];
+      const activeMat = (kXr > 0.05 && isActive) ? M_BLUE : colMat;
+      s += rod(aPt, bPt, kXr > 0.05 ? 0.95 : 0.72, activeMat, toneI, 0.7, kXr > 0.05 ? 0.95 : 0.72, 10);
+      if (kXr > 0.1 && vis([0, 0, 1]) && labelStr) {
+        s += txTop(mx, my, 7.1, labelStr, 1.9, isActive ? '#21487a' : '#6c6558', 800);
+      }
+      return act('scada', s);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeScadaScene(st, palMat) {
+      const kXr = ease(st.xr || 0);
+      const sc = computeScada(st);
+      const dyn = getDynState(st, sc);
+
+      let s = '';
+      // 1. Plataforma base
+      s += board(...SC_BRD, BOARD);
+
+      // 2. Sombras proyectadas al tablero (recortadas a SC_BTOP)
+      const shadows = [
+        ptsOfBox(4.5, 47, 4, 11.5, 61, 24.8),
+        ptsOfBox(12, 47, 4, 104, 61, 18.0),
+        ptsOfBox(40, 42, 4, 50, 66, 42),
+        ptsOfBox(61, 35, 4, 71, 46.5, 25.5),
+        ptsOfBox(59, 61.5, 4, 73, 77.5, 17.5),
+        ptsOfBox(105, 47, 4, 122, 61, 15.8),
+        ptsOfBox(16, 12, 4, 52, 31, 67),
+        ptsOfBox(80, 13, 4, 116, 30, 49),
+      ];
+      s += clipTo(SC_BTOP, shadows.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Marcas de piso técnico (después de sombras, z=4.04)
+      s += fill(pd(on(PZ(4.04), rectUV(10, 44, 124, 64))), '#e7e2d5');
+      s += line([[10, 44, 4.06], [124, 44, 4.06], [124, 64, 4.06], [10, 64, 4.06], [10, 44, 4.06]], 0.75);
+      s += fill(pd(on(PZ(4.04), rectUV(57, 64, 75, 79))), '#eedfd7');
+      s += line([[57, 64, 4.06], [75, 64, 4.06], [75, 79, 4.06], [57, 79, 4.06], [57, 64, 4.06]], 0.75);
+
+      // 4. Piezas 3D estrictamente disjuntas ordenadas por profundidad 360°
+      const sceneParts = [
+        // Gabinete PLC modular
+        {
+          box: [[16, 12, 4], [52, 31, 56]],
+          svg: renderPLCCabinet(sc, dyn, palMat, kXr),
+        },
+        // Seta roja E-STOP frontal del gabinete PLC (disjunta en y: 31.1..35.2)
+        {
+          box: [[21.5, 31.1, 19.5], [33.5, 35.3, 30]],
+          svg: renderEStopButton(sc),
+        },
+        // Baliza tricolor superior (disjunta en z: 56..68)
+        {
+          box: [[31, 18.5, 56], [37, 24.5, 68]],
+          svg: renderBeaconTower(sc),
+        },
+        // Bus OPC-UA / Modbus entre Gabinete PLC (x=52) y Estación SCADA (x=80)
+        {
+          box: [[52.2, 19.5, 4], [79.8, 23.5, 7.2]],
+          svg: renderBusSegment(52.2, 19.5, 79.8, 23.5, M_BLUE, 'OPC-UA', kXr, !sc.eStop),
+        },
+        // Estación SCADA / HMI
+        {
+          box: [[80, 12, 4], [116, 31, 50]],
+          svg: renderSCADAStation(sc, palMat, kXr),
+        },
+        // Cableado de sensores PLC (y=31.2) -> Arco Sensores (y=41.8)
+        {
+          box: [[43.0, 31.2, 4], [47.0, 41.8, 7.0]],
+          svg: renderBusSegment(43.0, 31.2, 47.0, 41.8, M_AMBER, 'I/O 24V', kXr, !sc.eStop),
+        },
+        // Cableado actuador Q0.1: esquina x=52.2..60.8, y=34..38 -> Desviador
+        {
+          box: [[52.2, 34.5, 4], [60.8, 38.5, 7.0]],
+          svg: renderBusSegment(52.2, 34.5, 60.8, 38.5, M_COPPER, 'Q0.1', kXr, sc.q01),
+        },
+        // Alimentador de entrada (x=4..11.5)
+        {
+          box: [[4, 46, 4], [11.5, 62, 25]],
+          svg: renderInfeedStation(sc, palMat),
+        },
+        // Cama de banda transportadora (z=4..18)
+        {
+          box: [[12, 47, 4], [104, 61, 18]],
+          svg: renderConveyorBed(sc, dyn, kXr),
+        },
+        // Guías laterales de banda (z=18..20.4, disjuntas en y respecto a piezas)
+        {
+          box: [[12, 47.0, 18], [60.5, 48.2, 20.4]],
+          svg: box(12, 47.0, 18, 60.5, 48.2, 20.4, M_STEEL, toneI, 0.7),
+        },
+        {
+          box: [[71.5, 47.0, 18], [104, 48.2, 20.4]],
+          svg: box(71.5, 47.0, 18, 104, 48.2, 20.4, M_STEEL, toneI, 0.7),
+        },
+        {
+          box: [[12, 59.8, 18], [58, 61.0, 20.4]],
+          svg: box(12, 59.8, 18, 58, 61.0, 20.4, M_STEEL, toneI, 0.7),
+        },
+        {
+          box: [[74, 59.8, 18], [104, 61.0, 20.4]],
+          svg: box(74, 59.8, 18, 104, 61.0, 20.4, M_STEEL, toneI, 0.7),
+        },
+        // Arco de sensores: pilares delgados disjuntos en y + cabezales + puente superior en z
+        {
+          box: [[42.5, 42, 4], [47.5, 46.5, 30]],
+          svg: act('sensors', box(42.5, 42, 4, 47.5, 46.5, 30, DARK, tone, 0.95)),
+        },
+        {
+          box: [[42.5, 61.5, 4], [47.5, 66, 30]],
+          svg: act('sensors', box(42.5, 61.5, 4, 47.5, 66, 30, DARK, tone, 0.95)),
+        },
+        {
+          box: [[41.5, 48.5, 27.1], [48.5, 59.5, 30]],
+          svg: renderSensorHeads(dyn),
+        },
+        {
+          box: [[40, 42, 30], [50, 66, 43]],
+          svg: renderSensorBridge(sc, dyn, palMat, kXr),
+        },
+        // Haces ópticos de sensores (z=22..27.0)
+        {
+          box: [[43.5, 49.0, 22.0], [46.5, 59.0, 27.0]],
+          svg: renderSensorBeams(dyn, kXr),
+        },
+        // Pedestal y cilindro desviador Q0.1 (y=35..46.5)
+        {
+          box: [[61, 35, 4], [71, 46.5, 27.2]],
+          svg: renderDiverterStand(sc, dyn, palMat, kXr),
+        },
+        // Paleta móvil del pistón (disjunta en y respecto a piezas en rampa y cilindro)
+        {
+          box: [[62.4, 46.5, 18.4], [69.6, 47.4 + dyn.pistonExt * 10.2 + 1.8, 23.6]],
+          svg: renderDiverterPaddle(dyn, palMat),
+        },
+        // Rampa y tolva de rechazo (y=61.5..78)
+        {
+          box: [[58.5, 61.5, 4], [73.5, 78, 18]],
+          svg: renderRejectChute(sc),
+        },
+        // Salida OK (x=105..123)
+        {
+          box: [[105, 47, 4], [122, 61, 16.5]],
+          svg: renderOkOutputBin(sc, dyn),
+        },
+      ];
+
+      // Agregar cada pieza dinámica con su caja 3D exacta
+      for (const pc of dyn.pieces) {
+        const ph = pc.kind === 'altura_err' ? 7.6 : 4.4;
+        sceneParts.push({
+          box: [[pc.x - 3.1, pc.y - 3.0, pc.z], [pc.x + 3.1, pc.y + 3.0, pc.z + ph]],
+          svg: renderConveyorPiece(pc, kXr),
+        });
+      }
+
+      s += byDepth(sceneParts);
+      return s;
+    }
+
+    /* ---------- Estado Inicial ---------- */
+    const initState = {
+      pal: 'cobalt',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      vel_ppm: 60,
+      scan_ms: 140,
+      def_pct: 10,
+      e_stop: false,
+      sample_type: 'ok',
+      burstActive: false,
+      burstT: 0,
+    };
+
+    let ui = null;
+
+    /* ---------- Diagramas SVG Duales Vivos (viewBox="0 0 740 248") ---------- */
+    function buildLiveDiagrams(st) {
+      const sc = computeScada(st);
+      const dyn = getDynState(st, sc);
+
+      const c24V = '#24573e';
+      const cOff = '#a8a092';
+      const cAlert = '#c8281e';
+
+      const wRung1Mid = sc.i03 ? c24V : cAlert;
+      const wRung2A = sc.i03 ? c24V : cAlert;
+      const wRung2B = (sc.i03 && sc.i00) ? c24V : cOff;
+      const wOrTop = (sc.i03 && sc.i00 && sc.i01) ? c24V : cOff;
+      const wOrBot = (sc.i03 && sc.i00 && sc.i02) ? c24V : cOff;
+      const wOrOut = (sc.i03 && sc.i00 && (sc.i01 || sc.i02)) ? c24V : cOff;
+      const wQ01 = sc.q01 ? c24V : ((sc.i01 || sc.i02) && !sc.eStop && sc.marginMs < 0 ? cAlert : cOff);
+
+      const drawContact = (cx, cy, label, isClosed, isNC = false) => {
+        const strokeCol = isNC ? (isClosed ? c24V : cAlert) : (isClosed ? c24V : '#6c6558');
+        return `
+          <rect x="${cx - 12}" y="${cy - 9}" width="24" height="18" fill="#fbf9f3"/>
+          <line x1="${cx - 12}" y1="${cy}" x2="${cx - 5}" y2="${cy}" stroke="${strokeCol}" stroke-width="1.8"/>
+          <line x1="${cx + 5}" y1="${cy}" x2="${cx + 12}" y2="${cy}" stroke="${strokeCol}" stroke-width="1.8"/>
+          <line x1="${cx - 5}" y1="${cy - 7}" x2="${cx - 5}" y2="${cy + 7}" stroke="${strokeCol}" stroke-width="2.1"/>
+          <line x1="${cx + 5}" y1="${cy - 7}" x2="${cx + 5}" y2="${cy + 7}" stroke="${strokeCol}" stroke-width="2.1"/>
+          ${isNC ? `<line x1="${cx - 6}" y1="${cy + 6}" x2="${cx + 6}" y2="${cy - 6}" stroke="${strokeCol}" stroke-width="1.5"/>` : ''}
+          <circle cx="${cx}" cy="${cy - 12}" r="2.2" fill="${isClosed ? '#43c25c' : (isNC ? '#e2483d' : '#ccc5b6')}" stroke="#231e16" stroke-width="0.6"/>
+          <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" font-weight="700" fill="#231e16">${label}</text>
+        `;
+      };
+
+      const drawCoil = (cx, cy, name, subLbl, isOn, colWarn = false) => {
+        const col = isOn ? c24V : (colWarn ? cAlert : '#6c6558');
+        return `
+          <circle cx="${cx}" cy="${cy}" r="10" fill="${isOn ? '#e7efe9' : (colWarn ? '#f6e7e2' : '#fbf9f3')}" stroke="${col}" stroke-width="1.9"/>
+          <text x="${cx}" y="${cy + 2.8}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" font-weight="800" fill="${col}">${name}</text>
+          <text x="${cx}" y="${cy + 18}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="${col}">${subLbl}</text>
+        `;
+      };
+
+      /* Panel Derecho (x: 374..730): Cronograma Tiempo Real y Telemetría SCADA */
+      const barX0 = 392;
+      const barMaxW = 316;
+      const scaleMs = Math.max(sc.tWindowMs, sc.tRespMs, 420) * 1.12;
+      const wWin = clampNum((sc.tWindowMs / scaleMs) * barMaxW, 18, barMaxW);
+      const wScan1 = (sc.scanMs / scaleMs) * barMaxW;
+      const wScan2 = (sc.scanMs / scaleMs) * barMaxW;
+      const wValve = (40 / scaleMs) * barMaxW;
+      const wResp = wScan1 + wScan2 + wValve;
+      const xWinEnd = barX0 + wWin;
+
+      const respOk = sc.marginMs >= 0 && !sc.eStop;
+      const scanFill = respOk ? '#4eb37c' : '#d6453a';
+      const scanLight = respOk ? '#93d3b0' : '#f18c7e';
+      const valveFill = respOk ? '#3b74b8' : '#8c2a19';
+
+      const statusBannerBg = sc.eStop ? '#f6e7e2' : (sc.marginMs >= 0 ? '#e7efe9' : '#f6e7e2');
+      const statusBannerInk = sc.eStop ? '#8c2a19' : (sc.marginMs >= 0 ? '#24573e' : '#8c2a19');
+      const statusBannerTxt = sc.eStop
+        ? 'E-STOP ACTIVO · LÍNEA DETENIDA (Q0.0 = OFF, Q0.1 = OFF)'
+        : (sc.marginMs >= 0
+          ? `SIN ESCAPES · MARGEN +${Math.round(sc.marginMs)} ms (CAPTURA 100%)`
+          : `FUGA DE PIEZAS · DESBORDE ${Math.abs(Math.round(sc.marginMs))} ms (${sc.escapedPct.toFixed(2)}% ESCAPE)`);
+
+      const badgeText = sc.eStop
+        ? 'Paro E-STOP NC activo · Q0.0=0 · Q0.1=0'
+        : (sc.marginMs >= 0
+          ? `Sin escapes ✓ · Latencia ${sc.tRespMs} ms ≤ Ventana ${sc.tWindowMs.toFixed(0)} ms`
+          : `Fuga activa · ${sc.tRespMs} ms > ${sc.tWindowMs.toFixed(0)} ms (${sc.escapedPct.toFixed(2)}% escape)`);
+      const badgeCls = (!sc.eStop && sc.marginMs >= 0) ? 'scada-extra-badge' : 'scada-extra-badge warn';
+
+      return `
+        <div class="scada-extra-head">
+          <span class="scada-extra-title">Lógica <span style="text-transform:none">Ladder I/O</span> &amp; Cronograma Tiempo Real (<span style="text-transform:none">2·Scan + 40 ms vs. T_win</span>)</span>
+          <span class="${badgeCls}">${badgeText}</span>
+        </div>
+
+        <svg class="scada-svg" viewBox="0 0 740 248" role="img" aria-label="Diagrama Ladder IEC 61131-3 en vivo a la izquierda y cronograma de latencia PLC versus ventana de expulsión a la derecha">
+
+          <!-- PANEL IZQUIERDO: Diagrama Ladder + Ciclo PLC (x: 10..360) -->
+          <rect x="10" y="8" width="350" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="#231e16">DIAGRAMA LADDER EN VIVO (I/O)</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="600" fill="#6c6558">Pieza prueba: ${sampleLabel(sc.sampleType)} · ${dyn.inBurst ? 'RÁFAGA' : 'TEST'}</text>
+
+          <!-- Rieles L1 (+24V) y 0V -->
+          <text x="24" y="47" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#24573e">+24V</text>
+          <text x="344" y="47" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#6c6558">0V</text>
+          <line x1="24" y1="50" x2="24" y2="148" stroke="#24573e" stroke-width="2.4"/>
+          <line x1="344" y1="50" x2="344" y2="148" stroke="#6c6558" stroke-width="2.0"/>
+
+          <!-- PELDAÑO 1 (y=68): I0.3 (E-STOP NC) -> Q0.0 Motor Banda -->
+          <line x1="24" y1="68" x2="78" y2="68" stroke="${c24V}" stroke-width="2.0"/>
+          <line x1="78" y1="68" x2="344" y2="68" stroke="${wRung1Mid}" stroke-width="2.0" ${sc.i03 ? '' : 'stroke-dasharray="4 3"'}/>
+          ${drawContact(78, 68, 'I0.3 NC', sc.i03, true)}
+          <text x="190" y="62" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="${wRung1Mid}">Peldaño 1 · Arranque seguro banda</text>
+          ${drawCoil(304, 68, 'Q0.0', sc.q00 ? 'MOTOR ON' : 'OFF', sc.q00, sc.eStop)}
+
+          <!-- PELDAÑO 2 (y=114): I0.3 · I0.0 · (I0.1 || I0.2) · T_win -> Q0.1 Pistón -->
+          <line x1="24" y1="114" x2="54" y2="114" stroke="${c24V}" stroke-width="2.0"/>
+          <line x1="54" y1="114" x2="100" y2="114" stroke="${wRung2A}" stroke-width="2.0"/>
+          <line x1="100" y1="114" x2="134" y2="114" stroke="${wRung2B}" stroke-width="2.0"/>
+          <!-- Rama OR paralela I0.1 (y=94) / I0.2 (y=138) con amplio espacio -->
+          <line x1="134" y1="94" x2="134" y2="138" stroke="${wRung2B}" stroke-width="1.8"/>
+          <line x1="134" y1="94" x2="168" y2="94" stroke="${wRung2B}" stroke-width="1.8"/>
+          <line x1="168" y1="94" x2="202" y2="94" stroke="${wOrTop}" stroke-width="1.8"/>
+          <line x1="134" y1="138" x2="168" y2="138" stroke="${wRung2B}" stroke-width="1.8"/>
+          <line x1="168" y1="138" x2="202" y2="138" stroke="${wOrBot}" stroke-width="1.8"/>
+          <line x1="202" y1="94" x2="202" y2="138" stroke="${wOrOut}" stroke-width="1.8"/>
+          <line x1="202" y1="114" x2="246" y2="114" stroke="${wOrOut}" stroke-width="2.0"/>
+          <line x1="246" y1="114" x2="344" y2="114" stroke="${wQ01}" stroke-width="2.0" ${sc.q01 ? '' : 'stroke-dasharray="4 3"'}/>
+
+          ${drawContact(54, 114, 'I0.3', sc.i03, true)}
+          ${drawContact(100, 114, 'I0.0', sc.i00, false)}
+          ${drawContact(168, 94, 'I0.1', sc.i01, false)}
+          ${drawContact(168, 138, 'I0.2', sc.i02, false)}
+          ${drawContact(246, 114, 'T_win', sc.marginMs >= 0, false)}
+          ${drawCoil(304, 114, 'Q0.1', sc.q01 ? 'DISPARO' : (sc.marginMs < 0 && (sc.i01 || sc.i02) ? 'TARDE!' : 'OFF'), sc.q01, !sc.eStop && (sc.i01 || sc.i02) && sc.marginMs < 0)}
+          <text x="246" y="96" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" font-weight="700" fill="${wOrOut}">Peldaño 2</text>
+
+          <!-- Regla y Ciclo de Escaneo PLC (3 Fases) -->
+          <line x1="20" y1="162" x2="350" y2="162" stroke="#d4cec0" stroke-width="0.9"/>
+          <text x="20" y="176" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">CICLO DE ESCANEO PLC (SCAN = ${sc.scanMs} ms)</text>
+
+          <rect x="20" y="185" width="96" height="32" rx="3" fill="#e7efe9" stroke="#24573e" stroke-width="1"/>
+          <text x="68" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#24573e">1. LEER I/O</text>
+          <text x="68" y="211" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" fill="#231e16">I0.0..I0.3</text>
+
+          <line x1="116" y1="201" x2="132" y2="201" stroke="#231e16" stroke-width="1.3"/>
+          <polygon points="132,201 127,198 127,204" fill="#231e16"/>
+
+          <rect x="134" y="185" width="98" height="32" rx="3" fill="#fbf4df" stroke="#8f6719" stroke-width="1"/>
+          <text x="183" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#8f6719">2. EJEC. LADDER</text>
+          <text x="183" y="211" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" fill="#231e16">Peldaños 1–2</text>
+
+          <line x1="232" y1="201" x2="248" y2="201" stroke="#231e16" stroke-width="1.3"/>
+          <polygon points="248,201 243,198 243,204" fill="#231e16"/>
+
+          <rect x="250" y="185" width="98" height="32" rx="3" fill="#e9eff8" stroke="#3b74b8" stroke-width="1"/>
+          <text x="299" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#21487a">3. ESCRIBIR Q</text>
+          <text x="299" y="211" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" fill="#231e16">Q0.0 &amp; Q0.1</text>
+
+          <text x="185" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="#6c6558">Peor caso entrada: 2 × ${sc.scanMs} ms + 40 ms válvula = ${sc.tRespMs} ms</text>
+
+          <!-- PANEL DERECHO: Cronograma Tiempo Real + Telemetría SCADA (x: 374..730) -->
+          <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="386" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="#231e16">CRONOGRAMA TIEMPO REAL vs. VENTANA</text>
+          <text x="386" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="600" fill="#6c6558">Ritmo ${sc.velPpm} pzas/min (${sc.tPieceMs.toFixed(0)} ms/pza) · Captura ${sc.captureEff.toFixed(1)}%</text>
+
+          <!-- Barra 1: Ventana disponible T_win -->
+          <text x="${barX0}" y="58" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#21487a">Ventana disponible T_win (28% ciclo)</text>
+          <rect x="${barX0}" y="64" width="${barMaxW}" height="24" rx="2" fill="#efebe0" stroke="#d4cec0" stroke-width="0.8"/>
+          <rect x="${barX0}" y="64" width="${wWin.toFixed(1)}" height="24" rx="2" fill="#5a82c6" stroke="#21487a" stroke-width="1"/>
+
+          <!-- Barra 2: Respuesta PLC + Válvula (2*Scan + 40 ms) -->
+          <text x="${barX0}" y="106" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="${respOk ? '#24573e' : '#8c2a19'}">Respuesta peor caso (2 × Scan + 40 ms)</text>
+          <rect x="${barX0}" y="112" width="${barMaxW}" height="24" rx="2" fill="#efebe0" stroke="#d4cec0" stroke-width="0.8"/>
+          <rect x="${barX0}" y="112" width="${wScan1.toFixed(1)}" height="24" fill="${scanFill}" stroke="#231e16" stroke-width="0.8"/>
+          <rect x="${(barX0 + wScan1).toFixed(1)}" y="112" width="${wScan2.toFixed(1)}" height="24" fill="${scanLight}" stroke="#231e16" stroke-width="0.8"/>
+          <rect x="${(barX0 + wScan1 + wScan2).toFixed(1)}" y="112" width="${wValve.toFixed(1)}" height="24" fill="${valveFill}" stroke="#231e16" stroke-width="0.8"/>
+
+          <!-- Línea límite vertical de T_win (debajo de las etiquetas de valor para que su halo quede limpio) -->
+          <line x1="${xWinEnd.toFixed(1)}" y1="61" x2="${xWinEnd.toFixed(1)}" y2="144" stroke="#231e16" stroke-width="1.4" stroke-dasharray="3 2.5"/>
+          <text x="${xWinEnd.toFixed(1)}" y="154" text-anchor="${xWinEnd > 660 ? 'end' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.4" font-weight="800" fill="#231e16">Límite T_win</text>
+
+          <text x="${(barX0 + Math.min(barMaxW - 8, wWin + 6)).toFixed(1)}" y="79" text-anchor="${wWin > barMaxW - 60 ? 'end' : 'start'}" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="${wWin > barMaxW - 60 ? '#fbfaf3' : '#21487a'}" paint-order="stroke" stroke="${wWin > barMaxW - 60 ? '#21487a' : '#efebe0'}" stroke-width="3.5">${sc.tWindowMs.toFixed(0)} ms</text>
+          <text x="${(barX0 + Math.min(barMaxW - 8, wResp + 6)).toFixed(1)}" y="127" text-anchor="${wResp > barMaxW - 64 ? 'end' : 'start'}" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="${wResp > barMaxW - 64 ? '#fbfaf3' : (respOk ? '#24573e' : '#8c2a19')}" paint-order="stroke" stroke="${wResp > barMaxW - 64 ? '#8c2a19' : '#efebe0'}" stroke-width="3.8">${sc.tRespMs} ms</text>
+
+          <!-- Telemetría SCADA 3 cajas -->
+          <line x1="386" y1="162" x2="718" y2="162" stroke="#d4cec0" stroke-width="0.9"/>
+          <rect x="386" y="169" width="104" height="33" rx="3" fill="#f3efe5" stroke="#d4cec0" stroke-width="0.9"/>
+          <text x="438" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">PROD. CONFORME</text>
+          <text x="438" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${sc.goodRatePpm.toFixed(1)} p/min</text>
+
+          <rect x="498" y="169" width="104" height="33" rx="3" fill="#f3efe5" stroke="#d4cec0" stroke-width="0.9"/>
+          <text x="550" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">DEFECTO ENTRADA</text>
+          <text x="550" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${sc.defPct}%</text>
+
+          <rect x="610" y="169" width="108" height="33" rx="3" fill="#f3efe5" stroke="#d4cec0" stroke-width="0.9"/>
+          <text x="664" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">FUGA A CLIENTE</text>
+          <text x="664" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="${sc.escapedPct > 0.01 ? '#8c2a19' : '#24573e'}">${sc.escapedPct.toFixed(2)}%</text>
+
+          <!-- Sello inferior SCADA -->
+          <rect x="386" y="209" width="332" height="23" rx="3" fill="${statusBannerBg}" stroke="${statusBannerInk}" stroke-width="1"/>
+          <text x="552" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="${statusBannerInk}">${statusBannerTxt}</text>
+        </svg>
+
+        <div class="scada-check-strip">
+          <div class="scada-check-pill ${(!sc.eStop && sc.marginMs >= 0) ? 'ok' : 'warn'}">
+            <strong>Determinismo <span class="sym">PLC vs. Ventana</span></strong>
+            2×${sc.scanMs} + 40 = ${sc.tRespMs} ms frente a T_win = ${sc.tWindowMs.toFixed(0)} ms · ${sc.eStop ? 'Paro E-STOP activo' : (sc.marginMs >= 0 ? `Margen +${Math.round(sc.marginMs)} ms ✓` : `Desborde ${Math.abs(Math.round(sc.marginMs))} ms`)}
+          </div>
+          <div class="scada-check-pill">
+            <strong>Estado Tabla <span class="sym">I/O (OPC-UA)</span></strong>
+            I0.0=${+sc.i00} · I0.1=${+sc.i01} · I0.2=${+sc.i02} · I0.3=${+sc.i03} → Q0.0=${+sc.q00} · Q0.1=${+sc.q01}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's9_03_scada',
+      semester: 'Semestre 9–10 · Proyectos e Industria 4.0',
+      stepLabel: 'Pieza 3 de 3',
+      title: 'Automatización Industrial: PLC, Sensores y SCADA',
+      subtitle: 'Sincroniza el tiempo de escaneo del PLC con la velocidad de banda, valida la lógica Ladder de sensores I/O y protege la celda con Paro de Emergencia cableado.',
+      intuition: 'Un PLC no responde instantáneamente: lee entradas (I/O), ejecuta el diagrama Ladder y actualiza salidas en ciclos finitos (Scan). En el peor caso tarda 2·Scan + actuador; si ese tiempo supera la ventana física de la pieza frente al pistón, el rechazo llega tarde y el defecto escapa al cliente.',
+      prev: { label: 'Pieza 20 · Confiabilidad y Curva P-F', href: '02-confiabilidad-mantenimiento.html' },
+      next: null,
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'vel_ppm',
+          label: 'Velocidad de la banda',
+          min: 20, max: 120, step: 10, unit: 'pzas/min',
+          format: val => `${Math.round(val)} pzas/min`,
+        },
+        {
+          key: 'scan_ms',
+          label: 'Ciclo de escaneo PLC (Scan)',
+          min: 10, max: 200, step: 10, unit: 'ms',
+          format: val => `${Math.round(val)} ms`,
+        },
+        {
+          key: 'def_pct',
+          label: 'Tasa entrante defectuosos',
+          min: 2, max: 24, step: 2, unit: '%',
+          format: val => `${Math.round(val)}%`,
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_scan_window',
+          title: 'El ciclo del PLC (Scan Time) vs. velocidad de banda',
+          summary: 'Comprueba por qué un tiempo de escaneo lento desborda la ventana física de rechazo.',
+          body: `
+            <p>En el caso base (<code>60 pzas/min</code> → <code>1,000 ms/pieza</code>), la pieza permanece frente al pistón solo el <code>28%</code> del paso: una ventana útil de <strong><code>280 ms</code></strong>.</p>
+            <p>Con <code>Scan = 140 ms</code>, el peor caso de doble lectura más <code>40 ms</code> de electroválvula suma <strong><code>320 ms</code></strong> (<code>−40 ms</code> de margen). La captura cae al <strong><code>87.5%</code></strong> y escapan defectuosas.</p>
+          `,
+          buttonLabel: 'Cargar caso base (Scan = 140 ms con fuga)',
+          apply: (st, uiRef) => {
+            st.vel_ppm = 60;
+            st.scan_ms = 140;
+            st.def_pct = 10;
+            st.e_stop = false;
+            st.sample_type = 'ok';
+            st.burstActive = false;
+            if (uiRef) uiRef.flash('Caso base: T_resp = 320 ms > T_win = 280 ms (87.5% captura)');
+          },
+          challengeTitle: 'Reto 1 · Elimina la fuga por latencia',
+          challengeText: 'Baja el ciclo de escaneo (<code>Scan</code>) hasta lograr un margen de seguridad <strong><code>≥ 60 ms</code></strong> y <strong><code>100%</code> de captura</strong> sin Paro de Emergencia.',
+          check: st => {
+            const sc = computeScada(st);
+            return !sc.eStop && sc.marginMs >= 60 - 1e-6 && sc.captureEff >= 99.9;
+          },
+          feedback: st => {
+            const sc = computeScada(st);
+            return `T_resp=${sc.tRespMs} ms · T_win=${sc.tWindowMs.toFixed(0)} ms · Margen=${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms (req. ≥ +60) · Captura=${sc.captureEff.toFixed(1)}%`;
+          },
+        },
+        {
+          id: 'l2_high_speed',
+          title: 'Industria 4.0 a alta velocidad (≥ 110 pzas/min)',
+          summary: 'Acelerar la banda contrae T_win linealmente y exige PLC de respuesta determinista.',
+          body: `
+            <p>Al duplicar el ritmo de producción de <code>60</code> a <code>120 pzas/min</code>, el período entre piezas baja a <code>500 ms</code> y la ventana útil frente al pistón se reduce a apenas <strong><code>140 ms</code></strong>.</p>
+            <p>Un <code>Scan = 90 ms</code> que funcionaba bien a <code>60 pzas/min</code> ahora produce <code>220 ms &gt; 140 ms</code>. Para sostener alta velocidad sin escapes debes exigir un PLC veloz (<code>Scan ≤ 50 ms</code>).</p>
+          `,
+          buttonLabel: 'Cargar línea media (60 ppm, Scan = 90 ms)',
+          apply: (st, uiRef) => {
+            st.vel_ppm = 60;
+            st.scan_ms = 90;
+            st.def_pct = 10;
+            st.e_stop = false;
+            st.sample_type = 'ok';
+            st.burstActive = false;
+            if (uiRef) uiRef.flash('Ahora sube velocidad ≥ 110 pzas/min y ajusta Scan para 100% captura');
+          },
+          challengeTitle: 'Reto 2 · Cero fugas a alta cadencia',
+          challengeText: 'Lleva la banda a <strong><code>≥ 110 pzas/min</code></strong> y optimiza el ciclo de escaneo (<code>Scan</code>) para mantener un <strong>margen <code>≥ 0 ms</code> y <code>100%</code> de captura</strong> sin E-STOP.',
+          check: st => {
+            const sc = computeScada(st);
+            return !sc.eStop && sc.velPpm >= 110 && sc.marginMs >= -1e-6 && sc.captureEff >= 99.9;
+          },
+          feedback: st => {
+            const sc = computeScada(st);
+            return `Vel=${sc.velPpm} pzas/min (req. ≥ 110) · T_win=${sc.tWindowMs.toFixed(0)} ms · T_resp=${sc.tRespMs} ms · Captura=${sc.captureEff.toFixed(1)}%`;
+          },
+        },
+        {
+          id: 'l3_sensors_q01',
+          title: 'Verificación de sensores y disparo lógico Q0.1',
+          summary: 'Valida la compuerta lógica I0.0 · (I0.1 ‖ I0.2) · T_win en el Peldaño 2 del Ladder.',
+          body: `
+            <p>El arco integra tres tecnologías complementarias: presencia fotoeléctrica (<code>I0.0</code>), detección inductiva metálica (<code>I0.1</code>) y barrera óptica de altura (<code>I0.2</code>).</p>
+            <p>En el Peldaño 2, la bobina del pistón <code>Q0.1</code> solo se energiza si la banda está habilitada (<code>I0.3</code>), hay pieza (<code>I0.0</code>), al menos un sensor de falla dispara (<code>I0.1 ‖ I0.2</code>) y el PLC llega dentro de <code>T_win</code>.</p>
+          `,
+          buttonLabel: 'Cargar línea lista con pieza OK (Scan 60 ms)',
+          apply: (st, uiRef) => {
+            st.vel_ppm = 60;
+            st.scan_ms = 60;
+            st.def_pct = 10;
+            st.e_stop = false;
+            st.sample_type = 'ok';
+            st.burstActive = false;
+            if (uiRef) uiRef.flash('Pulsa "Probar pieza defectuosa (Desviar)" para disparar I0.1/I0.2 → Q0.1');
+          },
+          challengeTitle: 'Reto 3 · Dispara la electroválvula Q0.1',
+          challengeText: 'Carga una pieza con defecto (<strong><code>metal</code> o <code>altura</code></strong>), mantén la banda en marcha y logra disparar correctamente <strong><code>Q0.1 = ON</code></strong>.',
+          check: st => {
+            const sc = computeScada(st);
+            return !sc.eStop && sc.sampleType !== 'ok' && sc.q01 === true;
+          },
+          feedback: st => {
+            const sc = computeScada(st);
+            return `Banda=${sc.eStop ? 'E-STOP' : 'RUN'} · Pieza=${sc.sampleType === 'ok' ? 'OK (carga defecto)' : sc.sampleType} · Ventana=${sc.marginMs >= 0 ? 'OK' : 'DESBORDE'} · Q0.1=${sc.q01 ? 'ON ✓' : 'OFF'}`;
+          },
+        },
+        {
+          id: 'l4_estop_safety',
+          title: 'Seguridad funcional cableada (E-STOP NC)',
+          summary: 'Ante emergencia o rotura de cable, el contacto Normalmente Cerrado corta Q0.0 y Q0.1.',
+          body: `
+            <p>La seta roja <code>E-STOP</code> (entrada <code>I0.3</code>) se cablea en lógica <strong>Normalmente Cerrada (NC)</strong> en serie con ambos peldaños de potencia.</p>
+            <p>Esta arquitectura a prueba de fallos (<em>fail-safe</em>) garantiza que al presionar la seta —o incluso si se corta un conductor de 24V— caen de inmediato el contactor del motor (<code>Q0.0 = OFF</code>) y el solenoide neumático (<code>Q0.1 = OFF</code>).</p>
+          `,
+          buttonLabel: 'Cargar celda activa expulsando falla',
+          apply: (st, uiRef) => {
+            st.vel_ppm = 80;
+            st.scan_ms = 30;
+            st.def_pct = 12;
+            st.e_stop = false;
+            st.sample_type = 'metal_err';
+            st.burstActive = false;
+            if (uiRef) uiRef.flash('Celda activa: pulsa "Paro de Emergencia (E-STOP)" o la seta roja 3D');
+          },
+          challengeTitle: 'Reto 4 · Enclavamiento seguro E-STOP',
+          challengeText: 'Activa el <strong>Paro de Emergencia (<code>E-STOP</code>)</strong> y verifica el corte total de potencia en ambas salidas: <strong><code>Q0.0 = OFF</code> y <code>Q0.1 = OFF</code></strong>.',
+          check: st => {
+            const sc = computeScada(st);
+            return sc.eStop === true && sc.q00 === false && sc.q01 === false;
+          },
+          feedback: st => {
+            const sc = computeScada(st);
+            return `E-STOP=${sc.eStop ? 'ACTIVO ✓' : 'INACTIVO'} · I0.3=${+sc.i03} · Q0.0=${sc.q00 ? 'ON' : 'OFF'} · Q0.1=${sc.q01 ? 'ON' : 'OFF'}`;
+          },
+        },
+      ],
+
+      formulaHTML: st => {
+        const sc = computeScada(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Sincronía Tiempo Real PLC &amp; SCADA</div>
+            <div>Criterio determinista: <code>T_resp = 2·Scan + T_válvula ≤ T_win</code>.</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Cadencia y Ventana de Expulsión (<code>T_win</code>):</strong><br>
+              <code>T_pieza = 60,000 / ${sc.velPpm} = ${sc.tPieceMs.toFixed(0)} ms</code><br>
+              <code>T_win = 0.28 · T_pieza</code> = <strong>${sc.tWindowMs.toFixed(0)} ms</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Latencia Peor Caso (<code>2·Scan + 40 ms</code>):</strong><br>
+              <code>T_resp = 2·(${sc.scanMs} ms) + 40 ms</code> = <strong>${sc.tRespMs} ms</strong><br>
+              <code>Margen = T_win − T_resp = ${sc.tWindowMs.toFixed(0)} − ${sc.tRespMs}</code> = <strong>${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Eficiencia de Captura y Fuga al Cliente:</strong><br>
+              <code>η_captura</code> = <strong>${sc.captureEff.toFixed(1)}%</strong> (${sc.eStop ? 'E-STOP detenido' : (sc.marginMs >= 0 ? 'determinista' : 'T_win / T_resp')})<br>
+              <code>% Escape = ${sc.defPct}% · (1 − ${(sc.captureEff / 100).toFixed(3)})</code> = <strong>${sc.escapedPct.toFixed(2)}%</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Ecuaciones Booleanas Ladder (IEC 61131-3):</strong><br>
+              <code>Q0.0 = I0.3</code> → <strong>${sc.q00 ? 'TRUE (Motor RUN)' : 'FALSE (STOP)'}</strong><br>
+              <code>Q0.1 = I0.3 · I0.0 · (I0.1 + I0.2) · [Margen ≥ 0]</code> → <strong>${sc.q01 ? 'TRUE' : 'FALSE'}</strong>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Período Pieza</div>
+              <div class="v">${sc.tPieceMs.toFixed(0)} <span class="sym">ms</span></div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Ventana <span class="sym">T_win</span></div>
+              <div class="v">${sc.tWindowMs.toFixed(0)} <span class="sym">ms</span></div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Tasa Conforme</div>
+              <div class="v">${sc.goodRatePpm.toFixed(1)} <span class="sym">p/min</span></div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Fuga Cliente</div>
+              <div class="v">${sc.escapedPct.toFixed(2)}%</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const sc = computeScada(st);
+        const dyn = getDynState(st, sc);
+        if (sc.eStop) {
+          return `<strong>Paro de Emergencia (E-STOP NC) activo:</strong> el contacto <code>I0.3</code> cayó a <code>0</code>, desenergizando el contactor de banda (<code>Q0.0 = OFF</code>) y bloqueando el solenoide desviador (<code>Q0.1 = OFF</code>). La baliza superior y SCADA reportan estado crítico.`;
+        }
+        if (dyn.inBurst) {
+          return `<strong>Ráfaga de piezas en curso (${Math.round(dyn.burstT * 100)}%):</strong> a <code>${sc.velPpm} pzas/min</code> cada pieza cruza el desviador en <code>${sc.tWindowMs.toFixed(0)} ms</code>. ${sc.marginMs >= 0 ? `Con <code>T_resp=${sc.tRespMs} ms</code>, el pistón <code>Q0.1</code> expulsa a tiempo cada pieza defectuosa hacia la rampa.` : `Con <code>T_resp=${sc.tRespMs} ms</code>, el pistón dispara tarde y los defectos escapan por el extremo OK.`}`;
+        }
+        if (sc.marginMs >= 0) {
+          return `<strong>Celda sincronizada (margen +${Math.round(sc.marginMs)} ms):</strong> la respuesta peor caso del PLC (<code>2×${sc.scanMs} + 40 = ${sc.tRespMs} ms</code>) cabe dentro de la ventana <code>T_win = ${sc.tWindowMs.toFixed(0)} ms</code>, garantizando <strong>100% de captura</strong> de defectuosos${sc.sampleType !== 'ok' ? ` y disparo limpio de <code>Q0.1</code> ante <code>${sampleLabel(sc.sampleType)}</code>` : ''}.`;
+        }
+        return `<strong>Desborde de ventana (−${Math.abs(Math.round(sc.marginMs))} ms):</strong> a <code>${sc.velPpm} pzas/min</code> solo dispones de <code>${sc.tWindowMs.toFixed(0)} ms</code>, pero el PLC tarda <code>${sc.tRespMs} ms</code>. La captura cae a <strong>${sc.captureEff.toFixed(1)}%</strong> y escapa un <strong>${sc.escapedPct.toFixed(2)}%</strong> de piezas defectuosas. Reduce el ciclo <code>Scan</code>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_double_scan',
+          q: '¿Por qué la latencia peor caso de respuesta de un PLC se modela como 2 × Scan + T_válvula y no solo 1 × Scan + T_válvula?',
+          options: [
+            'Porque el PLC ejecuta cada peldaño Ladder dos veces seguidas por seguridad.',
+            'Porque si el flanco del sensor ocurre justo después de la fase de lectura de entradas del ciclo 1, no será leído hasta el ciclo 2 y actuado al final del mismo.',
+            'Porque el bus OPC-UA hacia el monitor SCADA frena la salida Q0.1 del PLC.'
+          ],
+          answer: 1,
+          explain: 'Un ciclo de escaneo lee entradas solo al inicio. Si la pieza entra inmediatamente después de esa lectura, se pierde un ciclo completo de espera más el ciclo que procesa y escribe la salida (hasta 2·Scan).'
+        },
+        {
+          id: 'q2_estop_nc',
+          q: 'En automatización industrial, ¿por qué el circuito de Paro de Emergencia (E-STOP) debe cablearse con contacto Normalmente Cerrado (NC)?',
+          options: [
+            'Por seguridad a prueba de fallos (fail-safe): si se rompe un cable o falla el voltaje de 24V, el circuito se abre igual que al pulsar la seta y detiene Q0.0 y Q0.1.',
+            'Porque los contactos NC consumen la mitad de corriente en la pantalla SCADA.',
+            'Para permitir que la banda siga girando mientras se presiona la seta.'
+          ],
+          answer: 0,
+          explain: 'Si un E-STOP se cableara Normalmente Abierto (NA), un cable cortado o terminal flojo impediría detener la máquina en una emergencia. Con lógica NC, cualquier pérdida de continuidad corta la energía de las salidas.'
+        },
+        {
+          id: 'q3_high_cadence',
+          q: 'Si una línea pasa de 60 a 120 pzas/min (reduciendo T_win a 140 ms) con una electroválvula de 40 ms, ¿cuál es el tiempo máximo de Scan permitido para no perder piezas?',
+          options: [
+            'Scan ≤ 100 ms.',
+            'Scan ≤ 50 ms, ya que 2 × 50 + 40 = 140 ms ≤ T_win.',
+            'Scan ≤ 140 ms.'
+          ],
+          answer: 1,
+          explain: 'Resolviendo 2·Scan + 40 ≤ 140 ms resulta 2·Scan ≤ 100 ms, es decir, Scan ≤ 50 ms. Duplicar la cadencia de la banda recorta a la mitad la tolerancia total de latencia.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Banda transportadora & piezas',
+          role: 'Transporta piezas conformes (verdes) y defectuosas (rojas) bajo el arco de detección a cadencia regulable.',
+          focus: (st, uiRef) => {
+            const sc = computeScada(st);
+            uiRef.camTo(45, 34);
+            uiRef.flash(`Banda: ${sc.velPpm} pzas/min (${sc.tPieceMs.toFixed(0)} ms/pza · T_win=${sc.tWindowMs.toFixed(0)} ms)`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Arco de 3 sensores (I0.0, I0.1, I0.2)',
+          role: 'Combina detección fotoeléctrica de presencia (I0.0), inductiva metálica (I0.1) y barrera óptica de altura (I0.2).',
+          focus: (st, uiRef) => {
+            const sc = computeScada(st);
+            uiRef.camTo(62, 36);
+            uiRef.flash(`Sensores: I0.0=${+sc.i00} · I0.1=${+sc.i01} · I0.2=${+sc.i02} (${sampleLabel(sc.sampleType)})`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Pistón desviador neumático (Q0.1)',
+          role: 'Electroválvula 5/2 (40 ms) y cilindro que expulsa piezas defectuosas hacia la rampa lateral de rechazo.',
+          focus: (st, uiRef) => {
+            const sc = computeScada(st);
+            uiRef.camTo(30, 35);
+            uiRef.flash(`Desviador Q0.1=${sc.q01 ? 'ON' : 'OFF'} · Captura=${sc.captureEff.toFixed(1)}% · Fuga=${sc.escapedPct.toFixed(2)}%`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Gabinete PLC modular & seta E-STOP (I0.3)',
+          role: 'Aloja fuente 24V, CPU, módulos I/O, contactor Q0.0, baliza tricolor y seta NC de seguridad cableada.',
+          focus: (st, uiRef) => {
+            const sc = computeScada(st);
+            uiRef.camTo(42, 32);
+            uiRef.flash(`PLC: Scan=${sc.scanMs} ms · T_resp=${sc.tRespMs} ms · E-STOP=${sc.eStop ? 'ACTIVO' : 'LIBRE'}`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Consola SCADA / HMI & Bus OPC-UA (Rayos X)',
+          role: 'Supervisa OEE, captura y latencias en tiempo real vía OPC-UA/Modbus; Rayos X revela CPU, cilindro y bus.',
+          focus: (st, uiRef) => {
+            const sc = computeScada(st);
+            uiRef.camTo(36, 36);
+            uiRef.setXR(true);
+            uiRef.flash(`Rayos X: CPU PLC, módulos I/O, cilindro Q0.1 y bus OPC-UA → SCADA (${sc.captureEff.toFixed(1)}%)`);
+          }
+        }
+      ],
+    });
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    function drawScadaCallouts(items, boxB) {
+      const pts = [];
+      for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
+      const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const colL = [], colR = [];
+      const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
+      const btn = document.getElementById('btns');
+      const vsetEl = document.querySelector('.cf-host .vset');
+      const wMax = u ? hgt * 1.3 + 12 * k : Math.max(...items.map(it => it.text.length)) * fs * 0.60 + fs * 1.4 + 8 * k;
+      const roomL = xmin - vb.x >= wMax * 0.72, roomR = vb.x + vb.width - xmax >= wMax * 0.72;
+      for (const it of items) {
+        const [px, py] = P(...it.at);
+        ((px < cx && roomL) || !roomR ? colL : colR).push({ ...it, X: px, Y: py });
+      }
+      const topLimit = { [-1]: fs, [1]: fs + 30 * k };
+      if (btn && svgEl.getScreenCTM()) {
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const qPt = new DOMPoint(r.right, r.bottom + 44).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qPt.y > 0 && isFinite(qPt.y)) topLimit[-1] = qPt.y + hgt;
+        }
+      }
+      if (vsetEl && svgEl.getScreenCTM() && getComputedStyle(vsetEl).position === 'absolute') {
+        const rv = vsetEl.getBoundingClientRect();
+        if (rv.width > 0 && rv.height > 0) {
+          const qv = new DOMPoint(rv.left, rv.bottom + 18).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qv.y > 0 && qv.y < vb.y + vb.height * 0.75 && isFinite(qv.y)) topLimit[1] = Math.max(topLimit[1], qv.y + hgt * 0.6);
+        }
+      }
+      let out = '';
+      for (const [colArr, side] of [[colL, -1], [colR, 1]]) {
+        colArr.sort((a, b) => a.Y - b.Y);
+        let yy = -1e9;
+        for (const cIt of colArr) {
+          cIt.py = Math.max(cIt.Y, yy + gap, topLimit[side]);
+          yy = cIt.py;
+        }
+        const shift = colArr.length ? Math.max(0, colArr.reduce((acc, cIt) => acc + cIt.py - cIt.Y, 0) / colArr.length) : 0;
+        const room = colArr.length ? colArr[0].py - topLimit[side] : 0;
+        for (const cIt of colArr) cIt.py -= Math.min(shift, room);
+        for (const cIt of colArr) {
+          cIt.n = ((window.__ln || (window.__ln = {}))[cIt.text] || (__ln[cIt.text] = Object.keys(__ln).length + 1));
+          const wPill = u ? hgt * (cIt.n > 9 ? 1.3 : 1) : cIt.text.length * fs * 0.60 + fs * 1.4;
+          let px = side < 0 ? xmin - 10 * k - wPill / 2 : xmax + 10 * k + wPill / 2;
+          px = Math.max(vb.x + wPill / 2 + 2 * k, Math.min(vb.x + vb.width - wPill / 2 - 2 * k, px));
+          const ex = px - side * wPill / 2;
+          out += `<g class="tag${cIt.on ? ' on' : ''}" data-n="${cIt.n}" data-t="${cIt.text}"><path d="M${f(cIt.X)} ${f(cIt.Y)}L${f(ex + side * -4 * k)} ${f(cIt.py)}L${f(ex)} ${f(cIt.py)}" fill="none" stroke="${INK}" stroke-width="1"/>`
+            + `<circle cx="${f(cIt.X)}" cy="${f(cIt.Y)}" r="${f(1.4 * k)}" fill="${INK}"/>`
+            + `<rect x="${f(px - wPill / 2)}" y="${f(cIt.py - hgt / 2)}" width="${f(wPill)}" height="${f(hgt)}" rx="${f(hgt / 2)}" fill="${cIt.on ? 'var(--accent,#f4b829)' : '#fff4d6'}" stroke="${INK}" stroke-width="1.2"/>`
+            + `<text x="${f(px)}" y="${f(cIt.py + fs * 0.36)}" font-size="${f(fs)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em" fill="${INK}">${u ? cIt.n : cIt.text}</text></g>`;
+        }
+      }
+      return out;
+    }
+
+    function sceneWithXR(st, palMat) {
+      const kXr = ease(st.xr || 0);
+      let s = makeScadaScene(st, palMat);
+      const sc = computeScada(st);
+      const dyn = getDynState(st, sc);
+
+      const items = kXr > 0.6 ? [
+        { at: [31, 21.5, 42], text: 'CPU PLC + I/O 24V', on: !sc.eStop },
+        { at: [45, 54, 34], text: 'ARCO SENSORES I/O', on: dyn.i01Lit || dyn.i02Lit },
+        { at: [66, 41, 22], text: 'CILINDRO Q0.1', on: dyn.q01Lit },
+        { at: [66, 21.5, 6], text: 'BUS OPC-UA / MODBUS', on: !sc.eStop },
+        { at: [102, 22, 16], text: 'GATEWAY SCADA', on: !sc.eStop && sc.marginMs >= 0 },
+      ] : [
+        { at: [34, 31, 45], text: 'GABINETE PLC', on: !sc.eStop },
+        { at: [28, 34, 25], text: 'SETA E-STOP NC', on: sc.eStop },
+        { at: [45, 54, 41], text: 'SENSORES I0.0-I0.2', on: dyn.i01Lit || dyn.i02Lit },
+        { at: [66, 41, 25], text: 'DESVIADOR Q0.1', on: dyn.q01Lit },
+        { at: [98, 25, 41], text: 'CONSOLA SCADA', on: !sc.eStop },
+      ];
+      return s + (items.length ? drawScadaCallouts(items, SC_BOUNDS) : '');
+    }
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '21',
+      turn: 'full',
+      title: 'Celda Automatizada: PLC, Sensores, Desviador y SCADA',
+      credit: false,
+      palette: 'cobalt',
+      size: [SC_W, SC_D, SC_H],
+      center: [68, 42],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const sc = computeScada(st);
+        return `Vel=${sc.velPpm}ppm · Scan=${sc.scanMs}ms · T_resp=${sc.tRespMs}ms vs T_win=${sc.tWindowMs.toFixed(0)}ms · Captura=${sc.captureEff.toFixed(1)}% · ${sc.eStop ? 'E-STOP' : 'RUN'}`;
+      },
+
+      stats: st => {
+        const sc = computeScada(st);
+        return [
+          { label: "LATENCIA <span style='text-transform:none'>PLC</span>", value: `${sc.tRespMs} <span style='text-transform:none'>ms</span>` },
+          { label: 'MARGEN VENTANA', value: `${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} <span style='text-transform:none'>ms</span>`, small: true },
+          { label: 'CAPTURA DEFECTOS', value: `${sc.captureEff.toFixed(1)}%`, small: true },
+          { label: "ESTADO <span style='text-transform:none'>SCADA</span>", value: sc.eStop ? 'E-STOP' : (sc.marginMs >= 0 ? 'ÓPTIMO' : 'FUGA'), small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Probar pieza defectuosa (Desviar)',
+          onClick: (st, uiRef) => {
+            st.burstActive = false;
+            st.burstT = 0;
+            const order = ['ok', 'metal_err', 'altura_err'];
+            st.sample_type = order[(order.indexOf(st.sample_type) + 1) % order.length];
+            const sc = computeScada(st);
+            if (sc.eStop) {
+              uiRef.flash(`Pieza "${sampleLabel(sc.sampleType)}" bajo arco — E-STOP bloquea banda y Q0.1`);
+            } else if (sc.sampleType === 'ok') {
+              uiRef.flash('Pieza OK bajo arco: I0.1=0, I0.2=0 → pasa limpia hacia Salida OK');
+            } else if (sc.q01) {
+              uiRef.flash(`¡Desvío Q0.1 ejecutado! ${sampleLabel(sc.sampleType)} expulsada en ${sc.tRespMs} ms ≤ ${sc.tWindowMs.toFixed(0)} ms`);
+            } else {
+              uiRef.flash(`¡FUGA! ${sampleLabel(sc.sampleType)} detectada, pero ${sc.tRespMs} ms > ${sc.tWindowMs.toFixed(0)} ms`);
+            }
+          },
+        },
+        {
+          label: 'Optimizar PLC (Scan 30 ms)',
+          onClick: (st, uiRef) => {
+            st.scan_ms = 30;
+            const sc = computeScada(st);
+            if (sc.eStop) {
+              uiRef.flash(`Scan bajado a 30 ms (T_resp=100 ms), pero E-STOP sigue enclavado`);
+            } else {
+              uiRef.flash(`PLC optimizado (Scan=30 ms → T_resp=${sc.tRespMs} ms): Margen ${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms · Captura ${sc.captureEff.toFixed(1)}%`);
+            }
+          },
+        },
+        {
+          label: 'Paro de Emergencia (E-STOP)',
+          onClick: (st, uiRef) => {
+            st.e_stop = !st.e_stop;
+            if (st.e_stop) {
+              st.burstActive = false;
+              st.burstT = 0;
+            }
+            const sc = computeScada(st);
+            uiRef.flash(sc.eStop
+              ? 'E-STOP NC ACTIVADO: I0.3=0 → motor Q0.0=OFF y pistón Q0.1=OFF'
+              : `E-STOP liberado: banda en marcha (${sc.velPpm} pzas/min) · Q0.0=ON`);
+          },
+        },
+        {
+          label: 'Simular ráfaga de piezas',
+          onClick: (st, uiRef) => {
+            const sc = computeScada(st);
+            if (sc.eStop) {
+              uiRef.flash('E-STOP activo: libera el Paro de Emergencia para arrancar la banda (Q0.0)');
+              return;
+            }
+            startBurstSim(st, uiRef);
+            uiRef.flash(`Ráfaga a ${sc.velPpm} pzas/min: ${sc.marginMs >= 0 ? 'expulsión precisa Q0.1' : `desborde −${Math.abs(Math.round(sc.marginMs))} ms (fuga)`}`);
+          },
+        },
+      ],
+
+      acts: {
+        conveyor: (st, _el, uiRef) => {
+          const sc = computeScada(st);
+          uiRef.flash(`Banda ${sc.q00 ? 'RUN' : 'STOP'}: ${sc.velPpm} pzas/min · T_pza=${sc.tPieceMs.toFixed(0)} ms · T_win=${sc.tWindowMs.toFixed(0)} ms`);
+        },
+        sensors: (st, _el, uiRef) => {
+          const sc = computeScada(st);
+          uiRef.flash(`Arco sensores: I0.0=${+sc.i00} · I0.1(Metal)=${+sc.i01} · I0.2(Altura)=${+sc.i02}`);
+        },
+        piece: (st, _el, uiRef) => {
+          st.burstActive = false;
+          const order = ['ok', 'metal_err', 'altura_err'];
+          st.sample_type = order[(order.indexOf(st.sample_type) + 1) % order.length];
+          const sc = computeScada(st);
+          uiRef.flash(`Pieza de prueba: ${sampleLabel(sc.sampleType)} · Q0.1=${sc.q01 ? 'ON' : 'OFF'}`);
+        },
+        diverter: (st, _el, uiRef) => {
+          const sc = computeScada(st);
+          uiRef.flash(`Pistón desviador Q0.1=${sc.q01 ? 'DISPARADO' : 'RETRAÍDO'} · Actuación válvula=40 ms · Captura=${sc.captureEff.toFixed(1)}%`);
+        },
+        plc: (st, _el, uiRef) => {
+          const sc = computeScada(st);
+          uiRef.flash(`Gabinete PLC: Scan=${sc.scanMs} ms · Peor caso=${sc.tRespMs} ms · Q0.0=${+sc.q00} Q0.1=${+sc.q01}`);
+        },
+        estop: (st, _el, uiRef) => {
+          st.e_stop = !st.e_stop;
+          if (st.e_stop) st.burstActive = false;
+          const sc = computeScada(st);
+          uiRef.flash(sc.eStop
+            ? 'Seta E-STOP NC pulsada: corte inmediato Q0.0=OFF y Q0.1=OFF'
+            : 'Seta E-STOP restablecida: I0.3=1 → celda habilitada');
+        },
+        scada: (st, _el, uiRef) => {
+          const sc = computeScada(st);
+          uiRef.flash(`SCADA OPC-UA: Captura=${sc.captureEff.toFixed(1)}% · Fuga=${sc.escapedPct.toFixed(2)}% · Margen=${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('vel') && isFinite(+q.get('vel'))) {
+          st.vel_ppm = snapStep(+q.get('vel'), 10, 20, 120);
+        }
+        if (q.has('scan') && isFinite(+q.get('scan'))) {
+          st.scan_ms = snapStep(+q.get('scan'), 10, 10, 200);
+        }
+        if (q.has('def') && isFinite(+q.get('def'))) {
+          st.def_pct = snapStep(+q.get('def'), 2, 2, 24);
+        }
+        if (q.has('estop')) {
+          const ev = q.get('estop').toLowerCase();
+          st.e_stop = (ev === '1' || ev === 'true');
+        }
+        if (q.has('sample')) {
+          const sv = q.get('sample').toLowerCase();
+          if (sv === 'metal' || sv === 'metal_err') st.sample_type = 'metal_err';
+          else if (sv === 'altura' || sv === 'altura_err') st.sample_type = 'altura_err';
+          else if (sv === 'ok') st.sample_type = 'ok';
+        }
+        if (q.has('sim') && isFinite(+q.get('sim'))) {
+          st.burstActive = true;
+          st.burstT = clampNum(+q.get('sim'), 0, 1);
+        }
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const sc = computeScada(st);
+      return `Rayos X activo: CPU PLC + módulos I/O 24V, relevador E-STOP NC, cilindro neumático Q0.1 y bus industrial OPC-UA / Modbus hacia SCADA (${sc.captureEff.toFixed(1)}% captura).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
