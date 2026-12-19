@@ -8,7 +8,7 @@ Funciona de forma directa abriendo los archivos localmente con `file://` (sin se
 
 ---
 
-## Catálogo de Láminas Activas (`Figs. 01–15`)
+## Catálogo de Láminas Activas (`Figs. 01–18`)
 
 ### Semestre 1–2 · Cómo funciona un proceso físico
 Pregunta guía: *¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?*
@@ -60,10 +60,19 @@ Pregunta guía: *¿Cómo hacer fluir una planta rápida, balanceada al ritmo del
 - **Fig. 15 — OEE (6 Grandes Pérdidas), SMED y Capacidad MRP** (`semestre-07/03-oee-smed-mrp.html`)
   Prensa con carro SMED móvil, columnas volumétricas $D \times R \times Q$, cascada de 6 Grandes Pérdidas y meta de entrega MRP.
 
+### Semestre 8 · Inventarios y Cadena
+Pregunta guía: *¿Cuánto pedir, cuándo pedir y cómo coordinar la cadena?*
+
+- **Fig. 16 — EOQ, Punto de Reorden y Stock de Seguridad** (`semestre-08/01-eoq-rop-stock.html`)
+  Silo graduado de ciclo $Q$, sensor óptico de disparo $ROP$, colchón protegido $SS$, balanza anual de costos (Ordenar vs. Mantener) y diente de sierra temporal.
+- **Fig. 17 — Efecto Látigo y Cadena de Suministro** (`semestre-08/02-efecto-latigo.html`)
+  Cadena serial de 4 eslabones (`Minorista → Mayorista → Distribuidor → Fábrica`), torres de amplificación de varianza `BWR`, bus de telemetría POS y series semanales.
+- **Fig. 18 — Diseño de Almacén, Slotting ABC y Picking** (`semestre-08/03-almacen-abc-picking.html`)
+  Almacén isométrico por zonas (`Oro / Media / Fondo`), pallets reubicables por rotación Pareto 80/20, carro de *Batch Picking* y mapa de calor de tráfico.
+
 ---
 
 ## Hoja de Ruta Curricular
-- **Semestre 8 · Inventarios y Cadena:** EOQ / ROP / Stock de Seguridad, Efecto Látigo, Slotting ABC y Picking.
 - **Semestre 9–10 · Proyectos e Industria 4.0:** VPN / TIR / Punto de Equilibrio, Confiabilidad (`MTBF`/`MTTR`), Automatización (`PLC`/`SCADA`).
 
 ---
@@ -93,10 +102,14 @@ Pregunta guía: *¿Cómo hacer fluir una planta rápida, balanceada al ritmo del
 │   ├── 01-teoria-colas.html
 │   ├── 02-spc-capacidad.html
 │   └── 03-muestreo-curva-oc.html
-└── semestre-07/
-    ├── 01-push-pull-toc.html
-    ├── 02-balanceo-takt.html
-    └── 03-oee-smed-mrp.html
+├── semestre-07/
+│   ├── 01-push-pull-toc.html
+│   ├── 02-balanceo-takt.html
+│   └── 03-oee-smed-mrp.html
+└── semestre-08/
+    ├── 01-eoq-rop-stock.html
+    ├── 02-efecto-latigo.html
+    └── 03-almacen-abc-picking.html
 ```
 
 ---
