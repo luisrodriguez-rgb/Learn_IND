@@ -8,7 +8,7 @@ Funciona de forma directa abriendo los archivos localmente con `file://` (sin se
 
 ---
 
-## Catálogo de Láminas Activas (`Figs. 01–18`)
+## Catálogo de Láminas Activas (`Figs. 01–21`)
 
 ### Semestre 1–2 · Cómo funciona un proceso físico
 Pregunta guía: *¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?*
@@ -70,10 +70,20 @@ Pregunta guía: *¿Cuánto pedir, cuándo pedir y cómo coordinar la cadena?*
 - **Fig. 18 — Diseño de Almacén, Slotting ABC y Picking** (`semestre-08/03-almacen-abc-picking.html`)
   Almacén isométrico por zonas (`Oro / Media / Fondo`), pallets reubicables por rotación Pareto 80/20, carro de *Batch Picking* y mapa de calor de tráfico.
 
+### Semestre 9–10 · Proyectos e Industria 4.0
+Pregunta guía: *¿Es financieramente rentable, operacionalmente confiable y seguro de automatizar?*
+
+- **Fig. 19 — Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio** (`semestre-09-10/01-vpn-tir-equilibrio.html`)
+  Módulo CAPEX Año 0 frente a 5 torres de flujo nominal y Valor Presente descontado al WACC, perfil `VPN(r)` con bisección de TIR y gráfica de Punto de Equilibrio.
+- **Fig. 20 — Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR** (`semestre-09-10/02-confiabilidad-mantenimiento.html`)
+  Motor-compresor instrumentado con sensores CBM comparando mantenimiento Correctivo, Preventivo y Predictivo bajo la regla `≤ P-F/2`, curva P–F y confiabilidad exponencial $R(t)$.
+- **Fig. 21 — Automatización Industrial: PLC, Sensores y SCADA** (`semestre-09-10/03-automatizacion-plc-scada.html`)
+  Banda transportadora con arco de 3 sensores, pistón desviador, gabinete PLC modular y consola HMI/SCADA con diagrama Ladder en vivo, latencia `2·Scan + 40 ms` y enclavamiento `E-STOP`.
+
 ---
 
-## Hoja de Ruta Curricular
-- **Semestre 9–10 · Proyectos e Industria 4.0:** VPN / TIR / Punto de Equilibrio, Confiabilidad (`MTBF`/`MTTR`), Automatización (`PLC`/`SCADA`).
+## Cobertura Curricular Completa
+- **Semestres 1–10 completados:** **21 láminas 3D interactivas** y **84 retos verificables** cubriendo desde procesos físicos básicos (`DOP/ASME`) hasta evaluación financiera, confiabilidad y automatización `PLC/SCADA`.
 
 ---
 
@@ -106,10 +116,14 @@ Pregunta guía: *¿Cuánto pedir, cuándo pedir y cómo coordinar la cadena?*
 │   ├── 01-push-pull-toc.html
 │   ├── 02-balanceo-takt.html
 │   └── 03-oee-smed-mrp.html
-└── semestre-08/
-    ├── 01-eoq-rop-stock.html
-    ├── 02-efecto-latigo.html
-    └── 03-almacen-abc-picking.html
+├── semestre-08/
+│   ├── 01-eoq-rop-stock.html
+│   ├── 02-efecto-latigo.html
+│   └── 03-almacen-abc-picking.html
+└── semestre-09-10/
+    ├── 01-vpn-tir-equilibrio.html
+    ├── 02-confiabilidad-mantenimiento.html
+    └── 03-automatizacion-plc-scada.html
 ```
 
 ---
