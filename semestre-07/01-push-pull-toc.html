@@ -1,0 +1,1625 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .toc-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .toc-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .toc-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .toc-extra-badge.warn {
+      color: var(--warn-ink);
+    }
+    .toc-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .toc-mode-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .toc-mode-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .toc-mode-btn {
+      font: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 3px 10px;
+      cursor: pointer;
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    .toc-mode-btn:hover {
+      border-color: var(--ink);
+      background: rgba(35, 30, 22, 0.05);
+    }
+    .toc-mode-btn[aria-pressed="true"] {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: var(--ink);
+    }
+    .toc-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .toc-check-pill {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .toc-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .toc-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .toc-check-pill.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .toc-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .toc-check-pill.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .toc-check-pill.warn strong {
+      color: var(--warn-ink);
+    }
+    .sym {
+      text-transform: none;
+    }
+    @media (max-width: 680px) {
+      .toc-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Línea de Producción 4 Estaciones: Push vs. Pull, TOC y Ley de Little
+       Verdad física y despiece 360° (turn: 'full', byDepth con cajas disjuntas):
+       1. Piso industrial (BOARD: x=4..144, y=8..70, z=0..4) con marcas de zona.
+       2. Zona Trasera (y=14..20) — Cuerda física DBR y Mástiles de Polea:
+          - Mástil 1 (x=10..12.4) junto a compuerta de liberación E1.
+          - Mástil 2 (x=bnCx±1.2) junto a la estación cuello TOC activa.
+          - Cuerda tensa DBR en PULL (z=42.5..45.5) de bnCx a E1 + bus inferior
+            de telemetría (z=4..7, y=17.5..20) visible en Rayos X.
+       3. Fila Central de Producción (y=22..40, partición disjunta en X):
+          - Compuerta de liberación E1 (x=8.5..13.5): brazo abierto en PUSH /
+            enlazado a DBR en PULL.
+          - E1 Corte (x=14..32, r1=20..60 u/h): prensa guillotina con motor y
+            barra de saturación interna en Rayos X.
+          - Banda B1 (x=32..48): transportador de rodillos con tope físico.
+          - E2 Mecanizado CNC (x=48..66, r2=40 u/h): cabina con husillo vertical,
+            ventana CLEAR y barra de saturación interna.
+          - Banda B2 (x=66..82): transportador con tope físico y desvío a Buffer.
+          - E3 Horno / Cuello TOC (x=82..100, r3=10..50 u/h): cámara térmica con
+            chimenea, mirilla luminosa, quemadores y baliza TOC en el techo.
+          - Banda B3 (x=100..116): transportador post-cuello con flujo dosificado.
+          - E4 Empaque (x=116..134, r4=42 u/h): pórtico sellador de cajas.
+          - Muelle de Salida (x=134..141): rampa y tarima de producto terminado.
+       4. Zona Frontal Buffer WIP (y=43..61) delante de la estación cuello:
+          - En PUSH: tarima roja/ámbar desbordada por montaña física de WIP cajas.
+          - En PULL: ranuras verdes Kanban + pórtico Kanban (WIP_cap) + cajas ordenadas.
+       5. Riel Frontal Ley de Little (x=14..134, y=63..68.5, z=4..8.8):
+          - Placa técnica frontal WIP = TH × CT y en Rayos X vector proporcional 3D.
+       ============================================================ */
+
+    const LINE_W = 148;
+    const LINE_D = 78;
+    const LINE_H = 56;
+    const LINE_BRD = [4, 8, 144, 70, 4, 6];
+    const LINE_BTOP = boardTop(...LINE_BRD);
+    const LINE_BOUNDS = [10, 140, 14, 68, 4, 50];
+
+    const M_STEEL   = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS   = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_EMERALD = { l: '#4eb37c', m: '#328258', d: '#1d4f34' };
+    const M_COPPER  = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_KRAFT   = { l: '#e3c795', m: '#c4a46f', d: '#8c6e42' };
+    const M_TOC     = matOf('#e2483d');
+    const M_AMBER   = matOf('#f08a2b');
+    const M_COBALT  = matOf('#4c7ac9');
+    const M_KANBAN  = matOf('#43c25c');
+
+    const ST_SPECS = [
+      { id: 'E1', name: 'Corte',      short: 'Corte',   x0: 14,  x1: 32,  cx: 23  },
+      { id: 'E2', name: 'Mecanizado', short: 'Mecan.',  x0: 48,  x1: 66,  cx: 57  },
+      { id: 'E3', name: 'Horno',      short: 'Horno',   x0: 82,  x1: 100, cx: 91  },
+      { id: 'E4', name: 'Empaque',    short: 'Empaq.',  x0: 116, x1: 134, cx: 125 },
+    ];
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    /* ---------- Modelo Matemático Exacto TOC + Ley de Little ---------- */
+    function computeLine(st) {
+      const r1 = clampVal(Math.round(Number(st.r1 != null ? st.r1 : 45)), 20, 60);
+      const r2 = 40;
+      const r3 = clampVal(Math.round(Number(st.r3 != null ? st.r3 : 20)), 10, 50);
+      const r4 = 42;
+      const mode = st.mode === 'pull' ? 'pull' : 'push';
+      const wipCap = clampVal(Math.round(Number(st.wip_cap != null ? st.wip_cap : 10)), 4, 40);
+
+      const rates = [r1, r2, r3, r4];
+      const TH_max = Math.min(r1, r2, r3, r4);
+
+      // Índice cuello TOC (prioriza la estación con menor tasa; en empate entre E2/E3 cuando E3=40 toma E2 o E3 según orden)
+      let bnIdx = rates.indexOf(TH_max);
+      if (r3 === TH_max && r1 > TH_max && r2 > TH_max) bnIdx = 2;
+
+      const T0_min = 60 / r1 + 60 / r2 + 60 / r3 + 60 / r4;
+      const W_crit = Math.max(4, Math.ceil(TH_max * (T0_min / 60) + 3));
+
+      let WIP, TH, starved;
+      if (mode === 'push') {
+        WIP = Math.round(Math.max(8, 12 + Math.max(0, r1 - TH_max) * 1.4));
+        TH = TH_max;
+        starved = false;
+      } else {
+        WIP = wipCap;
+        if (WIP >= W_crit) {
+          TH = TH_max;
+          starved = false;
+        } else {
+          TH = TH_max * (WIP / W_crit);
+          starved = true;
+        }
+      }
+
+      const CT_min = (WIP / Math.max(0.1, TH)) * 60;
+      const sats = rates.map(r => clampVal(TH / r, 0, 1));
+      const bnSpec = ST_SPECS[bnIdx];
+
+      return {
+        r1, r2, r3, r4,
+        rates,
+        mode,
+        wipCap,
+        TH_max,
+        bnIdx,
+        bnId: bnSpec.id,
+        bnName: bnSpec.name,
+        bnCx: bnSpec.cx,
+        T0_min,
+        W_crit,
+        WIP,
+        TH,
+        starved,
+        CT_min,
+        sats,
+      };
+    }
+
+    /* ---------- Animación breve de flujo (~650 ms, camOnly, sin bucle) ---------- */
+    let flowAnimId = 0;
+    function triggerFlowPulse(st, uiRef) {
+      if (!uiRef) return;
+      const id = ++flowAnimId;
+      st.pulse = { t: 0 };
+      uiRef.animate(dt => {
+        if (id !== flowAnimId || !st.pulse) return false;
+        st.pulse.t = Math.min(1, st.pulse.t + dt / 0.65);
+        if (st.pulse.t >= 1) {
+          st.pulse = null;
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    function setLineMode(st, mode, uiRef) {
+      st.mode = mode === 'pull' ? 'pull' : 'push';
+      triggerFlowPulse(st, uiRef);
+      const m = computeLine(st);
+      if (uiRef) {
+        if (m.mode === 'push') {
+          uiRef.flash(`Modo PUSH: E1 empuja a ${m.r1} u/h → WIP = ${m.WIP} u, CT = ${m.CT_min.toFixed(1)} min`);
+        } else {
+          uiRef.flash(m.starved
+            ? `Modo PULL (WIP=${m.WIP} < W_crit=${m.W_crit}): cuello con hambre · TH = ${m.TH.toFixed(1)} u/h`
+            : `Modo PULL (Kanban/DBR=${m.WIP} u): TH = ${m.TH.toFixed(1)} u/h · CT = ${m.CT_min.toFixed(1)} min`);
+        }
+      }
+    }
+
+    function elevateE3(st, uiRef) {
+      const prev = Math.round(Number(st.r3 != null ? st.r3 : 20));
+      if (prev >= 50) {
+        if (uiRef) uiRef.flash('E3 Horno ya está al máximo (50 u/h); E2 Mecanizado (40 u/h) limita la línea');
+        return;
+      }
+      st.r3 = Math.min(50, prev + 10);
+      triggerFlowPulse(st, uiRef);
+      const m = computeLine(st);
+      if (uiRef) {
+        uiRef.flash(`E3 elevado a ${m.r3} u/h · Cuello ahora: ${m.bnId} (${m.TH_max} u/h) · TH = ${m.TH.toFixed(1)} u/h`);
+      }
+    }
+
+    function resetLine(st, uiRef) {
+      st.mode = 'push';
+      st.r1 = 45;
+      st.r3 = 20;
+      st.wip_cap = 10;
+      st.pulse = null;
+      if (uiRef) uiRef.flash('Línea reiniciada: PUSH base (TH=20.0 u/h · WIP=47 u · CT=141.0 min)');
+    }
+
+    /* ---------- Utilidades 3D seguras ---------- */
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, mat, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), mat), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) out.push([px, py, pz]);
+      return out;
+    }
+
+    function txNegX(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(0, 1, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txNegY(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(-1, 0, 0), Dv(0, 0, -1))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function txTop(x, y, z, str, size, col = INK, weight = 700) {
+      const o = P(x, y, z);
+      return `<text transform="${txM(o, Dv(1, 0, 0), Dv(0, 1, 0))}" font-size="${size}" fill="${col}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="${weight}" letter-spacing=".04em">${str}</text>`;
+    }
+
+    function itemDot(pt3, radPx, fillCol, strokeW = 0.7) {
+      const [px, py] = P(pt3[0], pt3[1], pt3[2]);
+      return `<circle cx="${f(px)}" cy="${f(py)}" r="${f(radPx)}" fill="${fillCol}" stroke="${INK}" stroke-width="${strokeW}"/>`;
+    }
+
+    function bufferCenterFor(bnIdx) {
+      if (bnIdx === 0) return 22;
+      if (bnIdx === 1) return 50;
+      if (bnIdx === 2) return 84;
+      return 118;
+    }
+
+    /* ---------- Constructores de Módulos 3D ---------- */
+
+    // 1. Compuerta de liberación E1 (x=8.5..13.5, y=25..37, z=4..26)
+    function renderReleaseGate(st, m, k) {
+      const isPull = m.mode === 'pull';
+      let s = '';
+      // Pedestal de alimentación + rodillo entrada (z=4..13.5)
+      s += box(8.5, 25, 4, 13.5, 37, 12.2, DARK, tone, 0.95);
+      s += box(8.5, 25.5, 12.2, 13.5, 36.5, 13.5, M_STEEL, toneI, 0.85);
+      // Columnas del pórtico de compuerta (z=13.5..24)
+      s += box(9.5, 25.2, 13.5, 12.5, 27.2, 24.5, M_STEEL, toneI, 0.85);
+      s += box(9.5, 34.8, 13.5, 12.5, 36.8, 24.5, M_STEEL, toneI, 0.85);
+      // Cabezal superior (z=23..26)
+      const headMat = isPull ? M_EMERALD : M_TOC;
+      s += box(9.0, 24.8, 23.0, 13.0, 37.2, 26.0, headMat, toneI, 0.95);
+      if (vis([0, 1, 0])) {
+        s += txY(11.0, 37.3, 24.0, isPull ? 'DBR' : 'PUSH', 2.0, '#fbf9f3', 800);
+      }
+      if (vis([0, -1, 0])) {
+        s += txNegY(11.0, 24.7, 24.0, isPull ? 'DBR' : 'PUSH', 2.0, '#fbf9f3', 800);
+      }
+      // Barra física de paso (baja/dosificada en PULL, levantada abierta en PUSH)
+      const barZ0 = isPull ? 17.5 : 20.8;
+      const barMat = isPull ? M_KANBAN : M_AMBER;
+      s += box(10.0, 27.2, barZ0, 12.0, 34.8, barZ0 + 2.0, barMat, toneI, 0.8);
+      // Caja entrando en la compuerta
+      s += box(9.4, 29.0, 13.5, 12.8, 33.0, 16.8, isPull ? M_KRAFT : M_AMBER, toneI, 0.75);
+      // En Rayos X: solenoide de control DBR
+      if (k > 0.05) {
+        s += `<g opacity="${f(k)}">${cyl(11.0, 31.0, 20.0, 23.0, 1.4, M_BRASS, toneI, 0.7, 12)}</g>`;
+      }
+      return act('gate', s);
+    }
+
+    // 2. Estación genérica con interior Rayos X + barra de saturación ρ_i
+    function renderStation(idx, st, m, palMat, k) {
+      const spc = ST_SPECS[idx];
+      const x0 = spc.x0, x1 = spc.x1, cx = spc.cx;
+      const y0 = 22, y1 = 40;
+      const z0 = 4;
+      const isBN = idx === m.bnIdx;
+      const sat = m.sats[idx];
+      const rate = m.rates[idx];
+
+      // Altura de carcasa propia por máquina para perfil industrial variado
+      const zTop = idx === 0 ? 31 : idx === 1 ? 33 : idx === 2 ? 34 : 30;
+      const shellMat = isBN ? M_TOC : palMat;
+
+      // Interior en Rayos X: mecanismo propio + barra vertical de saturación ρ_i
+      const renderInternalMech = () => {
+        let ins = '';
+        // Base PCB/motor inferior
+        ins += box(x0 + 2.5, 25, 6.2, x1 - 2.5, 37, 10.5, DARK, toneI, 0.75);
+        // Barra vertical de saturación térmica (x derecha interna de la máquina)
+        const barHMax = 15.5;
+        const barH = Math.max(1.8, sat * barHMax);
+        const satCol = sat >= 0.99 ? '#e2483d' : (sat >= 0.75 ? '#f4b829' : '#43c25c');
+        const satMat = matOf(satCol);
+        // Carcasa marco medidor
+        ins += box(x1 - 6.2, 29, 12.0, x1 - 2.4, 34, 12.0 + barHMax, DARK, toneI, 0.65);
+        // Columna llena proporcional a sat = TH / r_i
+        ins += box(x1 - 5.8, 29.4, 12.2, x1 - 2.8, 33.6, 12.2 + barH, satMat, toneI, 0.75);
+
+        if (idx === 0) {
+          // E1 Corte: motor excéntrico + biela + cuchilla interior
+          ins += cyl(cx - 2, 31, 10.5, 16.5, 2.6, M_COPPER, toneI, 0.7, 14);
+          ins += rod([cx - 2, 31, 16.5], [cx - 2, 31, 24.5], 0.95, M_STEEL, toneI, 0.65, 0.95, 10);
+          ins += box(cx - 5, 27, 22, cx + 1, 35, 26, M_BRASS, toneI, 0.75);
+        } else if (idx === 1) {
+          // E2 CNC: husillo vertical + columna + mesa X-Y
+          ins += box(cx - 4.5, 26, 11.5, cx + 1.5, 35, 14.5, M_STEEL, toneI, 0.75);
+          ins += cyl(cx - 1.5, 30.5, 18.0, 29.0, 2.2, M_STEEL, toneI, 0.7, 14);
+          ins += rod([cx - 1.5, 30.5, 15.0], [cx - 1.5, 30.5, 18.0], 0.85, M_BRASS, toneI, 0.6, 0.85, 10);
+        } else if (idx === 2) {
+          // E3 Horno: serpentines calefactores en rojo/ámbar + ventilador
+          for (const hz of [15, 20, 25]) {
+            ins += rod([x0 + 3, 27, hz], [cx + 2, 27, hz], 0.8, M_AMBER, toneI, 0.6, 0.8, 10);
+            ins += rod([x0 + 3, 35, hz], [cx + 2, 35, hz], 0.8, M_AMBER, toneI, 0.6, 0.8, 10);
+          }
+          ins += cyl(cx - 2, 31, 27.5, 31.5, 2.5, M_COPPER, toneI, 0.7, 14);
+        } else {
+          // E4 Empaque: pistón neumático + cabezal encintador
+          ins += cyl(cx - 2, 31, 18, 28, 2.0, M_COBALT, toneI, 0.7, 14);
+          ins += rod([cx - 2, 31, 13.5], [cx - 2, 31, 18], 0.9, M_STEEL, toneI, 0.65, 0.9, 10);
+          ins += box(cx - 5, 28, 11.5, cx + 1, 34, 13.5, M_KRAFT, toneI, 0.7);
+        }
+        return ins;
+      };
+
+      // Detalles exteriores visibles en la carcasa (respetando vis(n))
+      const renderExterior = (alpha) => {
+        let det = '';
+        // Frente (+y = 40): pantalla de tasa, saturación y rol
+        if (vis([0, 1, 0])) {
+          det += shape([[x0 + 2.2, y1 + 0.14, 17], [x1 - 2.2, y1 + 0.14, 17], [x1 - 2.2, y1 + 0.14, 27.5], [x0 + 2.2, y1 + 0.14, 27.5]], '#1d2a26', 0.95);
+          det += txY(cx, y1 + 0.28, 24.4, `${spc.id} ${spc.short.toUpperCase()}`, 2.25, isBN ? '#ff9e8a' : '#fbf7ea', 800);
+          det += txY(cx, y1 + 0.28, 21.0, `${rate} u/h`, 2.35, '#8af0ae', 800);
+          det += txY(cx, y1 + 0.28, 18.0, `ρ=${(sat * 100).toFixed(0)}%`, 2.0, isBN ? '#f4b829' : '#cfe9f0', 700);
+
+          // Visor propio por estación en zona media (z=10..15.5)
+          if (idx === 1) {
+            // Ventana CNC
+            det += shape([[x0 + 3, y1 + 0.12, 9.5], [x1 - 3, y1 + 0.12, 9.5], [x1 - 3, y1 + 0.12, 15.2], [x0 + 3, y1 + 0.12, 15.2]], '#cfe9f0', 0.8);
+          } else if (idx === 2) {
+            // Mirilla térmica del horno
+            det += shape([[x0 + 3.5, y1 + 0.12, 10], [x1 - 3.5, y1 + 0.12, 10], [x1 - 3.5, y1 + 0.12, 15], [x0 + 3.5, y1 + 0.12, 15]], '#ff8c42', 0.85);
+          } else {
+            // Panel inferior de acceso
+            det += shape([[x0 + 3, y1 + 0.12, 7.5], [x1 - 3, y1 + 0.12, 7.5], [x1 - 3, y1 + 0.12, 14.5], [x0 + 3, y1 + 0.12, 14.5]], DARK.m, 0.75);
+          }
+        }
+        // Atrás (-y = 22): puerta técnica y rejillas
+        if (vis([0, -1, 0])) {
+          det += shape([[x0 + 2.5, y0 - 0.14, 7.5], [x1 - 2.5, y0 - 0.14, 7.5], [x1 - 2.5, y0 - 0.14, 24], [x0 + 2.5, y0 - 0.14, 24]], DARK.m, 0.85);
+          det += txNegY(cx, y0 - 0.28, 18.0, `${spc.id} ${rate}/h`, 2.2, '#e6e1d4', 800);
+          for (let vz = 9; vz <= 14; vz += 2.5) {
+            det += shape([[x0 + 4, y0 - 0.18, vz], [x1 - 4, y0 - 0.18, vz], [x1 - 4, y0 - 0.18, vz + 1.0], [x0 + 4, y0 - 0.18, vz + 1.0]], '#231e16', 0.5);
+          }
+        }
+        // Boca entrada (-x) y salida (+x)
+        if (vis([-1, 0, 0])) {
+          det += shape([[x0 - 0.14, 27, 13.5], [x0 - 0.14, 35, 13.5], [x0 - 0.14, 35, 21.5], [x0 - 0.14, 27, 21.5]], '#2b2522', 0.85);
+          det += txNegX(x0 - 0.24, 31, 24.5, `${spc.id} IN`, 2.0, INK, 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.14, 27, 13.5], [x1 + 0.14, 35, 13.5], [x1 + 0.14, 35, 21.5], [x1 + 0.14, 27, 21.5]], '#2b2522', 0.85);
+          det += tx(x1 + 0.24, 31, 24.5, `${spc.id} OUT`, 2.0, INK, 800);
+        }
+        // Techo (+z): identificación superior libre de chimeneas/torretas
+        if (vis([0, 0, 1])) {
+          det += txTop(cx, 37.6, zTop + 0.2, isBN ? `TOC ${spc.id}` : spc.id, 2.0, isBN ? '#fbf9f3' : INK, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      // Geometría superior propia (chimenea en E3, cabezal en E1, torreta en E2, revista en E4) + baliza TOC
+      const renderCrown = () => {
+        let cr = '';
+        if (idx === 0) {
+          cr += box(cx - 5.5, 26, zTop, cx + 5.5, 36, zTop + 4.2, M_STEEL, toneI, 0.9);
+        } else if (idx === 1) {
+          cr += cyl(cx + 3.5, 28, zTop, zTop + 4.0, 3.8, DARK, toneI, 0.9, 16);
+        } else if (idx === 2) {
+          // Chimenea industrial del Horno E3
+          cr += cyl(cx - 3.5, 28, zTop, zTop + 7.5, 3.4, DARK, toneI, 1.0, 18);
+          cr += cyl(cx - 3.5, 28, zTop + 6.5, zTop + 8.0, 4.2, M_STEEL, toneI, 0.85, 18);
+        } else {
+          cr += box(cx - 5, 26, zTop, cx + 5, 36, zTop + 3.8, M_KRAFT, toneI, 0.85);
+        }
+        // Indicador luminoso TOC arriba del cuello activo (o torreta verde en no-cuellos)
+        const bx = idx === 2 ? cx + 4.5 : cx;
+        const by = 34.5;
+        const bz0 = zTop;
+        const bPostH = isBN ? 5.0 : 2.5;
+        cr += cyl(bx, by, bz0, bz0 + bPostH, 1.1, M_STEEL, toneI, 0.75, 12);
+        const lampMat = isBN ? (m.starved ? M_AMBER : M_TOC) : M_EMERALD;
+        const lampZ1 = bz0 + bPostH + (isBN ? 4.2 : 2.2);
+        cr += cyl(bx, by, bz0 + bPostH, lampZ1, isBN ? 2.6 : 1.7, lampMat, toneI, 0.95, 16);
+        if (isBN) {
+          // Halo sutil de alerta TOC sobre la baliza
+          const [lx, ly] = P(bx, by, lampZ1 - 1.5);
+          cr += `<circle cx="${f(lx)}" cy="${f(ly)}" r="${f(6.2 * INK_K)}" fill="${m.starved ? '#f4b829' : '#e2483d'}" opacity="0.24" pointer-events="none"/>`;
+        }
+        return cr;
+      };
+
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, zTop);
+      let s = '';
+      // Zócalo inferior de máquina (z=4..7.2)
+      const plinth = box(x0 - 0.3, y0 - 0.3, z0, x1 + 0.3, y1 + 0.3, 7.2, DARK, tone, 0.95);
+
+      if (k <= 0.02) {
+        s = plinth
+          + box(x0, y0, 7.2, x1, y1, zTop, shellMat, tone, 1.1)
+          + renderExterior(1)
+          + hullInk(pts8, 2.0)
+          + renderCrown();
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = plinth
+          + boxFarFaces(x0, y0, 7.2, x1, y1, zTop, shellMat, 0.44 * k)
+          + `<g opacity="${f(k)}">${renderInternalMech()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, 7.2, x1, y1, zTop, shellMat, tone, 0.95)}</g>`
+          + renderExterior(nearA)
+          + hullInk(pts8, 2.0)
+          + renderCrown();
+      }
+      return act(spc.id.toLowerCase(), s);
+    }
+
+    // 3. Tramo de banda transportadora entre estaciones (B1:32..48, B2:66..82, B3:100..116)
+    function renderConveyorBridge(bridgeIdx, x0, x1, st, m) {
+      let s = '';
+      const midX = (x0 + x1) / 2;
+      // Dos pares de patas de acero (z=4..11)
+      s += box(x0 + 2, 26.2, 4, x0 + 4.2, 28.4, 11, DARK, toneI, 0.75);
+      s += box(x0 + 2, 33.6, 4, x0 + 4.2, 35.8, 11, DARK, toneI, 0.75);
+      s += box(x1 - 4.2, 26.2, 4, x1 - 2, 28.4, 11, DARK, toneI, 0.75);
+      s += box(x1 - 4.2, 33.6, 4, x1 - 2, 35.8, 11, DARK, toneI, 0.75);
+
+      // Bastidor y banda transportadora (z=11..13.5)
+      s += box(x0, 25.5, 11.0, x1, 36.5, 12.6, M_STEEL, toneI, 0.85);
+      s += box(x0, 27.0, 12.6, x1, 35.0, 13.5, DARK, toneI, 0.75);
+
+      // Tope / barrera física inter-etapa
+      const upstreamOfBN = bridgeIdx < m.bnIdx;
+      const rightBeforeBN = bridgeIdx === m.bnIdx - 1;
+      const gateCol = (m.mode === 'push' && rightBeforeBN) ? M_TOC : (m.mode === 'pull' ? M_EMERALD : M_BRASS);
+      s += box(midX - 0.8, 25.4, 13.5, midX + 0.8, 36.6, 16.4, gateCol, toneI, 0.75);
+
+      // Cajas sobre la banda: saturadas antes del cuello en PUSH, dosificadas en PULL o post-cuello
+      const nBelt = m.mode === 'push'
+        ? (upstreamOfBN ? 3 : 1)
+        : (rightBeforeBN ? 2 : 1);
+      const boxMat = m.mode === 'push' && rightBeforeBN ? M_AMBER : (m.mode === 'pull' ? M_EMERALD : M_KRAFT);
+      const shift = st.pulse ? (st.pulse.t * 3.5) % 4 : 0;
+      for (let bi = 0; bi < nBelt; bi++) {
+        const bx = clampVal(x0 + 2.0 + bi * 4.4 + (bi === 0 ? shift * 0.4 : 0), x0 + 1.2, x1 - 4.2);
+        s += box(bx, 28.8, 13.5, bx + 3.2, 33.2, 16.5, boxMat, toneI, 0.75);
+      }
+      return s;
+    }
+
+    // 4. Desvío de banda al Buffer frontal (y=37..43, entre estaciones)
+    function renderBufferChute(bnIdx, m) {
+      let cx0, cx1;
+      if (bnIdx === 0)      { cx0 = 9.2;   cx1 = 13.4; }
+      else if (bnIdx === 1) { cx0 = 38.0;  cx1 = 46.0; }
+      else if (bnIdx === 2) { cx0 = 72.0;  cx1 = 80.0; }
+      else                  { cx0 = 106.0; cx1 = 114.0; }
+
+      const mat = m.mode === 'push' ? M_AMBER : M_EMERALD;
+      let s = '';
+      s += box(cx0, 37.0, 4.0, cx1, 43.0, 6.0, M_STEEL, toneI, 0.75);
+      s += box(cx0 + 1.2, 37.8, 6.0, cx1 - 1.2, 42.2, 8.2, mat, toneI, 0.75);
+      return { box: [[cx0, 37.0, 4.0], [cx1, 43.0, 8.5]], svg: s };
+    }
+
+    // 5. Buffer Bay Frontal + Montaña WIP (PUSH) o Pórtico Kanban (PULL) (y=43..61)
+    function renderWipBufferZone(st, m, k) {
+      const bufCx = bufferCenterFor(m.bnIdx);
+      const x0 = bufCx - 12, x1 = bufCx + 12;
+      const y0 = 44, y1 = 60;
+      const isPull = m.mode === 'pull';
+
+      const subParts = [];
+
+      // Plataforma de piso del buffer (z=4..5.4)
+      const padMat = isPull ? M_EMERALD : M_TOC;
+      subParts.push({
+        box: [[x0, y0, 4], [x1, y1, 5.4]],
+        svg: act('buffer', box(x0, y0, 4, x1, y1, 5.4, padMat, toneI, 0.95))
+      });
+
+      // Ranuras verdes en el piso cuando está en modo PULL (hasta 12 ranuras base visibles)
+      if (isPull) {
+        let slotsSvg = '';
+        for (let ix = 0; ix < 4; ix++) {
+          for (let iy = 0; iy < 3; iy++) {
+            const sx0 = x0 + 1.5 + ix * 5.4;
+            const sy0 = y0 + 1.6 + iy * 4.5;
+            slotsSvg += shape(
+              [[sx0, sy0, 5.48], [sx0 + 4.4, sy0, 5.48], [sx0 + 4.4, sy0 + 3.6, 5.48], [sx0, sy0 + 3.6, 5.48]],
+              '#e6f4ea', 0.65
+            );
+          }
+        }
+        subParts.push({
+          box: [[x0 + 1, y0 + 1, 5.41], [x1 - 1, y1 - 1, 5.55]],
+          svg: act('buffer', slotsSvg)
+        });
+      }
+
+      // Pila física 3D de cajas WIP proporcional al valor exacto m.WIP (4..68 u)
+      const wipCount = m.WIP;
+      const cols = 4, rows = 3, perLayer = cols * rows;
+      const boxW = 4.6, boxD = 3.8, boxH = 3.7;
+      for (let i = 0; i < wipCount; i++) {
+        const layer = Math.floor(i / perLayer);
+        const rem = i % perLayer;
+        const col = rem % cols;
+        const row = Math.floor(rem / cols);
+
+        // Ligero escalonado orgánico de desborde en PUSH alto
+        const jitterX = !isPull && layer >= 2 ? ((i * 7) % 3 - 1) * 0.35 : 0;
+        const jitterY = !isPull && layer >= 3 ? ((i * 5) % 3 - 1) * 0.3 : 0;
+        const bx0 = x0 + 1.5 + col * 5.4 + jitterX;
+        const by0 = y0 + 1.5 + row * 4.5 + jitterY;
+        const bz0 = 5.55 + layer * (boxH + 0.15);
+        const bMat = isPull
+          ? (m.starved ? M_AMBER : M_KANBAN)
+          : (layer >= 3 ? M_TOC : (layer >= 1 ? M_AMBER : M_KRAFT));
+
+        subParts.push({
+          box: [[bx0, by0, bz0], [bx0 + boxW, by0 + boxD, bz0 + boxH]],
+          svg: act('buffer', box(bx0, by0, bz0, bx0 + boxW, by0 + boxD, bz0 + boxH, bMat, toneI, 0.72))
+        });
+      }
+
+      // Pórtico Kanban en PULL (o tope frontal de alerta en PUSH)
+      if (isPull) {
+        // Dos postes del pórtico Kanban (y=43.2..44.8? mejor en x=x0..x0+1.6 y x1-1.6..x1 en y=58.2..60)
+        // Nota: mantenemos cajas estrictamente disjuntas en Y (>= 60.1) para el pórtico frontal!
+        const pY0 = 60.2, pY1 = 62.0;
+        subParts.push({
+          box: [[x0, pY0, 4], [x0 + 2.0, pY1, 22]],
+          svg: act('buffer', box(x0, pY0, 4, x0 + 2.0, pY1, 22, DARK, toneI, 0.9))
+        });
+        subParts.push({
+          box: [[x1 - 2.0, pY0, 4], [x1, pY1, 22]],
+          svg: act('buffer', box(x1 - 2.0, pY0, 4, x1, pY1, 22, DARK, toneI, 0.9))
+        });
+        let beamSvg = box(x0 - 0.5, pY0 - 0.2, 22, x1 + 0.5, pY1 + 0.2, 26.2, m.starved ? M_AMBER : M_EMERALD, toneI, 0.95);
+        if (vis([0, 1, 0])) {
+          beamSvg += txY(bufCx, pY1 + 0.35, 23.5, `KANBAN ≤ ${m.wipCap}u`, 2.25, '#fbf9f3', 800);
+        }
+        if (vis([0, -1, 0])) {
+          beamSvg += txNegY(bufCx, pY0 - 0.35, 23.5, `WIP=${m.WIP}u`, 2.25, '#fbf9f3', 800);
+        }
+        subParts.push({
+          box: [[x0 - 0.5, pY0 - 0.2, 22], [x1 + 0.5, pY1 + 0.2, 26.2]],
+          svg: act('buffer', beamSvg)
+        });
+      } else {
+        // Letrero bajo frontal de desborde PUSH en y=60.2..62.0 (z=4..10.5)
+        let warnSvg = box(x0 + 2, 60.2, 4, x1 - 2, 62.0, 9.6, M_TOC, toneI, 0.9);
+        if (vis([0, 1, 0])) {
+          warnSvg += txY(bufCx, 62.15, 6.2, `PUSH WIP: ${m.WIP} u`, 2.25, '#fbf9f3', 800);
+        }
+        if (vis([0, -1, 0])) {
+          warnSvg += txNegY(bufCx, 60.05, 6.2, `WIP: ${m.WIP} u`, 2.25, '#fbf9f3', 800);
+        }
+        subParts.push({
+          box: [[x0 + 2, 60.2, 4], [x1 - 2, 62.0, 9.6]],
+          svg: act('buffer', warnSvg)
+        });
+      }
+
+      return byDepth(subParts);
+    }
+
+    // 6. Cuerda física DBR y Mástiles traseros (y=14.8..20.0)
+    function addDbrRopeParts(parts, st, m, k) {
+      const xGate = 11.2;
+      const xDrum = m.bnCx;
+      const isPull = m.mode === 'pull';
+
+      // Dos mástiles traseros en y=14.8..17.2, z=4..42
+      const mastMat = isPull ? M_EMERALD : DARK;
+      parts.push({
+        box: [[xGate - 1.2, 14.8, 4], [xGate + 1.2, 17.2, 42]],
+        svg: act('rope', box(xGate - 1.2, 14.8, 4, xGate + 1.2, 17.2, 42, mastMat, toneI, 0.9)
+          + cyl(xGate, 16.0, 40.5, 42.0, 1.8, M_BRASS, toneI, 0.75, 14))
+      });
+      parts.push({
+        box: [[xDrum - 1.2, 14.8, 4], [xDrum + 1.2, 17.2, 42]],
+        svg: act('rope', box(xDrum - 1.2, 14.8, 4, xDrum + 1.2, 17.2, 42, mastMat, toneI, 0.9)
+          + cyl(xDrum, 16.0, 40.5, 42.0, 1.8, M_BRASS, toneI, 0.75, 14))
+      });
+
+      // Brazos de enlace hacia atrás de E1 y del cuello (z=34..37, y=17.3..21.9)
+      parts.push({
+        box: [[xGate - 0.8, 17.3, 24], [xGate + 0.8, 24.8, 26]],
+        svg: act('rope', rod([xGate, 17.3, 25.0], [xGate, 24.8, 25.0], 0.75, isPull ? M_KANBAN : M_STEEL, toneI, 0.7, 0.75, 10))
+      });
+      parts.push({
+        box: [[xDrum - 0.8, 17.3, 30], [xDrum + 0.8, 21.9, 32]],
+        svg: act('rope', rod([xDrum, 17.3, 31.0], [xDrum, 21.9, 31.0], 0.8, isPull ? M_KANBAN : M_STEEL, toneI, 0.7, 0.8, 10))
+      });
+
+      // Cuerda DBR superior entre mástiles (z=42.2..45.5, y=14.8..17.2)
+      if (isPull || k > 0.05) {
+        const ropeMat = isPull ? M_KANBAN : M_TOC;
+        const op = isPull ? 1 : 0.82 * k;
+        let ropeSvg = '';
+        if (isPull) {
+          ropeSvg += rod([xDrum, 16.0, 43.8], [xGate, 16.0, 43.8], 0.95, ropeMat, toneI, 0.8, 0.95, 12);
+          ropeSvg += rod([xGate, 16.0, 43.8], [xGate, 16.0, 25.2], 0.75, ropeMat, toneI, 0.7, 0.75, 10);
+          ropeSvg += rod([xDrum, 16.0, 43.8], [xDrum, 16.0, 31.2], 0.75, ropeMat, toneI, 0.7, 0.75, 10);
+          // Pulso viajando desde el cuello (Drum) hacia E1 en PULL
+          if (st.pulse) {
+            const px = xDrum + (xGate - xDrum) * st.pulse.t;
+            ropeSvg += itemDot([px, 16.0, 43.8], 3.0, '#f4b829', 0.9);
+          }
+        } else {
+          // En Rayos X bajo PUSH: línea rota roja mostrando ausencia de cuerda DBR
+          const midR = (xGate + xDrum) / 2;
+          ropeSvg += `<path d="${pd([[xDrum, 16, 43.8], [midR + 3, 16, 43.8]], false)}" fill="none" stroke="#e2483d" stroke-width="1.8" stroke-dasharray="4 3"/>`;
+          ropeSvg += `<path d="${pd([[midR - 3, 16, 43.8], [xGate, 16, 43.8]], false)}" fill="none" stroke="#e2483d" stroke-width="1.8" stroke-dasharray="4 3"/>`;
+          ropeSvg += itemDot([midR, 16, 43.8], 2.8, '#e2483d', 0.9);
+        }
+        parts.push({
+          box: [[xGate - 1.2, 14.8, 42.2], [xDrum + 1.2, 17.2, 45.6]],
+          svg: act('rope', op < 1 ? `<g opacity="${f(op)}">${ropeSvg}</g>` : ropeSvg)
+        });
+      }
+
+      // Bus inferior de sensores TOC en Rayos X (y=17.5..20.0, z=4..7)
+      if (k > 0.05) {
+        let busSvg = rod([11, 18.8, 5.6], [126, 18.8, 5.6], 0.85, M_COPPER, toneI, 0.7, 0.85, 10);
+        for (const spc of ST_SPECS) {
+          busSvg += box(spc.cx - 1.6, 17.6, 4.2, spc.cx + 1.6, 19.9, 6.8, spc.cx === xDrum ? M_TOC : DARK, toneI, 0.65);
+        }
+        parts.push({
+          box: [[10, 17.5, 4], [128, 20.0, 7]],
+          svg: `<g opacity="${f(k)}">${busSvg}</g>`
+        });
+      }
+    }
+
+    // 7. Muelle de salida (x=134..141, y=25..37, z=4..18)
+    function renderOutDock(m) {
+      let s = '';
+      s += box(134, 25, 4, 141, 37, 11.8, DARK, tone, 0.9);
+      s += box(134, 25.5, 11.8, 141, 36.5, 13.0, M_STEEL, toneI, 0.85);
+      const nOut = clampVal(Math.round(m.TH / 8), 1, 5);
+      for (let oi = 0; oi < nOut; oi++) {
+        const oz = 13.0 + oi * 2.2;
+        s += box(135.2, 28.5, oz, 139.8, 33.5, oz + 2.0, M_EMERALD, toneI, 0.7);
+      }
+      if (vis([0, 1, 0])) {
+        s += txY(137.5, 37.2, 8.2, `TH ${m.TH.toFixed(0)}`, 2.2, '#8af0ae', 800);
+      }
+      if (vis([1, 0, 0])) {
+        s += tx(141.2, 31, 8.2, 'OUT', 2.2, '#fbf7ea', 800);
+      }
+      return act('e4', s);
+    }
+
+    // 8. Riel Frontal Ley de Little: WIP = TH × CT (x=14..134, y=63.2..68.4, z=4..8.8)
+    function renderLittleRail(m, k) {
+      const x0 = 14, x1 = 134, y0 = 63.2, y1 = 68.4, z0 = 4, z1 = 8.8;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      // Barras vectoriales internas proporcionales a TH, CT y WIP
+      const renderVectorBus = () => {
+        let ins = '';
+        // Barra TH (x=17..48)
+        const thLen = clampVal((m.TH / 40) * 28, 3, 28);
+        ins += box(17, 64.4, 5.2, 17 + thLen, 67.2, 7.6, M_KANBAN, toneI, 0.7);
+        // Barra CT (x=54..88)
+        const ctLen = clampVal((m.CT_min / 210) * 32, 3, 32);
+        ins += box(54, 64.4, 5.2, 54 + ctLen, 67.2, 7.6, M_COBALT, toneI, 0.7);
+        // Barra WIP (x=95..131)
+        const wipLen = clampVal((m.WIP / 70) * 34, 3, 34);
+        ins += box(95, 64.4, 5.2, 95 + wipLen, 67.2, 7.6, m.mode === 'push' ? M_TOC : M_EMERALD, toneI, 0.7);
+        // Enlaces de cobre entre factores
+        ins += rod([48, 65.8, 6.4], [54, 65.8, 6.4], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+        ins += rod([88, 65.8, 6.4], [95, 65.8, 6.4], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+        return ins;
+      };
+
+      const renderExterior = (alpha) => {
+        let det = '';
+        if (vis([0, 1, 0])) {
+          det += shape([[16, y1 + 0.14, 4.6], [132, y1 + 0.14, 4.6], [132, y1 + 0.14, 8.2], [16, y1 + 0.14, 8.2]], '#1d2a26', 0.85);
+          det += txY(34, y1 + 0.28, 5.6, `TH = ${m.TH.toFixed(1)} u/h`, 2.25, '#8af0ae', 800);
+          det += txY(74, y1 + 0.28, 5.6, `× CT = ${m.CT_min.toFixed(1)} min`, 2.25, '#cfe9f0', 800);
+          det += txY(114, y1 + 0.28, 5.6, `= WIP ${m.WIP} u`, 2.35, m.mode === 'push' ? '#ff9e8a' : '#f4b829', 800);
+        }
+        if (vis([0, -1, 0])) {
+          det += shape([[22, y0 - 0.14, 4.6], [126, y0 - 0.14, 4.6], [126, y0 - 0.14, 8.2], [22, y0 - 0.14, 8.2]], '#1d2a26', 0.8);
+          det += txNegY(74, y0 - 0.28, 5.6, `LITTLE: WIP ${m.WIP} = TH ${m.TH.toFixed(1)} × ${(m.CT_min / 60).toFixed(2)}h`, 2.2, '#f4b829', 800);
+        }
+        if (vis([0, 0, 1])) {
+          det += txTop(74, 65.8, z1 + 0.15, `LEY DE LITTLE: WIP = TH × CT (${m.WIP} u)`, 2.2, '#fbf9f3', 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.95) + renderExterior(1) + hullInk(pts8, 1.6);
+      } else {
+        const nearA = 1 - 0.78 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, DARK, 0.42 * k)
+          + `<g opacity="${f(k)}">${renderVectorBus()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, DARK, tone, 0.9)}</g>`
+          + renderExterior(nearA)
+          + hullInk(pts8, 1.6);
+      }
+      return act('little', s);
+    }
+
+    /* ---------- Escena 3D Completa ---------- */
+    function makeLineScene(st, palMat) {
+      const k = ease(st.xr || 0);
+      const m = computeLine(st);
+      const bufCx = bufferCenterFor(m.bnIdx);
+      const bufH = 5.6 + Math.ceil(m.WIP / 12) * 3.85;
+
+      let s = '';
+      // 1. Piso industrial base
+      s += board(...LINE_BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre el piso (recortadas a LINE_BTOP)
+      const shadowPolys = [
+        // Compuerta y 4 estaciones
+        [[8.5, 25, 4], [13.5, 37, 26]],
+        [[14, 22, 4], [32, 40, 35]],
+        [[48, 22, 4], [66, 40, 37]],
+        [[82, 22, 4], [100, 40, 42]],
+        [[116, 22, 4], [134, 40, 34]],
+        [[134, 25, 4], [141, 37, 16]],
+        // Buffer WIP frontal
+        [[bufCx - 12, 44, 4], [bufCx + 12, 60, Math.max(8, bufH)]],
+        // Riel frontal
+        [[14, 63.2, 4], [134, 68.4, 8.8]],
+      ];
+      const castPts = ([a, b]) => [
+        [a[0], a[1], 4], [b[0], a[1], 4], [b[0], b[1], 4], [a[0], b[1], 4],
+        [a[0], a[1], b[2]], [b[0], a[1], b[2]], [b[0], b[1], b[2]], [a[0], b[1], b[2]],
+      ];
+      s += clipTo(LINE_BTOP, shadowPolys.map(pair => castShadow(castPts(pair), 4)).join(''));
+
+      // 3. Señalización de piso (trazos finos sobre la sombra)
+      s += line([[10, 41.8, 4.06], [138, 41.8, 4.06]], 0.7);
+      s += line([[bufCx - 13.5, 42.8, 4.06], [bufCx + 13.5, 42.8, 4.06], [bufCx + 13.5, 61.5, 4.06], [bufCx - 13.5, 61.5, 4.06], [bufCx - 13.5, 42.8, 4.06]], 0.9);
+
+      // 4. Todas las piezas 3D ordenadas con byDepth (cajas estrictamente disjuntas)
+      const parts = [];
+
+      // Cuerda DBR y mástiles traseros (y=14.8..20.0)
+      addDbrRopeParts(parts, st, m, k);
+
+      // Compuerta entrada (x=8.5..13.5)
+      parts.push({
+        box: [[8.5, 25, 4], [13.5, 37, 26]],
+        svg: renderReleaseGate(st, m, k)
+      });
+
+      // 4 Estaciones en serie (E1..E4)
+      for (let i = 0; i < 4; i++) {
+        const spc = ST_SPECS[i];
+        const zHi = i === 2 ? 49 : 42;
+        parts.push({
+          box: [[spc.x0 - 0.3, 22 - 0.3, 4], [spc.x1 + 0.3, 40 + 0.3, zHi]],
+          svg: renderStation(i, st, m, palMat, k)
+        });
+      }
+
+      // 3 Tramos de banda inter-estación (B1, B2, B3)
+      const bridges = [
+        [32, 48],
+        [66, 82],
+        [100, 116],
+      ];
+      bridges.forEach(([bx0, bx1], bi) => {
+        parts.push({
+          box: [[bx0, 25.4, 4], [bx1, 36.6, 17]],
+          svg: renderConveyorBridge(bi, bx0, bx1, st, m)
+        });
+      });
+
+      // Muelle de salida (x=134..141)
+      parts.push({
+        box: [[134, 25, 4], [141, 37, 24]],
+        svg: renderOutDock(m)
+      });
+
+      // Desvío desde la banda hacia el Buffer frontal (y=37..43)
+      parts.push(renderBufferChute(m.bnIdx, m));
+
+      // Buffer WIP frontal + Montaña de cajas / Pórtico Kanban (y=44..62)
+      parts.push({
+        box: [[bufCx - 12.5, 44, 4], [bufCx + 12.5, 62.2, Math.max(26.5, bufH + 1)]],
+        svg: renderWipBufferZone(st, m, k)
+      });
+
+      // Riel frontal Ley de Little (y=63.2..68.4)
+      parts.push({
+        box: [[14, 63.2, 4], [134, 68.4, 8.8]],
+        svg: renderLittleRail(m, k)
+      });
+
+      // Pulso breve animado de unidades fluyendo por las estaciones (y=30..32, z=22..25? Mejor sobre el eje central z=14..17 encima de bandas)
+      if (st.pulse) {
+        const pt = st.pulse.t;
+        const px = 14 + pt * 120;
+        const col = m.mode === 'pull' ? '#43c25c' : '#f4b829';
+        parts.push({
+          box: [[px - 1.5, 39.5, 29], [px + 1.5, 41.5, 32]],
+          svg: itemDot([px, 40.5, 30.5], 3.2, col, 0.9)
+        });
+      }
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Gráficos Vivos SVG Lado a Lado (viewBox="0 0 740 248") ---------- */
+    function buildLiveDiagrams(st) {
+      const m = computeLine(st);
+
+      // ----- PANEL IZQUIERDO: Perfil de Capacidad por Estación (x: 12..366) -----
+      const lx0 = 48, lx1 = 352, lyTop = 58, lyBot = 196;
+      const yMaxRate = 65;
+      const mapYL = rate => lyBot - (clampVal(rate, 0, yMaxRate) / yMaxRate) * (lyBot - lyTop);
+      const yTH = mapYL(m.TH);
+      const barCenters = [96, 165, 234, 303];
+      const barW = 42;
+
+      let leftGrid = '';
+      for (const tv of [0, 20, 40, 60]) {
+        const gy = mapYL(tv);
+        leftGrid += `<line x1="${lx0}" y1="${gy.toFixed(1)}" x2="${lx1}" y2="${gy.toFixed(1)}" stroke="#e3ddd0" stroke-width="0.9"/>`;
+        leftGrid += `<text x="${lx0 - 5}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="600" fill="#6c6558">${tv}</text>`;
+      }
+
+      let barsSvg = '';
+      for (let i = 0; i < 4; i++) {
+        const spc = ST_SPECS[i];
+        const rate = m.rates[i];
+        const bx = barCenters[i] - barW / 2;
+        const by = mapYL(rate);
+        const bh = Math.max(2, lyBot - by);
+        const isBN = i === m.bnIdx;
+
+        // Fondo capacidad nominal
+        barsSvg += `<rect x="${bx}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" fill="${isBN ? '#e2483d' : '#7b8794'}" fill-opacity="${isBN ? '0.26' : '0.16'}" stroke="${isBN ? '#8c2a19' : '#231e16'}" stroke-width="${isBN ? '1.4' : '1.1'}"/>`;
+
+        // Relleno de ritmo real TH dentro de la barra (muestra holgura vs saturación)
+        const thH = Math.max(1, lyBot - yTH);
+        barsSvg += `<rect x="${(bx + 2).toFixed(1)}" y="${yTH.toFixed(1)}" width="${barW - 4}" height="${Math.max(0, thH - 1).toFixed(1)}" fill="${isBN ? '#e2483d' : '#24573e'}" fill-opacity="${isBN ? '0.24' : '0.20'}"/>`;
+
+        // Tasa sobre la barra
+        barsSvg += `<text x="${barCenters[i]}" y="${(by - 5).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${isBN ? '#8c2a19' : '#231e16'}">${rate} u/h</text>`;
+
+        // Etiquetas eje X
+        barsSvg += `<text x="${barCenters[i]}" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="${isBN ? '#8c2a19' : '#231e16'}">${spc.id}</text>`;
+        barsSvg += `<text x="${barCenters[i]}" y="220" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">${spc.short}</text>`;
+      }
+
+      // Etiqueta clara "Cuello TOC: Ex" centrada sobre la columna cuello sin cruzar el texto de tasa
+      const bnCxPlot = barCenters[m.bnIdx];
+      const bnBarTop = mapYL(m.TH_max);
+      const pillY = Math.max(44, bnBarTop - 36);
+      const pillW = 86;
+      const pillX = bnCxPlot - pillW / 2;
+      const stemBot = Math.max(pillY + 17, bnBarTop - 16);
+
+      // ----- PANEL DERECHO: Ley de Little TH(WIP) y CT(WIP) (x: 382..728) -----
+      const rx0 = 424, rx1 = 688, ryTop = 58, ryBot = 196;
+      const wMin = 4, wMax = 55;
+      const mapXR = w => rx0 + ((clampVal(w, wMin, wMax) - wMin) / (wMax - wMin)) * (rx1 - rx0);
+
+      const thTop = 50;
+      const ctAt55 = (wMax / m.TH_max) * 60;
+      const ctTop = Math.max(180, Math.ceil(ctAt55 / 60) * 60);
+
+      const mapYR_TH = th => ryBot - (clampVal(th, 0, thTop) / thTop) * (ryBot - ryTop);
+      const mapYR_CT = ct => ryBot - (clampVal(ct, 0, ctTop) / ctTop) * (ryBot - ryTop);
+
+      const thCurvePts = [];
+      const ctCurvePts = [];
+      for (let w = wMin; w <= wMax; w += 0.5) {
+        const thW = w < m.W_crit ? m.TH_max * (w / m.W_crit) : m.TH_max;
+        const ctW = (w / Math.max(0.1, thW)) * 60;
+        thCurvePts.push([mapXR(w), mapYR_TH(thW)]);
+        ctCurvePts.push([mapXR(w), mapYR_CT(ctW)]);
+      }
+      const pathTH = 'M ' + thCurvePts.map(p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L ');
+      const pathCT = 'M ' + ctCurvePts.map(p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L ');
+
+      const xCrit = mapXR(m.W_crit);
+      const xLive = mapXR(m.WIP);
+      const yLiveTH = mapYR_TH(m.TH);
+      const yLiveCT = mapYR_CT(m.CT_min);
+
+      let rightGrid = '';
+      for (const tv of [0, 20, 40]) {
+        const gy = mapYR_TH(tv);
+        rightGrid += `<line x1="${rx0}" y1="${gy.toFixed(1)}" x2="${rx1}" y2="${gy.toFixed(1)}" stroke="#e3ddd0" stroke-width="0.9"/>`;
+        rightGrid += `<text x="${rx0 - 5}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#24573e">${tv}</text>`;
+      }
+      for (const cv of [0, Math.round(ctTop / 2), ctTop]) {
+        const cy = mapYR_CT(cv);
+        rightGrid += `<text x="${rx1 + 5}" y="${(cy + 3).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#1d4f91">${cv}</text>`;
+      }
+      let xTicksR = '';
+      for (const wv of [4, 15, 25, 35, 45, 55]) {
+        const txp = mapXR(wv);
+        xTicksR += `<line x1="${txp.toFixed(1)}" y1="${ryBot}" x2="${txp.toFixed(1)}" y2="${ryBot + 4}" stroke="#231e16" stroke-width="1"/>`;
+        xTicksR += `<text x="${txp.toFixed(1)}" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="600" fill="#6c6558">${wv}</text>`;
+      }
+
+      // Marcador vivo (WIP, CT) ubicado sin salirse ni traslapar las curvas dentro del cuadro derecho
+      const boxW = 120, boxH = 26;
+      const placeLeft = xLive > (rx0 + rx1) / 2;
+      const tagX = clampVal(placeLeft ? xLive - boxW - 8 : xLive + 8, rx0 + 4, rx1 - boxW - 4);
+      let tagY;
+      if (yLiveCT < 120) {
+        tagY = clampVal(yLiveCT - 13, ryTop + 20, ryBot - boxH - 8);
+      } else if (yLiveTH > 118) {
+        tagY = ryTop + 22;
+      } else {
+        tagY = clampVal(Math.round((yLiveTH + yLiveCT) / 2 - boxH / 2), ryTop + 20, ryBot - boxH - 8);
+      }
+      const wipOverflow = m.WIP > wMax;
+      const tagLine1 = `WIP=${m.WIP}u${wipOverflow ? ' →' : ''}`;
+      const tagLine2 = `CT=${m.CT_min.toFixed(1)}m · TH=${m.TH.toFixed(1)}`;
+
+      // Etiqueta W_crit en la parte superior del cuadro sin traslapar leyenda
+      const critLblX = clampVal(xCrit, rx0 + 34, rx1 - 34);
+
+      const badgeCls = m.starved ? 'warn' : (m.mode === 'push' ? 'warn' : '');
+      const badgeTxt = m.mode === 'push'
+        ? `PUSH: WIP=${m.WIP} u · CT=${m.CT_min.toFixed(1)} min`
+        : (m.starved
+          ? `HAMBRE (WIP < W_crit=${m.W_crit}): TH cae a ${m.TH.toFixed(1)} u/h`
+          : `PULL OK: WIP=${m.WIP} u · TH=${m.TH.toFixed(1)} u/h · CT=${m.CT_min.toFixed(1)} min`);
+
+      return `
+        <div class="toc-extra-head">
+          <span class="toc-extra-title">Perfil de Capacidad TOC y Ley de Little</span>
+          <span class="toc-extra-badge ${badgeCls}">${badgeTxt}</span>
+        </div>
+
+        <svg class="toc-svg" viewBox="0 0 740 248" role="img" aria-label="Gráficos técnicos de capacidad por estación y curvas TH y CT frente a WIP">
+          <!-- Panel Izquierdo: Capacidad por Estación -->
+          <rect x="12" y="8" width="354" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="24" y="24" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">PERFIL DE CAPACIDAD (E1–E4)</text>
+          <text x="24" y="37" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="700" fill="${m.starved ? '#8c2a19' : '#24573e'}">Cuello ${m.bnId} (${m.bnName}: ${m.TH_max} u/h) · TH = ${m.TH.toFixed(1)} u/h</text>
+
+          ${leftGrid}
+          <line x1="${lx0}" y1="${lyBot}" x2="${lx1}" y2="${lyBot}" stroke="#231e16" stroke-width="1.2"/>
+          <line x1="${lx0}" y1="${lyTop}" x2="${lx0}" y2="${lyBot}" stroke="#231e16" stroke-width="1.1"/>
+          ${barsSvg}
+
+          <!-- Línea horizontal punteada en TH actual -->
+          <line x1="${lx0}" y1="${yTH.toFixed(1)}" x2="${lx1}" y2="${yTH.toFixed(1)}" stroke="#c0392b" stroke-width="1.6" stroke-dasharray="5 3"/>
+
+          <!-- Etiqueta clara Cuello TOC sin traslape -->
+          ${stemBot > pillY + 17 ? `<line x1="${bnCxPlot}" y1="${(pillY + 17).toFixed(1)}" x2="${bnCxPlot}" y2="${stemBot.toFixed(1)}" stroke="#c0392b" stroke-width="1" stroke-dasharray="2 2"/>` : ''}
+          <rect x="${pillX.toFixed(1)}" y="${pillY.toFixed(1)}" width="${pillW}" height="17" rx="3" fill="#fbf9f3" fill-opacity="0.97" stroke="#c0392b" stroke-width="1"/>
+          <text x="${bnCxPlot}" y="${(pillY + 11.5).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#8c2a19">Cuello TOC: ${m.bnId}</text>
+          ${m.starved ? `<rect x="${(bnCxPlot - 30).toFixed(1)}" y="${Math.min(lyBot - 15, yTH + 4).toFixed(1)}" width="60" height="13" rx="2" fill="#fbf9f3" fill-opacity="0.94" stroke="#c0392b" stroke-width="0.8"/><text x="${bnCxPlot}" y="${(Math.min(lyBot - 15, yTH + 4) + 9.3).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="#8c2a19">TH=${m.TH.toFixed(1)}</text>` : ''}
+
+          <text x="200" y="233" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#6c6558">Estación en serie (línea roja = TH actual ${m.TH.toFixed(1)} u/h)</text>
+
+          <!-- Panel Derecho: Ley de Little TH(WIP) y CT(WIP) -->
+          <rect x="382" y="8" width="346" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="394" y="24" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">LEY DE LITTLE: TH(WIP) Y CT(WIP)</text>
+          <rect x="394" y="30" width="8" height="8" rx="1" fill="#24573e"/>
+          <text x="405" y="37" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#24573e">TH (u/h)</text>
+          <rect x="462" y="30" width="8" height="8" rx="1" fill="#1d4f91"/>
+          <text x="473" y="37" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#1d4f91">CT (min)</text>
+          <line x1="534" y1="34" x2="548" y2="34" stroke="#6c6558" stroke-width="1.3" stroke-dasharray="3 2"/>
+          <text x="552" y="37" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#6c6558">W_crit = ${m.W_crit} u</text>
+
+          ${rightGrid}
+          <text x="${rx0 - 5}" y="51" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#24573e">u/h</text>
+          <text x="${rx1 + 5}" y="51" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#1d4f91">min</text>
+
+          <line x1="${rx0}" y1="${ryBot}" x2="${rx1}" y2="${ryBot}" stroke="#231e16" stroke-width="1.2"/>
+          <line x1="${rx0}" y1="${ryTop}" x2="${rx0}" y2="${ryBot}" stroke="#24573e" stroke-width="1"/>
+          <line x1="${rx1}" y1="${ryTop}" x2="${rx1}" y2="${ryBot}" stroke="#1d4f91" stroke-width="1"/>
+          ${xTicksR}
+
+          <!-- Línea vertical punteada W_crit -->
+          <line x1="${xCrit.toFixed(1)}" y1="${ryTop}" x2="${xCrit.toFixed(1)}" y2="${ryBot}" stroke="#6c6558" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <rect x="${(critLblX - 28).toFixed(1)}" y="45" width="56" height="13" rx="2" fill="#fbf9f3" fill-opacity="0.95" stroke="#d4cec0" stroke-width="0.7"/>
+          <text x="${critLblX.toFixed(1)}" y="54.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#231e16">W_crit=${m.W_crit}</text>
+
+          <!-- Curvas TH (verde) y CT (azul) -->
+          <path d="${pathTH}" fill="none" stroke="#24573e" stroke-width="2" stroke-linejoin="round"/>
+          <path d="${pathCT}" fill="none" stroke="#1d4f91" stroke-width="2" stroke-linejoin="round"/>
+
+          <!-- Marcador vivo (WIP, CT) y (WIP, TH) -->
+          <line x1="${xLive.toFixed(1)}" y1="${ryTop}" x2="${xLive.toFixed(1)}" y2="${ryBot}" stroke="#231e16" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="2 2"/>
+          <line x1="${xLive.toFixed(1)}" y1="${yLiveCT.toFixed(1)}" x2="${(tagX + boxW / 2).toFixed(1)}" y2="${(tagY + boxH / 2).toFixed(1)}" stroke="${m.mode === 'push' ? '#c0392b' : '#1d4f91'}" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 2"/>
+          <circle cx="${xLive.toFixed(1)}" cy="${yLiveTH.toFixed(1)}" r="4.0" fill="#43c25c" stroke="#231e16" stroke-width="1.2"/>
+          <circle cx="${xLive.toFixed(1)}" cy="${yLiveCT.toFixed(1)}" r="4.3" fill="${m.mode === 'push' ? '#e2483d' : '#1d4f91'}" stroke="#231e16" stroke-width="1.2"/>
+
+          <rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${boxW}" height="${boxH}" rx="3" fill="#fbf9f3" fill-opacity="0.96" stroke="${m.mode === 'push' ? '#c0392b' : '#1d4f91'}" stroke-width="1"/>
+          <text x="${(tagX + boxW / 2).toFixed(1)}" y="${(tagY + 10.5).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="${m.mode === 'push' ? '#8c2a19' : '#1d4f91'}">${tagLine1}</text>
+          <text x="${(tagX + boxW / 2).toFixed(1)}" y="${(tagY + 21).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="700" fill="#231e16">${tagLine2}</text>
+
+          <text x="556" y="233" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#6c6558">Inventario WIP en planta (unidades)</text>
+        </svg>
+
+        <div class="toc-mode-bar">
+          <span>Régimen de control de flujo:</span>
+          <div class="toc-mode-btns" role="group" aria-label="Elegir modo Push o Pull">
+            <button type="button" class="toc-mode-btn" data-mode="push" aria-pressed="${m.mode === 'push'}">PUSH (Empujar por r₁)</button>
+            <button type="button" class="toc-mode-btn" data-mode="pull" aria-pressed="${m.mode === 'pull'}">PULL (Kanban / DBR = ${m.wipCap} u)</button>
+          </div>
+        </div>
+
+        <div class="toc-check-strip">
+          <div class="toc-check-pill ${m.starved ? 'warn' : 'ok'}">
+            <strong>Verificación Ley de Little (<span class="sym">WIP = TH × CT</span>)</strong>
+            ${m.TH.toFixed(1)} u/h × ${(m.CT_min / 60).toFixed(3)} h (${m.CT_min.toFixed(1)} min) = <strong>${(m.TH * m.CT_min / 60).toFixed(1)} u</strong>
+          </div>
+          <div class="toc-check-pill ${m.mode === 'pull' && !m.starved ? 'ok' : 'warn'}">
+            <strong>Estado del cuello TOC (<span class="sym">${m.bnId}</span>)</strong>
+            ${m.mode === 'push'
+              ? `Sobrecargado: +${Math.max(0, m.WIP - m.W_crit)} u sobre W_crit=${m.W_crit} u`
+              : (m.starved
+                ? `Hambriento (${m.WIP} < W_crit=${m.W_crit}): pierde ${(m.TH_max - m.TH).toFixed(1)} u/h`
+                : `Protegido al 100% con holgura de ${m.WIP - m.W_crit} u sobre W_crit=${m.W_crit} u`)}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado inicial ---------- */
+    const initState = {
+      pal: 'tomato',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      mode: 'push',
+      r1: 45,
+      r3: 20,
+      wip_cap: 10,
+      pulse: null,
+    };
+
+    let ui = null;
+
+    /* ---------- 1) Panel Pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's7_01_toc',
+      semester: 'Semestre 7 · Producción y Lean',
+      stepLabel: 'Pieza 1 de 3',
+      title: 'Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little',
+      subtitle: 'Compara empujar inventario contra limitar WIP con Kanban/DBR y comprueba cómo WIP = TH × CT gobierna el Lead Time.',
+      intuition: 'Ninguna planta produce más rápido que su cuello de botella. Empujar piezas por encima de su ritmo no sube el Throughput ni una unidad: solo crea montañas de inventario WIP y multiplica el Lead Time.',
+      prev: { label: 'Pieza 12 · Muestreo y Curva OC', href: '../semestre-06/03-muestreo-curva-oc.html' },
+      next: { label: 'Pieza 14 · Balanceo y Takt Time', href: '02-balanceo-takt.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'r1',
+          label: 'Tasa de entrada E1 Corte (r₁)',
+          min: 20, max: 60, step: 1, unit: 'u/h',
+          format: v => `${Math.round(v)} u/h`,
+        },
+        {
+          key: 'r3',
+          label: 'Capacidad E3 Horno (r₃)',
+          min: 10, max: 50, step: 1, unit: 'u/h',
+          format: v => `${Math.round(v)} u/h`,
+        },
+        {
+          key: 'wip_cap',
+          label: 'Tope Kanban PULL (WIP_cap)',
+          min: 4, max: 40, step: 1, unit: 'u',
+          format: (v, st) => st.mode === 'pull' ? `${Math.round(v)} u (activo)` : `${Math.round(v)} u (inactivo)`,
+          onChange: (st, uiRef) => {
+            if (st.mode !== 'pull' && uiRef) {
+              uiRef.flash('Tope guardado: cambia a Modo PULL (Kanban / DBR) para aplicarlo');
+            }
+          }
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_push_empujar',
+          title: 'Empujar más no sube el Throughput',
+          summary: 'Acelerar una estación no-cuello en modo PUSH solo infla la montaña de WIP.',
+          body: `
+            <p>Tu línea arranca en modo <strong>PUSH</strong> con <code>E1 = 45 u/h</code>, <code>E2 = 40 u/h</code>, <code>E3 = 20 u/h</code> y <code>E4 = 42 u/h</code>. El ritmo máximo de toda la planta es el del cuello <code>E3</code> (<code>TH = 20.0 u/h</code>), generando <code>WIP = 47 u</code> y <code>CT = 141.0 min</code>.</p>
+            <p>Si aceleras la entrada <code>E1</code> todavía más, las piezas extras se estancan delante de <code>E3</code> sin producir ni una unidad adicional por hora.</p>
+          `,
+          buttonLabel: 'Cargar línea PUSH base (r₁=45, r₃=20)',
+          apply: (st) => {
+            st.mode = 'push';
+            st.r1 = 45;
+            st.r3 = 20;
+            st.wip_cap = 10;
+            st.pulse = null;
+          },
+          challengeTitle: 'Reto 1 · Empuja más arriba de E3',
+          challengeText: 'En modo <strong>PUSH</strong> (manteniendo <code>E3 = 20 u/h</code>), sube la entrada <code>r₁ ≥ 55 u/h</code> y comprueba que <code>TH</code> permanece en <strong><code>20.0 u/h</code></strong> mientras <code>WIP</code> y <code>CT</code> empeoran.',
+          check: st => {
+            const m = computeLine(st);
+            return m.mode === 'push' && m.r1 >= 55 && Math.abs(m.TH - 20) < 0.05;
+          },
+          feedback: st => {
+            const m = computeLine(st);
+            return `Modo: ${m.mode.toUpperCase()} (req. PUSH) · r₁ = ${m.r1} u/h (≥55) · TH = ${m.TH.toFixed(1)} u/h · WIP = ${m.WIP} u · CT = ${m.CT_min.toFixed(1)} min`;
+          }
+        },
+        {
+          id: 'l2_pull_kanban',
+          title: 'Cambiar a PULL (misma salida, Lead Time derrumbado)',
+          summary: 'Limitar el WIP con Kanban y Cuerda DBR conserva TH = 20 u/h y corta CT a 30 min.',
+          body: `
+            <p>En lugar de empujar a ciegas, el sistema <strong>PULL (Kanban / Drum–Buffer–Rope)</strong> ata la compuerta de entrada <code>E1</code> al ritmo del cuello mediante una cuerda física de retorno.</p>
+            <p>Mientras mantengas <code>WIP_cap ≥ W_crit</code> (aquí <code>W_crit = 6 u</code>), el cuello nunca se queda sin material y el <strong>Throughput sigue intacto en 20.0 u/h</strong>, pero el Lead Time cae drásticamente.</p>
+          `,
+          buttonLabel: 'Preparar escenario (PUSH, r₁=45, r₃=20, WIP_cap=10)',
+          apply: (st) => {
+            st.mode = 'push';
+            st.r1 = 45;
+            st.r3 = 20;
+            st.wip_cap = 10;
+            st.pulse = null;
+          },
+          challengeTitle: 'Reto 2 · Activa PULL sin hambrear el cuello',
+          challengeText: 'Cambia a <strong>Modo PULL</strong> y fija <code>WIP_cap ≤ 12 u</code> (manteniendo <code>WIP_cap ≥ W_crit</code>) para lograr <strong><code>TH ≥ 20.0 u/h</code></strong> y <strong><code>CT ≤ 40.0 min</code></strong>.',
+          check: st => {
+            const m = computeLine(st);
+            return m.mode === 'pull' && m.wipCap <= 12 && !m.starved && m.TH >= 20 - 1e-6 && m.CT_min <= 40.0 + 1e-6;
+          },
+          feedback: st => {
+            const m = computeLine(st);
+            return `Modo: ${m.mode.toUpperCase()} · WIP = ${m.WIP} u (req. ${m.W_crit}..12) · TH = ${m.TH.toFixed(1)} u/h (≥20) · CT = ${m.CT_min.toFixed(1)} min (≤40)`;
+          }
+        },
+        {
+          id: 'l3_elevar_toc',
+          title: 'Explotar y elevar el cuello (TOC)',
+          summary: 'Una hora ganada en el cuello es una hora ganada para toda la planta.',
+          body: `
+            <p>Según la <strong>Teoría de Restricciones (TOC)</strong>, tras proteger el cuello (pasos 1–3), el cuarto paso es <strong>elevar la capacidad del cuello</strong>.</p>
+            <p>Activa <strong>Rayos X</strong> para inspeccionar las barras internas de saturación <code>ρ_i</code> y la cuerda DBR, y eleva <code>E3</code>: verás subir <code>TH</code> de inmediato (hasta que otra máquina, <code>E2 = 40 u/h</code>, se vuelva la nueva restricción).</p>
+          `,
+          buttonLabel: 'Cargar PULL base (r₃ = 20 u/h)',
+          apply: (st, uiRef) => {
+            st.mode = 'pull';
+            st.r1 = 45;
+            st.r3 = 20;
+            st.wip_cap = 10;
+            st.pulse = null;
+            if (uiRef) uiRef.setXR(false, true);
+          },
+          challengeTitle: 'Reto 3 · Rayos X + Eleva E3',
+          challengeText: 'Activa <strong>Rayos X</strong> y eleva la capacidad de <code>E3 Horno</code> a <strong><code>r₃ ≥ 30 u/h</code></strong> para llevar el Throughput de la línea a <strong><code>TH ≥ 30.0 u/h</code></strong>.',
+          check: st => {
+            const m = computeLine(st);
+            return (st.xr || 0) >= 0.6 && m.r3 >= 30 && m.TH >= 30 - 1e-6;
+          },
+          feedback: st => {
+            const m = computeLine(st);
+            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Inactivo (actívalo)'} · r₃ = ${m.r3} u/h (≥30) · TH = ${m.TH.toFixed(1)} u/h (meta ≥30)`;
+          }
+        },
+        {
+          id: 'l4_little_reto',
+          title: 'Reto de Ley de Little (WIP = TH × CT)',
+          summary: 'Combina elevación de cuello y tope Kanban ajustado para lograr flujo rápido.',
+          body: `
+            <p>De la Ley de Little <code>WIP = TH × CT</code> se despeja <code>CT = WIP / TH</code>: para reducir drásticamente el tiempo de entrega <code>CT</code> manteniendo alto volumen <code>TH</code>, debes <strong>aumentar TH (elevando el cuello)</strong> y <strong>mantener WIP bajo</strong> justo por encima de <code>W_crit</code>.</p>
+            <p>Cuidado: si bajas <code>WIP_cap</code> por debajo de <code>W_crit</code>, el cuello sufrirá hambre y <code>TH</code> caerá.</p>
+          `,
+          buttonLabel: 'Cargar punto de partida (PULL, r₃=20, WIP_cap=16)',
+          apply: (st) => {
+            st.mode = 'pull';
+            st.r1 = 45;
+            st.r3 = 20;
+            st.wip_cap = 16;
+            st.pulse = null;
+          },
+          challengeTitle: 'Reto 4 · Alta salida con Lead Time ultra ágil',
+          challengeText: 'Diseña una línea <strong>PULL</strong> sin hambrear el cuello (<code>!starved</code>) con <strong><code>TH ≥ 28.0 u/h</code></strong> y Lead Time <strong><code>CT ≤ 22.0 min</code></strong>.',
+          check: st => {
+            const m = computeLine(st);
+            return m.mode === 'pull' && !m.starved && m.TH >= 28 - 1e-6 && m.CT_min <= 22.0 + 1e-6;
+          },
+          feedback: st => {
+            const m = computeLine(st);
+            return `Modo: ${m.mode.toUpperCase()} · Hambre: ${m.starved ? 'SÍ (sube WIP_cap ≥ ' + m.W_crit + ')' : 'No ✓'} · TH = ${m.TH.toFixed(1)} u/h (≥28) · CT = ${m.CT_min.toFixed(1)} min (≤22.0)`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const m = computeLine(st);
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Teoría de Restricciones (TOC) y Ley de Little</div>
+            <div>En una línea de 4 estaciones en serie (<code>r₁=${m.r1}, r₂=${m.r2}, r₃=${m.r3}, r₄=${m.r4} u/h</code>):</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Capacidad del Cuello de Botella (TOC):</strong><br>
+              <code>TH_max = min(r₁, r₂, r₃, r₄)</code> = <strong>${m.TH_max.toFixed(1)} u/h</strong> (${m.bnId} ${m.bnName})
+            </div>
+            <div class="formula-var">
+              <strong>2. Tiempo de proceso puro y WIP crítico:</strong><br>
+              <code>T₀ = Σ(60/rᵢ) = ${m.T0_min.toFixed(2)} min</code> · <code>W_crit = ⌈TH_max·(T₀/60) + 3⌉</code> = <strong>${m.W_crit} u</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Dinámica ${m.mode === 'push' ? 'PUSH (sin límite WIP)' : 'PULL (Kanban / DBR)'}:</strong><br>
+              ${m.mode === 'push'
+                ? `<code>WIP = max(8, 12 + 1.4·max(0, r₁ − TH_max))</code> = <strong>${m.WIP} u</strong> · <code>TH = ${m.TH.toFixed(1)} u/h</code>`
+                : `<code>WIP = WIP_cap = ${m.WIP} u</code> · ${m.starved ? `<code>WIP &lt; W_crit ⇒ TH = TH_max·(WIP/W_crit) = ${m.TH.toFixed(1)} u/h</code>` : `<code>WIP ≥ W_crit ⇒ TH = TH_max = ${m.TH.toFixed(1)} u/h</code>`}`}
+            </div>
+            <div class="formula-var">
+              <strong>4. Ley de Little exacta:</strong><br>
+              <code>CT = (WIP / TH) × 60</code> = (${m.WIP} / ${m.TH.toFixed(1)}) × 60 = <strong>${m.CT_min.toFixed(1)} min</strong><br>
+              <code>WIP = TH × CT</code> = ${m.TH.toFixed(1)} × ${(m.CT_min / 60).toFixed(3)} h = <strong>${(m.TH * m.CT_min / 60).toFixed(1)} u</strong>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Throughput <span class="sym">TH</span></div>
+              <div class="v">${m.TH.toFixed(1)} u/h</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Lead Time <span class="sym">CT</span></div>
+              <div class="v">${m.CT_min.toFixed(1)} min</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Inventario <span class="sym">WIP</span></div>
+              <div class="v">${m.WIP} u</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Crítico <span class="sym">W_crit</span> / TOC</div>
+              <div class="v">${m.W_crit} u · ${m.bnId}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const m = computeLine(st);
+        if (m.mode === 'push') {
+          return `<strong>Modo PUSH activo (r₁ = ${m.r1} u/h vs. Cuello ${m.bnId} = ${m.TH_max} u/h):</strong> la entrada empuja <code>${Math.max(0, m.r1 - m.TH_max)} u/h</code> por encima del ritmo del cuello. Aunque el Throughput queda clavado en <code>${m.TH.toFixed(1)} u/h</code>, el inventario explota a <strong>${m.WIP} unidades</strong> delante de ${m.bnId} y dispara el Lead Time a <strong>${m.CT_min.toFixed(1)} min</strong>.`;
+        }
+        if (m.starved) {
+          return `<strong>Hambre en el cuello ${m.bnId} (WIP = ${m.WIP} u &lt; W_crit = ${m.W_crit} u):</strong> el tope Kanban es demasiado apretado para absorber el tiempo de tránsito <code>T₀ = ${m.T0_min.toFixed(1)} min</code>. El cuello se detiene por falta de piezas y el Throughput cae de <code>${m.TH_max.toFixed(1)}</code> a <strong>${m.TH.toFixed(1)} u/h</strong>.`;
+        }
+        return `<strong>Control PULL / DBR óptimo (WIP = ${m.WIP} u ≥ W_crit = ${m.W_crit} u):</strong> la cuerda física desde <code>${m.bnId}</code> sincroniza a <code>E1</code> exactamente al ritmo del cuello (<code>TH = ${m.TH.toFixed(1)} u/h</code> al 100%). Al recortar el inventario en planta a <strong>${m.WIP} u</strong>, la Ley de Little comprime el Lead Time a <strong>${m.CT_min.toFixed(1)} min</strong>.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_toc_push',
+          q: 'En una línea en serie con tasas E1=45, E2=40, E3=20 y E4=42 u/h en modo PUSH, ¿qué ocurre si inviertes en acelerar E1 de 45 a 60 u/h sin modificar E3?',
+          options: [
+            'El Throughput total de la planta sube proporcionalmente de 20 a 35 u/h.',
+            'El Throughput sigue clavado en 20 u/h, pero se acumula una montaña mayor de WIP delante de E3 y el Lead Time empeora.',
+            'El Lead Time CT se reduce porque E1 procesa más rápido las piezas.'
+          ],
+          answer: 1,
+          explain: 'Por TOC, ningún sistema produce más rápido que su restricción (E3 = 20 u/h). Empujar más rápido desde E1 solo añade exceso de inventario WIP y alarga el tiempo de espera CT.'
+        },
+        {
+          id: 'q2_little',
+          q: 'Una línea PULL estable entrega un Throughput de TH = 24 unidades/hora y mantiene un inventario controlado de WIP = 12 unidades. Según la Ley de Little (CT = WIP / TH), ¿cuál es su Lead Time promedio?',
+          options: [
+            '2.0 minutos.',
+            '30.0 minutos (0.50 horas).',
+            '120.0 minutos (2.0 horas).'
+          ],
+          answer: 1,
+          explain: 'CT = WIP / TH = 12 u / (24 u/h) = 0.5 horas = 30.0 minutos. Verificar WIP = TH × CT = 24 × 0.5 = 12 u.'
+        },
+        {
+          id: 'q3_wcrit_hambre',
+          q: '¿Qué riesgo aparece en un sistema PULL (Kanban / DBR) si reduces el tope WIP_cap por debajo del inventario crítico W_crit?',
+          options: [
+            'El cuello de botella sufre hambre (starvation) por falta de material y el Throughput total TH cae por debajo de TH_max.',
+            'Las máquinas no-cuello aumentan su capacidad nominal por encima de TH_max.',
+            'El Throughput TH aumenta mientras el inventario se vuelve negativo.'
+          ],
+          answer: 0,
+          explain: 'W_crit representa el mínimo inventario necesario para mantener lleno el buffer protector del cuello. Por debajo de W_crit, el cuello espera piezas y se pierde capacidad irreemplazable de toda la planta.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Compuerta E1 Corte (Alimentación)',
+          role: 'Libera órdenes a la línea. En PUSH empuja a tasa r₁; en PULL obedece a la cuerda DBR ligada al cuello.',
+          focus: (st, uiRef) => {
+            const m = computeLine(st);
+            uiRef.camTo(72, 34);
+            uiRef.flash(`E1 Corte: r₁=${m.r1} u/h · modo ${m.mode.toUpperCase()} · saturación ${(m.sats[0]*100).toFixed(0)}%`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Estación Cuello de Botella (TOC)',
+          role: 'Recurso con menor tasa (por defecto E3 Horno = 20 u/h); luce en rojo con baliza TOC y fija el TH de toda la planta.',
+          focus: (st, uiRef) => {
+            const m = computeLine(st);
+            uiRef.camTo(42, 36);
+            uiRef.flash(`Cuello TOC activo: ${m.bnId} (${m.bnName} = ${m.TH_max} u/h) · TH=${m.TH.toFixed(1)} u/h`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Buffer Frontal (Montaña WIP vs. Kanban)',
+          role: 'Delante del cuello: pila roja desbordada en PUSH; ranuras verdes y pórtico Kanban ≤ WIP_cap en PULL.',
+          focus: (st, uiRef) => {
+            const m = computeLine(st);
+            uiRef.camTo(52, 32);
+            uiRef.flash(`Buffer frente a ${m.bnId}: WIP=${m.WIP} u (W_crit=${m.W_crit} u)`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Cuerda Física DBR (Drum–Buffer–Rope)',
+          role: 'Cable de retorno desde la salida del cuello (Tambor) hasta la compuerta de liberación E1.',
+          focus: (st, uiRef) => {
+            const m = computeLine(st);
+            uiRef.camTo(56, 44);
+            uiRef.flash(m.mode === 'pull'
+              ? `Cuerda DBR activa: ${m.bnId} → E1 dosificando exactamente ${m.TH.toFixed(1)} u/h`
+              : 'Sin cuerda DBR en PUSH: E1 alimenta sin freno y llena la montaña WIP');
+          }
+        },
+        {
+          badge: '05',
+          name: 'Riel Ley de Little y Saturación (Rayos X)',
+          role: 'Activa Rayos X para inspeccionar barras internas ρᵢ, bus DBR y vector proporcional WIP = TH × CT.',
+          focus: (st, uiRef) => {
+            const m = computeLine(st);
+            uiRef.camTo(48, 36);
+            uiRef.setXR(true);
+            uiRef.flash(`Rayos X activo: WIP=${m.WIP} = TH(${m.TH.toFixed(1)}) × CT(${m.CT_min.toFixed(1)}m)`);
+          }
+        }
+      ],
+    });
+
+    /* ---------- Delegación para botones PUSH/PULL en extraHTML ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mode]');
+        if (!btn || !ui) return;
+        const nextMode = btn.dataset.mode;
+        if (nextMode !== 'push' && nextMode !== 'pull') return;
+        setLineMode(ui.st, nextMode, ui);
+        ui.render();
+      });
+    }
+
+    /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeLineScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: LINE_BOUNDS,
+      inside: st => {
+        const m = computeLine(st);
+        const bufCx = bufferCenterFor(m.bnIdx);
+        const wipTopZ = clampVal(8 + Math.ceil(m.WIP / 12) * 3.8, 10, 34);
+        const ropeX = Math.min(34, Math.round((11 + m.bnCx) / 2));
+        return [
+          { at: [23, 31, 24], text: 'E1 ALIMENTA', on: m.mode === 'push' && m.r1 > m.TH },
+          { at: [m.bnCx, 31, 30], text: 'CUELLO TOC', on: true },
+          { at: [bufCx, 52, wipTopZ], text: m.mode === 'push' ? 'MONTAÑA WIP' : 'KANBAN WIP', on: m.mode === 'push' ? m.WIP >= 24 : !m.starved },
+          { at: [ropeX, 16, 44], text: 'CUERDA DBR', on: m.mode === 'pull' },
+          { at: [74, 65.8, 6.5], text: 'LEY DE LITTLE', on: true },
+        ];
+      },
+      surface: st => {
+        const m = computeLine(st);
+        const bufCx = bufferCenterFor(m.bnIdx);
+        const wipTopZ = clampVal(8 + Math.ceil(m.WIP / 12) * 3.8, 10, 34);
+        const ropeX = Math.min(34, Math.round((11 + m.bnCx) / 2));
+        return [
+          { at: [23, 40, 22], text: 'E1 CORTE', on: false },
+          { at: [m.bnCx, 34.5, 42], text: `CUELLO ${m.bnId}`, on: true },
+          { at: [bufCx, 52, wipTopZ], text: m.mode === 'push' ? `WIP ${m.WIP}u` : `KANBAN ${m.WIP}u`, on: m.mode === 'pull' },
+          { at: [ropeX, 16, 44], text: 'CUERDA DBR', on: m.mode === 'pull' },
+          { at: [74, 68.4, 6.5], text: 'WIP = TH × CT', on: false },
+        ];
+      },
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '13',
+      turn: 'full',
+      title: 'Línea de Producción 4 Estaciones · TOC y Ley de Little',
+      credit: false,
+      palette: 'tomato',
+      size: [LINE_W, LINE_D, LINE_H],
+      center: [74, 39],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const m = computeLine(st);
+        return `${m.mode.toUpperCase()} · Cuello ${m.bnId}=${m.TH_max} u/h · TH=${m.TH.toFixed(1)} u/h · WIP=${m.WIP} u · CT=${m.CT_min.toFixed(1)} min`;
+      },
+
+      stats: st => {
+        const m = computeLine(st);
+        return [
+          { label: "THROUGHPUT (<span style='text-transform:none'>TH</span>)", value: `${m.TH.toFixed(1)} u/h` },
+          { label: "LEAD TIME (<span style='text-transform:none'>CT</span>)", value: `${m.CT_min.toFixed(1)} min` },
+          { label: "INVENTARIO <span style='text-transform:none'>WIP</span>", value: `${m.WIP} u`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Modo PUSH (Empujar)',
+          onClick: (st, uiRef) => setLineMode(st, 'push', uiRef)
+        },
+        {
+          label: 'Modo PULL (Kanban / DBR)',
+          onClick: (st, uiRef) => setLineMode(st, 'pull', uiRef)
+        },
+        {
+          label: 'Elevar cuello E3 (+10 u/h)',
+          onClick: (st, uiRef) => elevateE3(st, uiRef)
+        },
+        {
+          label: 'Reiniciar línea',
+          onClick: (st, uiRef) => resetLine(st, uiRef)
+        }
+      ],
+
+      acts: {
+        gate: (st, _el, uiRef) => setLineMode(st, st.mode === 'push' ? 'pull' : 'push', uiRef),
+        buffer: (st, _el, uiRef) => setLineMode(st, st.mode === 'push' ? 'pull' : 'push', uiRef),
+        rope: (st, _el, uiRef) => setLineMode(st, 'pull', uiRef),
+        e1: (st, _el, uiRef) => {
+          const m = computeLine(st);
+          uiRef.flash(`E1 Corte: ${m.r1} u/h · saturación ${(m.sats[0]*100).toFixed(0)}%`);
+        },
+        e2: (st, _el, uiRef) => {
+          const m = computeLine(st);
+          uiRef.flash(`E2 Mecanizado: ${m.r2} u/h (fijo) · saturación ${(m.sats[1]*100).toFixed(0)}%`);
+        },
+        e3: (st, _el, uiRef) => elevateE3(st, uiRef),
+        e4: (st, _el, uiRef) => {
+          const m = computeLine(st);
+          uiRef.flash(`E4 Empaque: ${m.r4} u/h (fijo) · saturación ${(m.sats[3]*100).toFixed(0)}%`);
+        },
+        little: (st, _el, uiRef) => {
+          const m = computeLine(st);
+          uiRef.flash(`Ley de Little: WIP (${m.WIP} u) = TH (${m.TH.toFixed(1)} u/h) × CT (${m.CT_min.toFixed(1)} min)`);
+        }
+      },
+
+      params: (st, q) => {
+        if (q.has('mode') && (q.get('mode') === 'push' || q.get('mode') === 'pull')) st.mode = q.get('mode');
+        if (q.has('r1') && isFinite(+q.get('r1'))) st.r1 = clampVal(Math.round(+q.get('r1')), 20, 60);
+        if (q.has('r3') && isFinite(+q.get('r3'))) st.r3 = clampVal(Math.round(+q.get('r3')), 10, 50);
+        if (q.has('wip') && isFinite(+q.get('wip'))) st.wip_cap = clampVal(Math.round(+q.get('wip')), 4, 40);
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const m = computeLine(st);
+      return `Rayos X activo: cuello TOC en ${m.bnId} (${m.TH_max} u/h, ρ=100%), ${m.mode === 'pull' ? 'cuerda DBR activa de ' + m.bnId + ' hacia E1' : 'sin cuerda DBR (empuje ciego desde E1)'}, barras internas de saturación y vector WIP (${m.WIP}) = TH (${m.TH.toFixed(1)}) × CT (${m.CT_min.toFixed(1)}m).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
