@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learn Ingeniería Industrial — Mapa por Semestres</title>
+  <link rel="stylesheet" href="shared/lab-shell.css">
+  <style>
+    .masthead {
+      padding: 14px 0 20px;
+      margin-bottom: 26px;
+      border-bottom: 1.5px solid var(--ink);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 240px;
+      gap: 20px;
+      align-items: end;
+    }
+    .masthead-kicker {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .09em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .masthead h1 {
+      margin: 0 0 8px;
+      font-size: 30px;
+      line-height: 1.12;
+      letter-spacing: -.025em;
+    }
+    .masthead p {
+      margin: 0;
+      max-width: 680px;
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: #3a342a;
+    }
+    .masthead-prog {
+      padding-left: 16px;
+      border-left: 1px solid var(--rule);
+    }
+    .masthead-prog .k {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .masthead-prog .v {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 24px;
+      font-weight: 800;
+      margin: 2px 0 8px;
+    }
+    .prog-track {
+      height: 4px;
+      background: var(--rule);
+      overflow: hidden;
+    }
+    .prog-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ok-ink);
+      transition: width .3s ease;
+    }
+
+    .sem-block {
+      margin-bottom: 34px;
+    }
+    .sem-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .sem-head h2 {
+      margin: 0 0 3px;
+      font-size: 19px;
+      letter-spacing: -.015em;
+    }
+    .sem-head p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .sem-state {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--ok-ink);
+    }
+
+    /* Catálogo en 3 columnas separadas por filetes, sin tarjetas cómic */
+    .plates-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--rule);
+    }
+    .plate {
+      text-decoration: none;
+      color: var(--ink);
+      padding: 20px 22px 20px 0;
+      border-right: 1px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: background .14s;
+    }
+    .plate:not(:first-child) {
+      padding-left: 22px;
+    }
+    .plate:last-child {
+      border-right: none;
+      padding-right: 0;
+    }
+    .plate:hover {
+      background: rgba(35, 30, 22, 0.03);
+    }
+    .plate-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .plate-num {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+    }
+    .plate-prog {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .plate-prog.done {
+      color: var(--ok-ink);
+    }
+    .plate h3 {
+      margin: 0 0 7px;
+      font-size: 17.5px;
+      line-height: 1.25;
+      letter-spacing: -.01em;
+    }
+    .plate-desc {
+      margin: 0 0 12px;
+      font-size: 13.5px;
+      line-height: 1.52;
+      color: #3f382d;
+    }
+    .plate-topics {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .plate-cta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .plate:hover .plate-cta span:first-child {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Hoja de ruta limpia sin cajas punteadas */
+    .roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 0 28px;
+    }
+    .roadmap-item {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    .roadmap-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+    .roadmap-item h3 {
+      margin: 0;
+      font-size: 15px;
+      letter-spacing: -.01em;
+    }
+    .roadmap-status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .roadmap-status.next {
+      color: var(--ink);
+    }
+    .roadmap-q {
+      margin: 0 0 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .roadmap-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+      line-height: 1.52;
+      color: #3a342a;
+    }
+    .roadmap-list li { margin-bottom: 3px; }
+
+    .site-foot {
+      margin-top: 26px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 920px) {
+      .masthead { grid-template-columns: 1fr; gap: 14px; }
+      .masthead-prog { border-left: none; border-top: 1px solid var(--rule); padding: 12px 0 0; }
+      .plates-grid { grid-template-columns: 1fr; }
+      .plate, .plate:not(:first-child), .plate:last-child {
+        padding: 18px 0;
+        border-right: none;
+        border-bottom: 1px solid var(--rule);
+      }
+      .plate:last-child { border-bottom: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="lab-wrap">
+    <header class="masthead">
+      <div>
+        <div class="masthead-kicker">Manual interactivo · Ingeniería Industrial por semestres</div>
+        <h1>Learn Ingeniería Industrial</h1>
+        <p>
+          Laboratorios tridimensionales para experimentar causa y efecto semestre por semestre.
+          Cada lámina une una máquina isométrica manipulable en 360° con vista <strong>Rayos X</strong>,
+          lecciones guiadas, fórmulas en vivo, diagramas de flujo y retos verificables.
+        </p>
+      </div>
+      <div class="masthead-prog">
+        <div class="k">Progreso Semestres 1–6</div>
+        <div class="v" id="global-score">0 / 48 retos</div>
+        <div class="prog-track"><div class="prog-fill" id="global-fill"></div></div>
+      </div>
+    </header>
+
+    <section class="sem-block">
+      <div class="sem-head">
+        <div>
+          <h2>Semestre 1–2 · Cómo funciona un proceso físico</h2>
+          <p>Pregunta guía: ¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?</p>
+        </div>
+        <span class="sem-state">Disponible · 3 láminas</span>
+      </div>
+
+      <div class="plates-grid">
+        <a class="plate" href="semestre-01-02/01-dop-cursograma.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 01</span>
+              <span class="plate-prog" data-piece="s1_01_dop">0/4 retos</span>
+            </div>
+            <h3>DOP y Cursograma de Procesos (ASME)</h3>
+            <p class="plate-desc">
+              Recorre una línea de manufactura con los 5 símbolos ASME: operación, transporte, inspección, demora y almacenamiento.
+              Descubre cuánto tiempo agrega valor real y cómo una demora hunde el proceso.
+            </p>
+            <div class="plate-topics">Colorfigures 3D · Rayos X · % Valor Agregado · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-01-02/02-metrologia-tolerancias.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 02</span>
+              <span class="plate-prog" data-piece="s1_02_metrologia">0/4 retos</span>
+            </div>
+            <h3>Metrología, Pie de Rey y Ajustes ISO</h3>
+            <p class="plate-desc">
+              Mide ejes y agujeros con un calibrador Pie de Rey en 3D y visor de nonio paso a paso.
+              Visualiza en corte Rayos X y en el plano de tolerancias la diferencia entre juego, transición e interferencia.
+            </p>
+            <div class="plate-topics">Nonio 0.05 mm · Zonas ISO · Holgura J = D − d · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-01-02/03-balance-materia.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 03</span>
+              <span class="plate-prog" data-piece="s1_03_balance">0/4 retos</span>
+            </div>
+            <h3>Balance de Materia, Mermas y Reciclaje</h3>
+            <p class="plate-desc">
+              Opera una planta continua con tolva mezcladora, reactor y tamiz separador.
+              Comprueba la conservación global de masa y cómo un lazo de reciclaje eleva el rendimiento sin cambiar la máquina.
+            </p>
+            <div class="plate-topics">Diagrama PFD/Sankey · Tres fronteras · Rendimiento η · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section class="sem-block">
+      <div class="sem-head">
+        <div>
+          <h2>Semestre 3–4 · Variabilidad y Trabajo Humano</h2>
+          <p>Pregunta guía: ¿Por qué ningún ciclo sale igual y cómo diseñar estándares y puestos sostenibles?</p>
+        </div>
+        <span class="sem-state">Disponible · 3 láminas</span>
+      </div>
+
+      <div class="plates-grid">
+        <a class="plate" href="semestre-03-04/01-tlc-distribuciones.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 04</span>
+              <span class="plate-prog" data-piece="s3_01_tlc">0/4 retos</span>
+            </div>
+            <h3>Teorema del Límite Central y Distribuciones</h3>
+            <p class="plate-desc">
+              Opera un clasificador Galton con poblaciones sesgada, bimodal y uniforme.
+              Observa cómo la media muestral x̄ converge a una campana Normal y se contrae como σ/√n.
+            </p>
+            <div class="plate-topics">Histograma 3D · Rayos X · Contracción σ/√n · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-03-04/02-estudio-tiempos.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 05</span>
+              <span class="plate-prog" data-piece="s3_02_tiempos">0/4 retos</span>
+            </div>
+            <h3>Estudio de Tiempos, Suplementos OIT y Aprendizaje</h3>
+            <p class="plate-desc">
+              Cronometra una estación manual en 4 elementos, normaliza por valoración de ritmo,
+              añade suplementos OIT y proyecta la caída de tiempo en la Curva de Wright.
+            </p>
+            <div class="plate-topics">T_est = T_n(1+S) · Capacidad /h · Curva Wright · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-03-04/03-ergonomia-puesto.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 06</span>
+              <span class="plate-prog" data-piece="s3_03_ergonomia">0/4 retos</span>
+            </div>
+            <h3>Ergonomía y Diseño de Puesto de Trabajo</h3>
+            <p class="plate-desc">
+              Regula la altura del banco frente al nivel de codo, ubica herramientas dentro del alcance
+              normal de Barnes y minimiza la palanca lumbar en el Índice NIOSH (LI).
+            </p>
+            <div class="plate-topics">Arcos de Barnes · Altura codo · Ecuación NIOSH · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section class="sem-block">
+      <div class="sem-head">
+        <div>
+          <h2>Semestre 5 · Investigación de Operaciones I</h2>
+          <p>Pregunta guía: ¿Cómo sacar el máximo provecho a recursos limitados y rutas con costo mínimo?</p>
+        </div>
+        <span class="sem-state">Disponible · 3 láminas</span>
+      </div>
+
+      <div class="plates-grid">
+        <a class="plate" href="semestre-05/01-programacion-lineal.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 07</span>
+              <span class="plate-prog" data-piece="s5_01_pl">0/4 retos</span>
+            </div>
+            <h3>Programación Lineal, Región Factible y Precio Sombra</h3>
+            <p class="plate-desc">
+              Explora los vértices del polígono factible sobre el prisma de utilidad Z y distingue qué recurso saturado vale dinero extra (λ &gt; 0).
+            </p>
+            <div class="plate-topics">Sutherland–Hodgman · Vértices · Precio Sombra λᵢ · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-05/02-transporte-asignacion.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 08</span>
+              <span class="plate-prog" data-piece="s5_02_transporte">0/4 retos</span>
+            </div>
+            <h3>Problema de Transporte y Optimización de Rutas</h3>
+            <p class="plate-desc">
+              Compara Esquina Noroeste, Costo Mínimo (trampa voraz) y el óptimo MODI sobre corredores logísticos entre 2 plantas y 3 centros.
+            </p>
+            <div class="plate-topics">Tabla 2×3 · Método MODI · Costos reducidos Δ_ij · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-05/03-redes-cpm-pert.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 09</span>
+              <span class="plate-prog" data-piece="s5_03_cpm">0/4 retos</span>
+            </div>
+            <h3>Redes de Proyectos: Ruta Crítica (CPM) y Holguras</h3>
+            <p class="plate-desc">
+              Calcula ES/EF y LS/LF en una obra en 6 actividades paralelas, identifica canales físicos de holgura HT y observa cuándo cambia la ruta crítica.
+            </p>
+            <div class="plate-topics">Red AON · Gantt + Holguras · Estimación PERT T95 · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section class="sem-block">
+      <div class="sem-head">
+        <div>
+          <h2>Semestre 6 · IO II y Control de Calidad</h2>
+          <p>Pregunta guía: ¿Cómo gobernar la aleatoriedad en filas de espera, procesos industriales y recepción de lotes?</p>
+        </div>
+        <span class="sem-state">Disponible · 3 láminas</span>
+      </div>
+
+      <div class="plates-grid">
+        <a class="plate" href="semestre-06/01-teoria-colas.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 10</span>
+              <span class="plate-prog" data-piece="s6_01_colas">0/4 retos</span>
+            </div>
+            <h3>Teoría de Colas: M/M/1 vs. M/M/c y Saturación</h3>
+            <p class="plate-desc">
+              Observa la explosión no lineal de la fila cuando ρ se acerca al 100%, compara 1 servidor rápido vs. varios en paralelo y aplica la Ley de Little.
+            </p>
+            <div class="plate-topics">Erlang-C · Utilización ρ · Espera Wq · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-06/02-spc-capacidad.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 11</span>
+              <span class="plate-prog" data-piece="s6_02_spc">0/4 retos</span>
+            </div>
+            <h3>Control Estadístico de Procesos (SPC, Cp y Cpk)</h3>
+            <p class="plate-desc">
+              Distingue límites de control (UCL/LCL) frente a especificaciones del cliente (USL/LSL), detecta causas especiales y comprueba por qué centrar eleva Cpk.
+            </p>
+            <div class="plate-topics">Carta X̄ · Capacidad Cp/Cpk · Tasa PPM · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+
+        <a class="plate" href="semestre-06/03-muestreo-curva-oc.html">
+          <div>
+            <div class="plate-meta">
+              <span class="plate-num">Fig. 12</span>
+              <span class="plate-prog" data-piece="s6_03_oc">0/4 retos</span>
+            </div>
+            <h3>Muestreo de Aceptación y Curva OC</h3>
+            <p class="plate-desc">
+              Diseña planes (n, c) sobre lotes ocultos y equilibra el riesgo del productor (α en AQL 2%) frente al riesgo del consumidor (β en LTPD 10%).
+            </p>
+            <div class="plate-topics">Binomial exacta · Curva OC · Riesgos α y β · Cuestionario</div>
+          </div>
+          <div class="plate-cta">
+            <span>Abrir laboratorio</span>
+            <span>→</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section class="sem-block">
+      <div class="sem-head">
+        <div>
+          <h2>Hoja de ruta curricular</h2>
+          <p>Próximos semestres que construiremos pieza por pieza sobre esta misma base.</p>
+        </div>
+      </div>
+
+      <div class="roadmap-grid">
+        <article class="roadmap-item">
+          <div class="roadmap-top">
+            <h3>Semestre 7 · Producción y Lean</h3>
+            <span class="roadmap-status next">Siguiente</span>
+          </div>
+          <p class="roadmap-q">¿Cómo hacer fluir una planta rápida y sin acumulación?</p>
+          <ol class="roadmap-list">
+            <li>Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little</li>
+            <li>Balanceo de Línea y Takt Time</li>
+            <li>OEE (6 Grandes Pérdidas), SMED y MRP</li>
+          </ol>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="roadmap-top">
+            <h3>Semestre 8 · Inventarios y Cadena</h3>
+            <span class="roadmap-status">En cola</span>
+          </div>
+          <p class="roadmap-q">¿Cuánto pedir, cuándo pedir y cómo coordinar la cadena?</p>
+          <ol class="roadmap-list">
+            <li>EOQ, Punto de Reorden (ROP) y Stock de Seguridad</li>
+            <li>Efecto Látigo (Bullwhip Effect)</li>
+            <li>Diseño de Almacén (Slotting ABC y Picking)</li>
+          </ol>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="roadmap-top">
+            <h3>Semestre 9–10 · Proyectos e Industria 4.0</h3>
+            <span class="roadmap-status">En cola</span>
+          </div>
+          <p class="roadmap-q">¿Es rentable, confiable y automatizable?</p>
+          <ol class="roadmap-list">
+            <li>VPN, TIR y Punto de Equilibrio</li>
+            <li>Confiabilidad y Mantenimiento (Curva P-F, MTBF/MTTR)</li>
+            <li>Automatización Industrial (PLC, Sensores y SCADA)</li>
+          </ol>
+        </article>
+      </div>
+    </section>
+
+    <footer class="site-foot">
+      <span>Learn Ingeniería Industrial · Compatible con apertura local directa (file://)</span>
+      <span>Motor visual basado en Colorfigures (April Zhu, MIT)</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'learn_ii_progress_v1';
+      let store = {};
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) store = JSON.parse(raw);
+      } catch (e) {}
+
+      let totalDone = 0;
+      let totalAll = 0;
+      document.querySelectorAll('[data-piece]').forEach((el) => {
+        const id = el.dataset.piece;
+        const entry = store[id];
+        const done = entry && Array.isArray(entry.done) ? entry.done.length : 0;
+        const tot = (entry && entry.total) || 4;
+        totalDone += done;
+        totalAll += tot;
+        el.textContent = `${done}/${tot} retos`;
+        if (done >= tot) el.classList.add('done');
+      });
+
+      const scoreEl = document.getElementById('global-score');
+      const fillEl = document.getElementById('global-fill');
+      if (scoreEl) scoreEl.textContent = `${totalDone} / ${totalAll} retos`;
+      if (fillEl && totalAll > 0) fillEl.style.width = Math.round((totalDone / totalAll) * 100) + '%';
+    })();
+  </script>
+</body>
+</html>
