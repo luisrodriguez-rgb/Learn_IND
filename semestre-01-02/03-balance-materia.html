@@ -1,0 +1,1681 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Balance de Materia, Mermas y Reciclaje — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .bm-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .bm-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .bm-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0;
+      border-radius: 0;
+      border: none;
+      background: transparent;
+      color: var(--ok-ink);
+    }
+    .bm-flow-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .bm-flow-svg.paused .flow-anim,
+    .bm-flow-svg.paused .flow-anim-fast,
+    .bm-flow-svg.paused .flow-anim-slow {
+      animation-play-state: paused;
+    }
+    .pfd-node:focus-visible {
+      outline: none;
+    }
+    .pfd-node:hover rect,
+    .pfd-node:focus-visible rect {
+      stroke-width: 2;
+    }
+    .bm-extra-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .bm-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .bm-check-pill {
+      padding: 2px 0 2px 11px;
+      border: none;
+      border-left: 2px solid var(--ink);
+      border-radius: 0;
+      background: transparent;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .bm-check-pill:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    @media (max-width: 680px) {
+      .bm-check-pill:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+    .bm-check-pill strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .bm-check-pill.ok {
+      background: transparent;
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .bm-check-pill.ok strong {
+      color: var(--ok-ink);
+    }
+    .bm-check-pill.mix {
+      background: transparent;
+      border-left-color: var(--ink);
+      color: var(--ink);
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Planta Continua de Balance de Materia (Colorfigures 3D)
+       Verdad física de los equipos y conexiones puerto a puerto:
+       1. Tolva / Mezclador (x=34, y=62, z=20..54) sobre 4 patas (z=4..20):
+          - Dosificador superior de alimentación fresca (x=28, y=62, z=54..74).
+          - Puerto lateral superior derecho para retorno de reciclaje (x=43, y=62, z=54).
+          - Nivel interno proporcional a m_unit + agitador vertical giratorio en Rayos X.
+       2. Tubería Tolva -> Reactor (x=45..58, y=62, z=24) con mirilla de vidrio.
+       3. Reactor / Extrusora central (x=58..96, y=62, z=24, r=9.5):
+          - Chaqueta térmica anillada, motor lateral trasero (y=43..51.5), manómetro superior.
+          - En Rayos X: tornillo sinfín 3D giratorio (eje + hélice ordenada por profundidad).
+       4. Tubería Reactor -> Tamiz (x=96..108, y=62, z=24) con mirilla de vidrio.
+       5. Separador / Tamiz de calidad (x=108..134, y=49..75, z=12..46) sobre patas (z=4..12):
+          - Malla clasificadora inclinada vibrante + compuerta desviadora interna en Rayos X.
+          - Salida frontal-derecha (x=134..147, y=66) hacia Contenedor Producto (x=143..163, y=54..78).
+          - Salida lateral (y=49 -> y=27, x=121) hacia Contenedor Merma rojo (MX=121, MY=27).
+          - Salida superior (x=121, y=62, z=46..66) -> Lazo elevado de Reciclaje con Válvula (x=80..90).
+       ============================================================ */
+
+    const PLANT_W = 182;
+    const PLANT_D = 112;
+    const PLANT_H = 96;
+    const BRD = [14, 14, 168, 98, 4, 6]; // x0, y0, x1, y1, h, r
+    const BTOP = boardTop(...BRD);
+    const PLANT_BOUNDS = [20, 162, 16, 92, 4, 80];
+
+    const M_TOMATO = matOf('#e2483d');
+    const M_MINT   = matOf('#71b693');
+    const M_CREAM  = matOf('#efe5c8');
+    const M_CARD   = matOf('#d6a468');
+    const M_STEEL  = { l:'#d9dfe0', m:'#aeb7ba', d:'#7c868a' };
+    const M_PIPE   = { l:'#e2e6e7', m:'#bcc4c7', d:'#899397' };
+    const M_COPPER = { l:'#e8a974', m:'#c8844c', d:'#8c5529' };
+    const GLASS_BG = '#cfe9f0';
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    /* ---------- Estado estacionario exacto ---------- */
+    function computeMass(st) {
+      const m_fresh = Number(st.m_fresh) || 100;
+      const r = (Number(st.r_pct) || 0) / 100;
+      const f_rec = st.recOn ? (Number(st.f_rec_pct) || 0) / 100 : 0;
+      const denom = Math.max(1e-6, 1 - r * f_rec);
+      const m_unit = m_fresh / denom;
+      const m_rec = m_unit * r * f_rec;
+      const m_rej = m_unit * r;
+      const m_prod = m_unit * (1 - r);
+      const m_merma = m_unit * r * (1 - f_rec);
+      const eta = (m_prod / m_fresh) * 100;
+      return { m_fresh, r, f_rec, m_unit, m_rec, m_rej, m_prod, m_merma, eta };
+    }
+
+    function updateRecycleTracking(st) {
+      if (st.r_pct >= 25 && !st.recOn) st.sawOffHighR = true;
+      if (st.r_pct >= 25 && st.recOn && st.f_rec_pct > 0 && st.sawOffHighR) {
+        st.sawRecycleToggle = true;
+      }
+    }
+
+    /* ---------- Utilidades geométricas ---------- */
+    const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+    function pelletDot(pt3, radPx, col, strokeW = 0.7) {
+      const [px, py] = P(pt3[0], pt3[1], pt3[2]);
+      return `<circle cx="${f(px)}" cy="${f(py)}" r="${f(radPx)}" fill="${col}" stroke="${INK}" stroke-width="${strokeW}"/>`;
+    }
+
+    function streamPellets(a, b, phase, count, radPx, col, speedMul = 1, jitter = 0) {
+      if (count <= 0) return '';
+      let out = '';
+      for (let idx = 0; idx < count; idx++) {
+        const tt = ((phase * speedMul + idx / count) % 1 + 1) % 1;
+        const pos = lerp3(a, b, tt);
+        if (jitter) {
+          pos[1] += Math.sin(tt * 14 + idx * 2.1) * jitter;
+        }
+        out += pelletDot(pos, radPx, col, 0.65);
+      }
+      return out;
+    }
+
+    // Caja con transparencia controlada en Rayos X (caras lejanas -> interior -> caras cercanas)
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [n, q] of faces) {
+        if (!vis(n)) {
+          const col = mix(toneI(n.map(v => -v), m), '#f2efe7', 0.56);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function boxNearFaces(x0, y0, z0, x1, y1, z1, m, w = 0.9, shade = toneI) {
+      return box(x0, y0, z0, x1, y1, z1, m, shade, w);
+    }
+
+    // Cilindro vertical hueco o en Rayos X con borde superior
+    function rimDisc(cx, cy, z, rOut, rIn, col, w = 1.0) {
+      const outer = on(PZ(z), ellUV(cx, cy, rOut, rOut, 28));
+      const inner = on(PZ(z), ellUV(cx, cy, rIn, rIn, 24));
+      return `<path d="${pd(outer)}${pd(inner)}" fill="${col}" fill-rule="evenodd"/>`
+        + ink(pd(outer), w) + ink(pd(inner), w * 0.75);
+    }
+
+    /* ---------- Contructores de equipos 3D ---------- */
+
+    // 1A. Patas de la Tolva (z = 4..20)
+    function renderTolvaLegs() {
+      const pts = [[25.5, 53.5], [42.5, 53.5], [25.5, 70.5], [42.5, 70.5]];
+      const subParts = [];
+      for (const [lx, ly] of pts) {
+        subParts.push({
+          box: [[lx - 1.3, ly - 1.3, 4], [lx + 1.3, ly + 1.3, 20]],
+          svg: box(lx - 1.2, ly - 1.2, 4, lx + 1.2, ly + 1.2, 20, DARK, toneI, 0.8)
+        });
+      }
+      // Aro/bastidor de soporte a z=18..20 y travesaños a z=9..10.5
+      subParts.push({
+        box: [[24.5, 52.5, 18.5], [43.5, 71.5, 20]],
+        svg: box(24.5, 52.5, 18.5, 43.5, 71.5, 20, M_STEEL, toneI, 0.85)
+      });
+      subParts.push({
+        box: [[25.5, 53.5, 9], [42.5, 55, 10.5]],
+        svg: box(25.5, 53.5, 9, 42.5, 55, 10.5, DARK, toneI, 0.65)
+      });
+      subParts.push({
+        box: [[25.5, 69, 9], [42.5, 70.5, 10.5]],
+        svg: box(25.5, 69, 9, 42.5, 70.5, 10.5, DARK, toneI, 0.65)
+      });
+      return byDepth(subParts);
+    }
+
+    // 1B. Cilindro inferior de la Tolva (z = 20..36)
+    function renderTolvaLower(st, m, mass, k) {
+      const hx = 34, hy = 62, r = 11, z0 = 20, z1 = 36;
+      const A = on(PZ(z0), ellUV(hx, hy, r, r, 28));
+      const B = on(PZ(z1), ellUV(hx, hy, r, r, 28));
+      const fillFrac = clamp((mass.m_unit - 45) / 195, 0.18, 1);
+      const zMix = Math.min(35.2, 22.5 + 16 * fillFrac);
+
+      // Contenido interno en z=20.6..zMix (pellets mezclados + eje agitador)
+      const renderInternal = () => {
+        let ins = '';
+        const mixMat = st.recOn && mass.m_rec > 1 ? matOf('#9bc5a6') : M_CREAM;
+        ins += cyl(hx, hy, 20.6, zMix, r - 1.3, mixMat, toneI, 0.85, 24);
+        // Eje vertical y aspas giratorias
+        const ang = st.flowPhase * Math.PI * 2;
+        ins += cyl(hx, hy, 21, z1, 1.3, M_STEEL, toneI, 0.75, 12);
+        for (const bz of [24.5, 30.5]) {
+          const da = bz === 24.5 ? ang : ang + Math.PI / 2;
+          const pA = [hx + 7.5 * Math.cos(da), hy + 7.5 * Math.sin(da), bz];
+          const pB = [hx - 7.5 * Math.cos(da), hy - 7.5 * Math.sin(da), bz];
+          ins += rod(pA, pB, 0.9, DARK, toneI, 0.7, 0.9, 10);
+        }
+        return ins;
+      };
+
+      if (k <= 0.02) {
+        let s = loft(A, B, nr => tone(nr, m)) + hullInk([...A, ...B], 1.8);
+        // Mirilla vertical frontal para ver el nivel real incluso fuera de Rayos X
+        const gaugeH = 22 + 12 * fillFrac;
+        if (vis([1, 0, 0])) {
+          const gx = hx + r + 0.15;
+          s += shape([[gx, hy - 1.8, 22], [gx, hy + 1.8, 22], [gx, hy + 1.8, 34], [gx, hy - 1.8, 34]], '#2b2522', 0.8);
+          s += shape([[gx + 0.1, hy - 1.2, 22.3], [gx + 0.1, hy + 1.2, 22.3], [gx + 0.1, hy + 1.2, gaugeH], [gx + 0.1, hy - 1.2, gaugeH]], '#93d3b0', 0.4);
+          s += tx(gx + 0.25, hy, 31.8, 'NIV', 2.4, '#fff4d6', 800);
+        }
+        if (vis([0, 1, 0])) {
+          const gy = hy + r + 0.15;
+          s += shape([[hx - 1.8, gy, 22], [hx + 1.8, gy, 22], [hx + 1.8, gy, 34], [hx - 1.8, gy, 34]], '#2b2522', 0.8);
+          s += shape([[hx - 1.2, gy + 0.1, 22.3], [hx + 1.2, gy + 0.1, 22.3], [hx + 1.2, gy + 0.1, gaugeH], [hx - 1.2, gy + 0.1, gaugeH]], '#93d3b0', 0.4);
+        }
+        return s;
+      }
+
+      const farWall = `<g opacity="${f(0.46 * k)}">${loft(A, B, nr => mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.55), true)}</g>`;
+      const nearWall = `<g opacity="${f(1 - 0.78 * k)}">${loft(A, B, nr => tone(nr, m))}</g>`;
+      return farWall + `<g opacity="${f(k)}">${renderInternal()}</g>` + nearWall + hullInk([...A, ...B], 1.8);
+    }
+
+    // 1C. Cono superior abierto de la Tolva (z = 36..54)
+    function renderTolvaUpper(st, m, mass, k) {
+      const hx = 34, hy = 62, r0 = 11, r1 = 15, z0 = 36, z1 = 53.5;
+      const A = on(PZ(z0), ellUV(hx, hy, r0, r0, 28));
+      const B = on(PZ(z1), ellUV(hx, hy, r1, r1, 28));
+      const fillFrac = clamp((mass.m_unit - 45) / 195, 0.18, 1);
+      const zMixTop = 36.2 + 9.5 * fillFrac;
+      const rMixTop = r0 + (r1 - r0) * ((zMixTop - z0) / (z1 - z0)) - 1.4;
+
+      const renderInternal = () => {
+        let ins = '';
+        const mixCol = st.recOn && mass.m_rec > 1 ? '#9fd1ae' : '#f4ebd0';
+        const mixMat = st.recOn && mass.m_rec > 1 ? matOf('#88bf9a') : M_CREAM;
+        if (k > 0.05) {
+          ins += cyl(hx, hy, z0, zMixTop, rMixTop, mixMat, toneI, 0.75, 24);
+        } else {
+          const topD = on(PZ(zMixTop), ellUV(hx, hy, rMixTop, rMixTop, 24));
+          ins += shape(topD, mixCol, 0.8);
+        }
+        // Eje superior + chorro de alimentación fresca + chorro de reciclaje cayendo a la mezcla
+        ins += cyl(hx, hy, z0, 51, 1.3, M_STEEL, toneI, 0.7, 12);
+        const ang = st.flowPhase * Math.PI * 2;
+        const p1 = [hx + 8 * Math.cos(ang), hy + 8 * Math.sin(ang), 39];
+        const p2 = [hx - 8 * Math.cos(ang), hy - 8 * Math.sin(ang), 39];
+        ins += rod(p1, p2, 0.8, DARK, toneI, 0.65, 0.8, 10);
+
+        const freshN = Math.max(2, Math.round(mass.m_fresh / 45));
+        ins += streamPellets([28, 62, 54], [28, 62, zMixTop + 0.5], st.flowPhase, freshN, 1.9, '#fff2c2', 1.3, 0.35);
+        if (st.recOn && mass.m_rec > 0.5) {
+          const recN = Math.max(2, Math.round(mass.m_rec / 12));
+          ins += streamPellets([43, 62, 54], [41, 62, zMixTop + 0.5], st.flowPhase + 0.4, recN, 1.85, '#71b693', 1.5, 0.3);
+        }
+        return ins;
+      };
+
+      const rimCol = tone([0, 0, 1], M_STEEL);
+      const farInner = loft(A, B, nr => mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.42), true);
+      const nearOuter = loft(A, B, nr => tone(nr, m));
+      const rim = rimDisc(hx, hy, z1, r1 + 0.9, r1 - 1.1, rimCol, 1.0);
+
+      if (k <= 0.02) {
+        return farInner + renderInternal() + nearOuter + rim + hullInk([...A, ...B], 2.0);
+      }
+      return `<g opacity="${f(0.46 * k + (1 - k))}">${farInner}</g>`
+        + renderInternal()
+        + `<g opacity="${f(1 - 0.78 * k)}">${nearOuter}</g>`
+        + rim
+        + hullInk([...A, ...B], 2.0);
+    }
+
+    // 1D. Embudo superior de Alimentación Fresca (z = 54..74, x = 21..34)
+    function renderFreshFeeder(st, mass) {
+      let s = '';
+      // Soporte lateral en L desde borde de tolva hasta embudo
+      s += box(20.5, 60.5, 53.5, 23.5, 63.5, 70, DARK, toneI, 0.75);
+      s += box(20.5, 60.5, 67, 28, 63.5, 69.5, M_STEEL, toneI, 0.7);
+      // Cono dosificador + boquilla
+      s += cyl(28, 62, 55, 61, 2.3, M_STEEL, toneI, 0.85, 16);
+      const cA = on(PZ(61), ellUV(28, 62, 2.5, 2.5, 20));
+      const cB = on(PZ(71), ellUV(28, 62, 6.2, 6.2, 20));
+      const farC = loft(cA, cB, nr => mix(toneI(nr.map(v => -v), M_STEEL), '#f2efe7', 0.35), true);
+      const nearC = loft(cA, cB, nr => tone(nr, M_STEEL));
+      const topGrains = shape(on(PZ(68.5), ellUV(28, 62, 4.9, 4.9, 18)), '#f7e6b2', 0.6);
+      const rim = rimDisc(28, 62, 71, 6.6, 5.4, M_STEEL.l, 0.9);
+      s += farC + topGrains + nearC + rim + hullInk([...cA, ...cB], 1.4);
+      // Granos frescos cayendo de boquilla al cono de la tolva
+      const freshCount = Math.max(2, Math.round(mass.m_fresh / 40));
+      s += streamPellets([28, 62, 55], [28, 62, 53.8], st.flowPhase, freshCount, 1.7, '#fff2c2', 1.5);
+      return s;
+    }
+
+    // Tubería horizontal genérica a lo largo de X con bridas, mirilla de vidrio y partículas
+    function renderPipeX(x0, x1, y, z, r, st, k, pelCount, pelCol, speedMul = 1, hasSight = true) {
+      const A = on(PX(x0), ellUV(y, z, r, r, 18));
+      const B = on(PX(x1), ellUV(y, z, r, r, 18));
+      const flg1 = cylX(x0, x0 + 1.5, y, z, r + 1.2, M_STEEL, toneI, 0.85, 16);
+      const flg2 = cylX(x1 - 1.5, x1, y, z, r + 1.2, M_STEEL, toneI, 0.85, 16);
+
+      const stream = streamPellets([x0 + 1, y, z], [x1 - 1, y, z], st.flowPhase, pelCount, 1.8, pelCol, speedMul);
+
+      if (k > 0.02) {
+        const farP = `<g opacity="${f(0.45 * k)}">${loft(A, B, nr => mix(toneI(nr.map(v => -v), M_PIPE), '#f2efe7', 0.55), true)}</g>`;
+        const nearP = `<g opacity="${f(1 - 0.78 * k)}">${loft(A, B, nr => tone(nr, M_PIPE))}</g>`;
+        return farP + stream + nearP + flg1 + flg2 + hullInk([...A, ...B], 1.3);
+      }
+
+      if (!hasSight || x1 - x0 < 10) {
+        return cylX(x0, x1, y, z, r, M_PIPE, toneI, 1.0, 18) + flg1 + flg2;
+      }
+
+      // Tubería opaca en extremos + tramo central de mirilla transparente
+      const xm = (x0 + x1) / 2, sw = Math.min(6, (x1 - x0) * 0.42);
+      const sx0 = xm - sw / 2, sx1 = xm + sw / 2;
+      const SA = on(PX(sx0), ellUV(y, z, r - 0.15, r - 0.15, 16));
+      const SB = on(PX(sx1), ellUV(y, z, r - 0.15, r - 0.15, 16));
+      const sightStream = streamPellets([sx0, y, z], [sx1, y, z], st.flowPhase, Math.max(2, Math.round(pelCount * 0.6)), 1.7, pelCol, speedMul * 1.4);
+      const glassFar = `<g opacity="0.28">${loft(SA, SB, () => GLASS_BG, true)}</g>`;
+      const glassNear = `<g opacity="0.34">${loft(SA, SB, () => GLASS_BG)}</g>`;
+      const collarL = cylX(sx0 - 1, sx0, y, z, r + 0.7, DARK, toneI, 0.7, 14);
+      const collarR = cylX(sx1, sx1 + 1, y, z, r + 0.7, DARK, toneI, 0.7, 14);
+      return cylX(x0, sx0, y, z, r, M_PIPE, toneI, 1.0, 18)
+        + cylX(sx1, x1, y, z, r, M_PIPE, toneI, 1.0, 18)
+        + glassFar + sightStream + glassNear + hullInk([...SA, ...SB], 1.0)
+        + collarL + collarR + flg1 + flg2;
+    }
+
+    // 2. Motor y caja de transmisión detrás del reactor (y=43..51.5, x=59..72)
+    function renderMotor() {
+      let s = '';
+      // Base de concreto/acero
+      s += box(59.5, 43.5, 4, 72.5, 51, 13.5, DARK, toneI, 0.8);
+      // Cuerpo del motor
+      s += cylX(60, 71.5, 47.2, 18.5, 4.2, matOf('#5a82c6'), toneI, 1.0, 18);
+      // Aletas de refrigeración
+      for (const fx of [62, 64.5, 67, 69.5]) {
+        s += cylX(fx, fx + 0.8, 47.2, 18.5, 4.7, M_STEEL, toneI, 0.65, 16);
+      }
+      // Acople/polea hacia el lado del reactor (y=51..52)
+      s += box(59.5, 46, 17, 63, 52.5, 25, M_STEEL, toneI, 0.85);
+      return s;
+    }
+
+    // 3. Tornillo sinfín 3D giratorio dentro del reactor (ordenado por profundidad)
+    function renderScrew3D(x0, x1, yc, zc, phase, m_unit) {
+      const subParts = [];
+      const nShaft = 10;
+      for (let idx = 0; idx < nShaft; idx++) {
+        const sx0 = x0 + (x1 - x0) * (idx / nShaft);
+        const sx1 = x0 + (x1 - x0) * ((idx + 1) / nShaft);
+        subParts.push({
+          at: [(sx0 + sx1) / 2, yc, zc],
+          box: [[sx0, yc - 2.3, zc - 2.3], [sx1, yc + 2.3, zc + 2.3]],
+          svg: cylX(sx0, sx1, yc, zc, 2.2, M_STEEL, toneI, 0.75, 12)
+        });
+      }
+      const turns = 4.2, steps = 42, rIn = 2.2, rOut = 6.2;
+      for (let idx = 0; idx < steps; idx++) {
+        const t0 = idx / steps, t1 = (idx + 1) / steps;
+        const a0 = phase * Math.PI * 2 + t0 * turns * Math.PI * 2;
+        const a1 = phase * Math.PI * 2 + t1 * turns * Math.PI * 2;
+        const px0 = x0 + (x1 - x0) * t0;
+        const px1 = x0 + (x1 - x0) * t1;
+        const pA = [px0, yc + rIn * Math.cos(a0), zc + rIn * Math.sin(a0)];
+        const pB = [px0, yc + rOut * Math.cos(a0), zc + rOut * Math.sin(a0)];
+        const pC = [px1, yc + rOut * Math.cos(a1), zc + rOut * Math.sin(a1)];
+        const pD = [px1, yc + rIn * Math.cos(a1), zc + rIn * Math.sin(a1)];
+        const nr = norm(cross(sub(pB, pA), sub(pD, pA)));
+        const col = toneI(vis(nr) ? nr : nr.map(v => -v), M_COPPER);
+        const cen = avg([pA, pB, pC, pD]);
+        subParts.push({
+          at: cen,
+          svg: shape([pA, pB, pC, pD], col, 0.55)
+        });
+      }
+      // Pellets viajando por el tornillo
+      const pCount = Math.max(4, Math.min(14, Math.round(m_unit / 18)));
+      for (let idx = 0; idx < pCount; idx++) {
+        const tt = ((phase * 1.15 + idx / pCount) % 1 + 1) % 1;
+        const px = x0 + (x1 - x0) * tt;
+        const ang = phase * Math.PI * 2 + tt * turns * Math.PI * 2 + Math.PI;
+        const pos = [px, yc + 4.3 * Math.cos(ang), zc + 4.3 * Math.sin(ang)];
+        subParts.push({
+          at: pos,
+          svg: pelletDot(pos, 1.85, '#ffdc7d', 0.6)
+        });
+      }
+      return byDepth(subParts);
+    }
+
+    // 4. Reactor / Extrusora Central (z = 14.5..34.5, x = 58..96)
+    function renderReactor(st, m, mass, k) {
+      const x0 = 58, x1 = 96, yc = 62, zc = 24, r = 9.5;
+      const A = on(PX(x0), ellUV(yc, zc, r, r, 24));
+      const B = on(PX(x1), ellUV(yc, zc, r, r, 24));
+      const bands = [[64, 69], [74, 80], [85, 90]];
+
+      const drawBands = (alpha) => {
+        let bs = '';
+        for (const [bx0, bx1] of bands) {
+          bs += cylX(bx0, bx1, yc, zc, r + 1.15, m, tone, 0.9, 20);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${bs}</g>` : bs;
+      };
+
+      if (k <= 0.02) {
+        let s = cylX(x0, x1, yc, zc, r, M_STEEL, toneI, 1.2, 24);
+        s += drawBands(1);
+        // Placa de identificación en frente (+y)
+        if (vis([0, 1, 0])) {
+          s += shape([[68, yc + r + 0.15, zc - 2.6], [86, yc + r + 0.15, zc - 2.6], [86, yc + r + 0.15, zc + 2.6], [68, yc + r + 0.15, zc + 2.6]], '#fff4d6', 0.8);
+          s += txY(77, yc + r + 0.3, zc - 0.8, 'REACTOR', 3.3, INK, 800);
+        }
+        return s;
+      }
+
+      const capB = vis([1, 0, 0]);
+      const farCap = capB ? A : B;
+      const farCapN = capB ? [-1, 0, 0] : [1, 0, 0];
+      const nearCap = capB ? B : A;
+      const nearCapN = capB ? [1, 0, 0] : [-1, 0, 0];
+
+      const farShell = `<g opacity="${f(0.45 * k)}">`
+        + loft(A, B, nr => mix(toneI(nr.map(v => -v), M_STEEL), '#f2efe7', 0.54), true)
+        + (!vis(farCapN) ? fill(pd(farCap), mix(M_STEEL.d, '#f2efe7', 0.54)) : '')
+        + `</g>`;
+
+      const screw = `<g opacity="${f(k)}">${renderScrew3D(x0 + 2, x1 - 2, yc, zc, st.flowPhase, mass.m_unit)}</g>`;
+
+      const nearAlpha = 1 - 0.78 * k;
+      const nearShell = `<g opacity="${f(nearAlpha)}">`
+        + loft(A, B, nr => toneI(nr, M_STEEL))
+        + (vis(nearCapN) ? fill(pd(nearCap), toneI(nearCapN, M_STEEL)) : '')
+        + `</g>` + drawBands(nearAlpha);
+
+      return farShell + screw + nearShell + hullInk([...A, ...B], 2.0);
+    }
+
+    // 5. Separador / Tamiz de Calidad (x = 108..134, y = 49..75, z = 12..46)
+    function renderTamiz(st, m, mass, k) {
+      const x0 = 108, x1 = 134, y0 = 49, y1 = 75, z0 = 12, z1 = 46;
+      const vib = st.flowRunning ? Math.sin(st.flowPhase * Math.PI * 2 * 6) * 0.55 : 0;
+
+      // Mecanismo interno: malla inclinada + compuerta desviadora + flujo partido
+      const renderInternal = () => {
+        let ins = '';
+        // Malla clasificadora inclinada de (x=110, z=36+vib) a (x=132, z=21+vib)
+        const s0 = 36 + vib, s1 = 21 + vib;
+        const meshPts = [[110, 51.5, s0], [132, 51.5, s1], [132, 72.5, s1], [110, 72.5, s0]];
+        ins += shape(meshPts, '#d8c28a', 0.9);
+        // Líneas de trama metálica de la malla
+        for (let idx = 1; idx < 6; idx++) {
+          const tt = idx / 6;
+          ins += line([lerp3(meshPts[0], meshPts[3], tt), lerp3(meshPts[1], meshPts[2], tt)], 0.55);
+          ins += line([lerp3(meshPts[0], meshPts[1], tt), lerp3(meshPts[3], meshPts[2], tt)], 0.55);
+        }
+        // Tolva inferior de recolección de producto hacia puerto +x (x=134, y=66, z=22)
+        ins += shape([[112, 54, 15], [133, 54, 19], [133, 72, 19], [112, 72, 15]], M_STEEL.m, 0.7);
+
+        // Compuerta desviadora en la cámara superior de rechazo (x=119..124, y=50..62, z=36..44)
+        const gateCol = st.recOn ? '#43c25c' : '#e2483d';
+        const gx1 = st.recOn ? 123 : 121;
+        const gy1 = st.recOn ? 62 : 51;
+        const gz1 = st.recOn ? 43.5 : 37;
+        ins += shape([[118, 56, 34], [gx1, gy1, gz1], [gx1, gy1 + 4, gz1], [118, 60, 34]], gateCol, 0.85);
+
+        // Partículas entrando (x=108 -> 115, z=24 -> 34) y dividiéndose
+        const nProd = Math.max(2, Math.round(mass.m_prod / 32));
+        ins += streamPellets([112, 62, 29], [133, 66, 22], st.flowPhase, nProd, 1.85, '#71b693', 1.25);
+
+        // Rechazo que sube hacia reciclaje (cuando recOn) o cae hacia merma
+        if (st.recOn && mass.m_rec > 0.5) {
+          const nRec = Math.max(2, Math.round(mass.m_rec / 14));
+          ins += streamPellets([118, 62, 34], [121, 62, 46], st.flowPhase + 0.3, nRec, 1.8, '#43c25c', 1.35);
+        }
+        if (mass.m_merma > 0.5) {
+          const nMer = Math.max(1, Math.round(mass.m_merma / 14));
+          ins += streamPellets([119, 58, 33], [121, 49, 29], st.flowPhase + 0.6, nMer, 1.8, '#ef6a4c', 1.3);
+        }
+        return ins;
+      };
+
+      const drawNearDetails = (alpha) => {
+        let det = '';
+        // Ventanilla frontal (+y) y etiqueta frontal (+x)
+        if (vis([0, 1, 0])) {
+          det += shape([[112, y1 + 0.15, 22], [130, y1 + 0.15, 22], [130, y1 + 0.15, 38], [112, y1 + 0.15, 38]], GLASS_BG, 0.9);
+          // Rebanada de malla visible tras el vidrio en modo normal
+          if (k <= 0.05) {
+            const clipWin = [[112.5, y1 + 0.2, 22.5], [129.5, y1 + 0.2, 22.5], [129.5, y1 + 0.2, 37.5], [112.5, y1 + 0.2, 37.5]];
+            const innerSlice = line([[113, y1 + 0.2, 34 + vib], [129, y1 + 0.2, 24 + vib]], 1.4)
+              + streamPellets([114, y1 + 0.2, 33], [129, y1 + 0.2, 24], st.flowPhase, 4, 1.5, '#71b693', 1.2);
+            det += clipTo(clipWin, innerSlice);
+            det += fill(pd([[114, y1 + 0.25, 24], [118, y1 + 0.25, 24], [126, y1 + 0.25, 36], [122, y1 + 0.25, 36]]), '#ffffff', 'opacity="0.34"');
+          }
+          det += txY(121, y1 + 0.3, 41.2, 'TAMIZ', 3.8, INK, 800);
+        }
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.15, 53, 30], [x1 + 0.15, 71, 30], [x1 + 0.15, 71, 42], [x1 + 0.15, 53, 42]], '#fff4d6', 0.85);
+          det += tx(x1 + 0.3, 62, 36.8, 'CALIDAD', 3.2, INK, 800);
+          det += tx(x1 + 0.3, 62, 32.8, `r=${st.r_pct}%`, 3.0, '#7d2515', 800);
+        }
+        // Collar superior de salida al lazo de reciclaje
+        det += cyl(121, 62, z1, z1 + 1.5, 4.2, M_STEEL, toneI, 0.9, 18);
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      const pts8 = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) pts8.push([px, py, pz]);
+
+      if (k <= 0.02) {
+        return box(x0, y0, z0, x1, y1, z1, m, tone, 1.1) + drawNearDetails(1) + hullInk(pts8, 2.2);
+      }
+
+      const nearAlpha = 1 - 0.78 * k;
+      return boxFarFaces(x0, y0, z0, x1, y1, z1, m, 0.45 * k)
+        + `<g opacity="${f(k)}">${renderInternal()}</g>`
+        + `<g opacity="${f(nearAlpha)}">${boxNearFaces(x0, y0, z0, x1, y1, z1, m, 1.0, tone)}</g>`
+        + drawNearDetails(nearAlpha)
+        + hullInk(pts8, 2.2);
+    }
+
+    // 6. Válvula reguladora de Reciclaje (x = 80..90, y = 57..67, z = 62..78)
+    function renderValve(st, mass, k) {
+      const vx0 = 80, vx1 = 90, yc = 62, zc = 66, r = 3.6;
+      const openK = st.valvePos != null ? st.valvePos : (st.recOn ? 1 : 0);
+      const A = on(PX(vx0), ellUV(yc, zc, r, r, 18));
+      const B = on(PX(vx1), ellUV(yc, zc, r, r, 18));
+      const valveCol = st.recOn ? '#43c25c' : '#e2483d';
+      const valveMat = matOf(valveCol);
+
+      // Cuerpo del carrete de válvula
+      let spool = '';
+      const internalDisc = () => {
+        // Disco mariposa interno: horizontal (abierto) cuando openK=1, vertical (bloqueando) cuando openK=0
+        const ang = (1 - openK) * (Math.PI / 2);
+        const dx = 2.6 * Math.cos(ang), dz = 2.6 * Math.sin(ang);
+        let dSvg = shape([
+          [85 - dx, yc - 2.4, zc - dz],
+          [85 + dx, yc - 2.4, zc + dz],
+          [85 + dx, yc + 2.4, zc + dz],
+          [85 - dx, yc + 2.4, zc - dz]
+        ], valveCol, 0.85);
+        if (st.recOn && mass.m_rec > 0.5) {
+          dSvg += streamPellets([vx0 + 1, yc, zc], [vx1 - 1, yc, zc], st.flowPhase, 3, 1.7, '#43c25c', -1.5);
+        }
+        return dSvg;
+      };
+
+      if (k > 0.02) {
+        spool += `<g opacity="${f(0.45 * k)}">${loft(A, B, nr => mix(toneI(nr.map(v => -v), DARK), '#f2efe7', 0.55), true)}</g>`;
+        spool += `<g opacity="${f(k)}">${internalDisc()}</g>`;
+        spool += `<g opacity="${f(1 - 0.78 * k)}">${loft(A, B, nr => toneI(nr, DARK))}</g>`;
+        spool += hullInk([...A, ...B], 1.5);
+      } else {
+        spool += cylX(vx0, vx1, yc, zc, r, DARK, toneI, 1.0, 18);
+      }
+
+      // Bridas + bonete superior + palanca rotativa + piloto verde/rojo (siempre sólidos sobre el cuerpo)
+      spool += cylX(vx0, vx0 + 1.4, yc, zc, r + 1.1, M_STEEL, toneI, 0.85, 16);
+      spool += cylX(vx1 - 1.4, vx1, yc, zc, r + 1.1, M_STEEL, toneI, 0.85, 16);
+      spool += cyl(85, yc, zc + 3, zc + 8.5, 1.7, M_STEEL, toneI, 0.85, 14);
+      spool += cyl(85, yc, zc + 8.5, zc + 10.2, 2.3, valveMat, toneI, 0.9, 14);
+
+      // Manija tipo palanca: paralela a X cuando abierta (openK=1), perpendicular a Y cuando cerrada (openK=0)
+      const hAng = (1 - openK) * (Math.PI / 2);
+      const hx1 = 85 + 6.5 * Math.cos(hAng);
+      const hy1 = yc + 6.5 * Math.sin(hAng);
+      spool += rod([85, yc, zc + 9.6], [hx1, hy1, zc + 9.6], 0.9, valveMat, toneI, 0.85, 0.9, 10);
+
+      // Luz piloto indicadora encima de la válvula
+      const lampTop = on(PZ(zc + 10.35), ellUV(85, yc, 1.3, 1.3, 12));
+      spool += fill(pd(lampTop), st.recOn ? '#6df087' : '#ff7b70') + ink(pd(lampTop), 0.7);
+
+      return act('valve', spool);
+    }
+
+    // 7. Contenedor de Producto Conforme (x = 143..163, y = 54..78, z = 4..20)
+    function renderProdBin(st, mass) {
+      const x0 = 143, x1 = 163, y0 = 54, y1 = 78, z0 = 4, z1 = 20;
+      const fillFrac = clamp(mass.m_prod / 170, 0.08, 1);
+      const zFill = 5.5 + 12.5 * fillFrac;
+
+      // Caras lejanas internas de la caja
+      let s = '';
+      const walls = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+      ];
+      for (const [n, q] of walls) {
+        if (!vis(n)) s += shape(q, toneI(n.map(v => -v), M_CARD), 0.8);
+      }
+
+      // Llenado interno de pellets conformes
+      s += box(x0 + 1, y0 + 1, z0 + 0.6, x1 - 1, y1 - 1, zFill, M_MINT, toneI, 0.65);
+      // Pellets cayendo sobre el lecho desde la rampa (x=147, y=66, z=20.2 -> zFill)
+      const nProd = Math.max(2, Math.round(mass.m_prod / 32));
+      s += streamPellets([147, 66, 20.5], [150, 66, zFill + 0.5], st.flowPhase, nProd, 1.8, '#93d3b0', 1.4, 0.5);
+
+      // Caras cercanas externas + borde superior + rótulos
+      for (const [n, q] of walls) {
+        if (vis(n)) s += shape(q, tone(n, M_CARD), 0.95);
+      }
+      if (vis([1, 0, 0])) {
+        s += shape([[x1 + 0.15, 58, 8], [x1 + 0.15, 74, 8], [x1 + 0.15, 74, 16], [x1 + 0.15, 58, 16]], '#fff4d6', 0.8);
+        s += tx(x1 + 0.3, 66, 12.6, 'PROD', 4.0, '#175234', 800);
+        s += tx(x1 + 0.3, 66, 9.2, `${mass.m_prod.toFixed(0)}k`, 2.9, INK, 700);
+      }
+      if (vis([0, 1, 0])) {
+        s += shape([[146, y1 + 0.15, 8], [160, y1 + 0.15, 8], [160, y1 + 0.15, 16], [146, y1 + 0.15, 16]], '#fff4d6', 0.8);
+        s += txY(153, y1 + 0.3, 12.6, 'OK', 4.0, '#175234', 800);
+        s += txY(153, y1 + 0.3, 9.2, `${mass.eta.toFixed(0)}%`, 2.9, INK, 700);
+      }
+      // Borde superior grueso
+      const rimOut = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+      const rimIn  = [[x0 + 1.2, y0 + 1.2, z1], [x1 - 1.2, y0 + 1.2, z1], [x1 - 1.2, y1 - 1.2, z1], [x0 + 1.2, y1 - 1.2, z1]];
+      s += `<path d="${pd(rimOut)}${pd(rimIn)}" fill="${M_CARD.l}" fill-rule="evenodd"/>` + ink(pd(rimOut), 1.1) + ink(pd(rimIn), 0.8);
+
+      const pts8 = [];
+      for (const px of [x0, x1]) for (const py of [y0, y1]) for (const pz of [z0, z1]) pts8.push([px, py, pz]);
+      s += hullInk(pts8, 1.7);
+      return act('producto', s);
+    }
+
+    // 7B. Sacos/Cajas apiladas de producto al lado de la caja (x=146..160, y=82..93)
+    function renderProdStack(mass) {
+      const nBoxes = Math.max(1, Math.min(4, Math.ceil(mass.m_prod / 45)));
+      const subParts = [];
+      const coords = [
+        [146, 82, 4, 152.5, 88, 9],
+        [153.5, 82, 4, 160, 88, 9],
+        [146, 82, 9, 152.5, 88, 14],
+        [153.5, 82, 9, 160, 88, 14],
+      ];
+      for (let idx = 0; idx < nBoxes; idx++) {
+        const [bx0, by0, bz0, bx1, by1, bz1] = coords[idx];
+        subParts.push({
+          box: [[bx0, by0, bz0], [bx1, by1, bz1]],
+          svg: box(bx0, by0, bz0, bx1, by1, bz1, M_CREAM, toneI, 0.85)
+        });
+      }
+      return byDepth(subParts);
+    }
+
+    // 8. Tonel Rojo de Merma (MX = 121, MY = 27, r = 10.5, z = 4..25)
+    function renderMermaDrum(st, mass) {
+      const mx = 121, my = 27, r = 10.5, z0 = 4, z1 = 25;
+      const A = on(PZ(z0), ellUV(mx, my, r, r, 28));
+      const B = on(PZ(z1), ellUV(mx, my, r, r, 28));
+      const fillFrac = clamp(mass.m_merma / 62, 0.06, 1);
+      const zWaste = 5.4 + 17.6 * fillFrac;
+
+      const farInner = loft(A, B, nr => mix(toneI(nr.map(v => -v), M_TOMATO), '#231e16', 0.25), true);
+      let contents = cyl(mx, my, z0 + 0.6, zWaste, r - 1.3, matOf('#9c3125'), toneI, 0.75, 22);
+      if (mass.m_merma > 0.2) {
+        const nMer = Math.max(1, Math.round(mass.m_merma / 14));
+        contents += streamPellets([121, 27, 25.5], [121, 27, zWaste + 0.4], st.flowPhase, nMer, 1.85, '#ef6a4c', 1.5, 0.4);
+      }
+
+      const nearOuter = loft(A, B, nr => tone(nr, M_TOMATO));
+      // Aros metálicos de refuerzo (solo parte visible cercana)
+      let hoops = '';
+      for (const hz of [11, 18]) {
+        const hA = on(PZ(hz - 0.4), ellUV(mx, my, r + 0.35, r + 0.35, 24));
+        const hB = on(PZ(hz + 0.4), ellUV(mx, my, r + 0.35, r + 0.35, 24));
+        hoops += loft(hA, hB, nr => toneI(nr, DARK));
+      }
+      const rim = rimDisc(mx, my, z1, r + 0.6, r - 1.1, DARK.l, 1.0);
+      return act('merma', farInner + contents + nearOuter + hoops + rim + hullInk([...A, ...B], 1.8));
+    }
+
+    /* ---------- Escena completa ---------- */
+    function makeScene(st, m) {
+      const k = ease(st.xr || 0);
+      const mass = computeMass(st);
+
+      let s = '';
+      // 1. Plataforma industrial
+      s += board(...BRD, BOARD);
+
+      // 2. Sombras proyectadas sobre la plataforma (recortadas a BTOP)
+      const shadowGroups = [
+        // Tolva + dosificador
+        [[24, 52, 4], [44, 72, 4], [19, 47, 54], [49, 77, 54], [22, 56, 72], [34, 68, 72]],
+        // Motor + Reactor + Rampa
+        [[59, 43, 4], [73, 52, 25], [58, 52, 15], [96, 72, 34]],
+        // Tamiz
+        [[108, 49, 4], [134, 75, 4], [108, 49, 46], [134, 75, 46]],
+        // Puente superior + válvula
+        [[42, 59, 64], [122, 65, 68], [80, 58, 76], [90, 66, 76]],
+        // Contenedor Producto + cajas
+        [[143, 54, 4], [163, 78, 20], [146, 82, 4], [160, 88, 14]],
+        // Tonel Merma
+        [[110, 16, 4], [132, 38, 25]],
+      ];
+      s += clipTo(BTOP, shadowGroups.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Marcas pintadas en el suelo del taller (después de sombras)
+      // Zona producto (verde suave)
+      s += shape([[140.5, 52, 4.04], [164.5, 52, 4.04], [164.5, 80, 4.04], [140.5, 80, 4.04]], '#dff0e6', 0.7);
+      // Zona merma (rojo suave)
+      s += shape(on(PZ(4.04), ellUV(121, 27, 13.5, 13.5, 24)), '#f7deda', 0.7);
+      // Flechas guía en el piso
+      s += line([[36, 84, 4.06], [124, 84, 4.06]], 1.0)
+        + line([[120, 82, 4.06], [124, 84, 4.06], [120, 86, 4.06]], 1.0);
+
+      // 4. Todas las partes 3D en ordenamiento estricto por profundidad (byDepth)
+      const parts = [];
+
+      // Tolva (3 niveles z separados)
+      parts.push({ box: [[24, 52, 4], [44, 72, 20]], svg: renderTolvaLegs() });
+      parts.push({ box: [[23, 51, 20], [45, 73, 36]], svg: renderTolvaLower(st, m, mass, k) });
+      parts.push({ box: [[18, 46, 36], [50, 78, 54]], svg: renderTolvaUpper(st, m, mass, k) });
+      parts.push({ box: [[20.5, 55.5, 54], [34.5, 68.5, 74]], svg: renderFreshFeeder(st, mass) });
+
+      // Tubería Tolva -> Reactor (x=45..58)
+      const nUnitP = Math.max(3, Math.min(10, Math.round(mass.m_unit / 24)));
+      parts.push({
+        box: [[45, 59, 21], [58, 65, 27]],
+        svg: renderPipeX(45, 58, 62, 24, 2.7, st, k, nUnitP, '#ffdf88', 1.15, true)
+      });
+
+      // Motor trasero (y=43..52.5)
+      parts.push({ box: [[59, 43, 4], [73, 52.5, 26]], svg: renderMotor() });
+
+      // Pedestales Reactor (z=4..14.5)
+      parts.push({
+        box: [[64, 54, 4], [69, 70, 14.5]],
+        svg: box(64, 54, 4, 69, 70, 14.5, DARK, toneI, 0.85)
+      });
+      parts.push({
+        box: [[86, 54, 4], [91, 70, 14.5]],
+        svg: box(86, 54, 4, 91, 70, 14.5, DARK, toneI, 0.85)
+      });
+
+      // Reactor / Extrusora (z=14.5..34.5)
+      parts.push({
+        box: [[58, 51, 14.5], [96, 73, 34.5]],
+        svg: act('reactor', renderReactor(st, m, mass, k))
+      });
+
+      // Manómetro superior Reactor (x=66..72, z=34.5..41)
+      parts.push({
+        box: [[66, 59, 34.5], [72, 65, 41]],
+        svg: cyl(69, 62, 34.5, 37, 1.0, M_STEEL, toneI, 0.7, 10)
+          + cylX(68.2, 69.8, 62, 38.8, 2.2, M_CREAM, toneI, 0.85, 16)
+      });
+
+      // Puntal vertical de soporte para puente de reciclaje (x=75..79, z=34.5..63.4)
+      parts.push({
+        box: [[75, 59, 34.5], [79, 65, 63.4]],
+        svg: box(75.3, 59.8, 34.5, 78.7, 64.2, 36.2, M_STEEL, toneI, 0.7)
+          + cyl(77, 62, 36.2, 63.4, 1.25, M_STEEL, toneI, 0.8, 12)
+      });
+
+      // Tubería Reactor -> Tamiz (x=96..108)
+      parts.push({
+        box: [[96, 59, 21], [108, 65, 27]],
+        svg: renderPipeX(96, 108, 62, 24, 2.7, st, k, nUnitP, '#ffdf88', 1.2, true)
+      });
+
+      // Patas Tamiz (z=4..12) + Cuerpo Tamiz (z=12..46)
+      parts.push({
+        box: [[109, 50, 4], [133, 74, 12]],
+        svg: [[110, 51], [130, 51], [110, 71], [130, 71]].map(([lx, ly]) =>
+          box(lx, ly, 4, lx + 2.2, ly + 2.2, 12, DARK, toneI, 0.8)
+        ).join('')
+      });
+      parts.push({
+        box: [[108, 49, 12], [134, 75, 46]],
+        svg: renderTamiz(st, m, mass, k)
+      });
+
+      // Salida 1: Rampa Producto (x=134..147, z=20..25) + Contenedor Producto + Cajas apiladas
+      const nProdP = Math.max(2, Math.round(mass.m_prod / 32));
+      const prodChute = rod([134, 66, 22.8], [147, 66, 20.8], 2.1, M_STEEL, toneI, 0.9, 2.1, 14)
+        + streamPellets([135, 66, 23.6], [146.5, 66, 21.6], st.flowPhase, nProdP, 1.75, '#93d3b0', 1.3);
+      parts.push({ box: [[134, 63, 20], [147, 69, 25]], svg: prodChute });
+      parts.push({ box: [[143, 54, 4], [163, 78, 20]], svg: renderProdBin(st, mass) });
+      parts.push({ box: [[146, 82, 4], [160, 88, 14]], svg: renderProdStack(mass) });
+
+      // Salida 2: Rampa Merma (x=118..124, y=27..49, z=25..31) + Tonel Rojo Merma
+      const nMerP = mass.m_merma > 0.2 ? Math.max(1, Math.round(mass.m_merma / 14)) : 0;
+      const mermaChute = rod([121, 49, 29], [121, 27, 26.5], 2.1, M_STEEL, toneI, 0.9, 2.1, 14)
+        + (nMerP ? streamPellets([121, 48, 29.8], [121, 27, 27.3], st.flowPhase, nMerP, 1.75, '#ef6a4c', 1.3) : '');
+      parts.push({ box: [[118, 27, 25], [124, 49, 31]], svg: mermaChute });
+      parts.push({ box: [[110, 16, 4], [132, 38, 25]], svg: renderMermaDrum(st, mass) });
+
+      // Salida 3: Lazo Superior de Reciclaje + Válvula
+      const recActive = st.recOn && mass.m_rec > 0.5;
+      const nRecP = recActive ? Math.max(2, Math.min(10, Math.round(mass.m_rec / 12))) : 0;
+      const recCol = '#43c25c';
+
+      // Tramo vertical ascendente desde Tamiz (x=121, z=46..66)
+      {
+        const rA = on(PZ(46), ellUV(121, 62, 2.5, 2.5, 16));
+        const rB = on(PZ(66), ellUV(121, 62, 2.5, 2.5, 16));
+        let riser = '';
+        if (k > 0.02) {
+          riser += `<g opacity="${f(0.45 * k)}">${loft(rA, rB, nr => mix(toneI(nr.map(v => -v), M_PIPE), '#f2efe7', 0.55), true)}</g>`;
+          if (recActive) riser += streamPellets([121, 62, 46.5], [121, 62, 65.5], st.flowPhase, nRecP, 1.8, recCol, 1.35);
+          riser += `<g opacity="${f(1 - 0.78 * k)}">${loft(rA, rB, nr => tone(nr, M_PIPE))}</g>`;
+        } else {
+          riser += cyl(121, 62, 46, 66, 2.5, M_PIPE, toneI, 1.0, 16);
+        }
+        riser += cyl(121, 62, 63.2, 68.8, 3.2, M_STEEL, toneI, 0.85, 16) + hullInk([...rA, ...rB], 1.3);
+        parts.push({ box: [[118, 59, 46], [124, 65, 68.8]], svg: riser });
+      }
+
+      // Puente horizontal 1: Tamiz -> Válvula (x=90..118) (flujo de +x hacia -x => speedMul negativo!)
+      parts.push({
+        box: [[90, 59, 63.4], [118, 65, 68.6]],
+        svg: renderPipeX(90, 118, 62, 66, 2.5, st, k, nRecP, recCol, -1.35, true)
+      });
+
+      // Válvula de Reciclaje (x=80..90)
+      parts.push({
+        box: [[80, 57, 62], [90, 67, 78]],
+        svg: renderValve(st, mass, k)
+      });
+
+      // Puente horizontal 2: Válvula -> Tolva (x=46..80)
+      parts.push({
+        box: [[46, 59, 63.4], [80, 65, 68.6]],
+        svg: renderPipeX(46, 80, 62, 66, 2.5, st, k, nRecP, recCol, -1.35, true)
+      });
+
+      // Tramo vertical descendente hacia la Tolva (x=43, y=62, z=54..66)
+      {
+        const dA = on(PZ(54), ellUV(43, 62, 2.5, 2.5, 16));
+        const dB = on(PZ(66), ellUV(43, 62, 2.5, 2.5, 16));
+        let dropP = '';
+        if (k > 0.02) {
+          dropP += `<g opacity="${f(0.45 * k)}">${loft(dA, dB, nr => mix(toneI(nr.map(v => -v), M_PIPE), '#f2efe7', 0.55), true)}</g>`;
+          if (recActive) dropP += streamPellets([43, 62, 65.5], [43, 62, 54.2], st.flowPhase, Math.max(2, Math.round(nRecP * 0.7)), 1.8, recCol, 1.45);
+          dropP += `<g opacity="${f(1 - 0.78 * k)}">${loft(dA, dB, nr => tone(nr, M_PIPE))}</g>`;
+        } else {
+          dropP += cyl(43, 62, 54, 66, 2.5, M_PIPE, toneI, 1.0, 16);
+        }
+        dropP += cyl(43, 62, 63.2, 68.8, 3.2, M_STEEL, toneI, 0.85, 16) + hullInk([...dA, ...dB], 1.3);
+        parts.push({ box: [[40, 59, 54], [46, 65, 68.8]], svg: dropP });
+      }
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Estado inicial y control de animación ---------- */
+    const initState = {
+      pal: 'mustard',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      m_fresh: 100,
+      r_pct: 25,
+      f_rec_pct: 70,
+      recOn: true,
+      valvePos: 1,
+      flowRunning: (typeof navigator !== 'undefined' && navigator.webdriver) ? false : true,
+      flowPhase: 0.25,
+      changedFresh: false,
+      sawOffHighR: false,
+      sawRecycleToggle: false,
+      userInteracted: false,
+    };
+
+    let ui = null;
+    let flowAnimId = 0;
+    let valveAnimId = 0;
+    let flowBurstId = 0;
+
+    function startFlow() {
+      if (!ui || !ui.st.flowRunning) return;
+      const id = ++flowAnimId;
+      ui.animate(dt => {
+        if (!ui || !ui.st.flowRunning || id !== flowAnimId) return false;
+        if (document.hidden) return true;
+        const st = ui.st;
+        const mass = computeMass(st);
+        const rate = clamp(0.28 + mass.m_unit / 260, 0.25, 1.15);
+        st.flowPhase = (st.flowPhase + dt * rate) % 1;
+        return true;
+      }, { camOnly: true });
+    }
+
+    function nudgeFlow(st, uiRef) {
+      if (!uiRef || st.flowRunning) return;
+      const id = ++flowBurstId;
+      let t = 0;
+      uiRef.animate(dt => {
+        if (id !== flowBurstId || st.flowRunning) return false;
+        t += dt;
+        const mass = computeMass(st);
+        const rate = clamp(0.28 + mass.m_unit / 260, 0.25, 1.15);
+        st.flowPhase = (st.flowPhase + dt * rate) % 1;
+        return t < 0.65;
+      }, { camOnly: true });
+    }
+
+    function animateValve(st, uiRef) {
+      if (!uiRef) { st.valvePos = st.recOn ? 1 : 0; return; }
+      const startPos = st.valvePos != null ? st.valvePos : (st.recOn ? 0 : 1);
+      const goalPos = st.recOn ? 1 : 0;
+      if (Math.abs(startPos - goalPos) < 0.01) { st.valvePos = goalPos; return; }
+      const id = ++valveAnimId;
+      let t = 0;
+      uiRef.animate(dt => {
+        if (id !== valveAnimId) return false;
+        t = Math.min(1, t + dt / 0.28);
+        st.valvePos = startPos + (goalPos - startPos) * ease(t);
+        return t < 1;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's1_03_balance',
+      semester: 'Semestre 1–2 · Cómo funciona un proceso físico',
+      stepLabel: 'Pieza 3 de 3',
+      title: 'Balance de Materia, Mermas y Reciclaje',
+      subtitle: 'Comprueba la conservación de masa y cómo un lazo de reciclaje multiplica el rendimiento global.',
+      intuition: 'En una planta continua nada desaparece: cada kilogramo que entra o sale como producto conforme o termina en la caneca de merma. El reciclaje reinyecta rechazo recuperable sin cambiar la química ni la máquina central.',
+      prev: { label: 'Pieza 2 · Metrología', href: '02-metrologia-tolerancias.html' },
+      next: { label: 'Pieza 4 · TLC y Distribuciones', href: '../semestre-03-04/01-tlc-distribuciones.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'm_fresh',
+          label: 'Alimentación fresca (m_fresh)',
+          min: 50, max: 200, step: 5, unit: 'kg/h',
+          format: v => `${Number(v).toFixed(0)} kg/h`,
+          onChange: (st, _u, val) => {
+            st.userInteracted = true;
+            if (val !== 100) st.changedFresh = true;
+          }
+        },
+        {
+          key: 'r_pct',
+          label: 'Rechazo interno del tamiz (r)',
+          min: 5, max: 40, step: 1, unit: '%',
+          format: v => `${Number(v).toFixed(0)}%`,
+          onChange: (st) => {
+            st.userInteracted = true;
+            updateRecycleTracking(st);
+          }
+        },
+        {
+          key: 'f_rec_pct',
+          label: 'Fracción recuperable en reciclaje (f_rec)',
+          min: 0, max: 85, step: 5, unit: '%',
+          format: v => `${Number(v).toFixed(0)}%`,
+          onChange: (st) => {
+            st.userInteracted = true;
+            updateRecycleTracking(st);
+          }
+        },
+      ],
+
+      lessons: [
+        {
+          id: 'l1_global',
+          title: 'Conservación de Masa (Balance Global)',
+          summary: 'Entra = Sale, sin importar qué ocurra dentro de las tuberías.',
+          body: `
+            <p>Si trazamos una <strong>frontera externa</strong> alrededor de toda la planta continua en estado estacionario, la materia no se crea ni se destruye ni se acumula.</p>
+            <p>Incluso cuando hay recirculaciones internas, el balance global exige: <code>m_fresh = m_prod + m_merma</code>.</p>
+          `,
+          buttonLabel: 'Cargar escena (sin reciclaje, 100 kg/h)',
+          apply: (st, uiRef) => {
+            st.recOn = false;
+            st.m_fresh = 100;
+            st.r_pct = 20;
+            st.changedFresh = false;
+            st.userInteracted = true;
+            animateValve(st, uiRef);
+          },
+          challengeTitle: 'Reto 1 · Comprueba la conservación',
+          challengeText: 'Mueve el deslizador de <strong>Alimentación fresca</strong> a un valor distinto de <code>100 kg/h</code> y verifica en el Diagrama de Flujo que <strong>Producto + Merma</strong> siempre iguala a la entrada.',
+          check: st => {
+            const m = computeMass(st);
+            return !!st.changedFresh && st.m_fresh !== 100 && Math.abs((m.m_prod + m.m_merma) - m.m_fresh) < 1e-6;
+          },
+          feedback: st => {
+            const m = computeMass(st);
+            return `Entrada: ${m.m_fresh.toFixed(1)} kg/h · Prod (${m.m_prod.toFixed(1)}) + Merma (${m.m_merma.toFixed(1)}) = ${(m.m_prod + m.m_merma).toFixed(1)} kg/h`;
+          }
+        },
+        {
+          id: 'l2_mezclador',
+          title: 'Balance en el Mezclador (Por qué crece el flujo interno)',
+          summary: 'El lazo de reciclaje eleva el caudal que cruza el reactor.',
+          body: `
+            <p>Al abrir el lazo superior, la tolva mezcla la materia prima fresca con el rechazo recuperado: <code>m_unit = m_fresh + m_rec</code>.</p>
+            <p>Por eso el flujo interno <code>m_unit</code> supera a la alimentación fresca: las bombas, el tornillo extrusor y el tamiz deben dimensionarse para el caudal recirculado.</p>
+          `,
+          buttonLabel: 'Activar Rayos X + Reciclaje',
+          apply: (st, uiRef) => {
+            st.recOn = true;
+            st.f_rec_pct = 75;
+            st.r_pct = 30;
+            st.userInteracted = true;
+            animateValve(st, uiRef);
+            if (uiRef) uiRef.setXR(true);
+          },
+          challengeTitle: 'Reto 2 · Inspecciona el nodo interno',
+          challengeText: 'Mantén <strong>Rayos X</strong> activo y el lazo de reciclaje encendido con un retorno <code>m_rec &gt; 15 kg/h</code> para ver el mayor nivel en tolva y el tornillo del reactor.',
+          check: st => st.xr >= 0.6 && st.recOn && computeMass(st).m_rec > 15,
+          feedback: st => {
+            const m = computeMass(st);
+            return `Rayos X: ${st.xr >= 0.6 ? 'Activo' : 'Apagado'} · m_rec: ${m.m_rec.toFixed(1)} kg/h · Flujo interno m_unit: ${m.m_unit.toFixed(1)} kg/h`;
+          }
+        },
+        {
+          id: 'l3_merma',
+          title: 'El efecto del Reciclaje sobre la Merma',
+          summary: 'Misma máquina (r fijo), pero la merma se desploma al reciclar.',
+          body: `
+            <p>Si el tamiz rechaza el <code>35%</code> de cada pasada, sin reciclaje pierdes el <code>35%</code> directo al tonel rojo.</p>
+            <p>Al activar el reciclaje sin tocar la calidad de la máquina (<code>r</code> constante), el material tiene varias oportunidades de pasar como producto conforme.</p>
+          `,
+          buttonLabel: 'Simular alta merma (r = 35%, cerrado)',
+          apply: (st, uiRef) => {
+            st.m_fresh = 120;
+            st.r_pct = 35;
+            st.recOn = false;
+            st.userInteracted = true;
+            st.sawOffHighR = true;
+            st.sawRecycleToggle = false;
+            animateValve(st, uiRef);
+          },
+          challengeTitle: 'Reto 3 · Compara con y sin reciclaje',
+          challengeText: 'Con <code>r ≥ 25%</code>, observa primero la merma alta con el lazo apagado y luego pulsa <strong>Activar / Desactivar Reciclaje</strong> para ver caer la merma en el tonel rojo.',
+          check: st => !!st.sawRecycleToggle,
+          feedback: st => {
+            const m = computeMass(st);
+            return `r = ${st.r_pct}% · Reciclaje: ${st.recOn ? 'ABIERTO' : 'CERRADO'} · Merma actual: ${m.m_merma.toFixed(1)} kg/h`;
+          }
+        },
+        {
+          id: 'l4_eficiencia',
+          title: 'Reto de Eficiencia Másica',
+          summary: 'Alcanza η ≥ 90.0% aun con rechazo interno alto.',
+          body: `
+            <p>En planta real mejorar el separador desde <code>r = 30%</code> puede costar una máquina nueva; recuperar la corriente de rechazo con un lazo bien ajustado logra rendimientos globales superiores al <code>90%</code>.</p>
+          `,
+          buttonLabel: 'Cargar escenario del reto (η inicial 80.9%)',
+          apply: (st, uiRef) => {
+            st.m_fresh = 100;
+            st.r_pct = 30;
+            st.recOn = true;
+            st.f_rec_pct = 45;
+            st.userInteracted = true;
+            animateValve(st, uiRef);
+          },
+          challengeTitle: 'Reto 4 · Meta de rendimiento global',
+          challengeText: 'Con una tasa de rechazo exigente (<code>r ≥ 25%</code>), consigue un <strong>Rendimiento Global <code>η ≥ 90.0%</code></strong> activando el reciclaje y subiendo <code>f_rec</code>.',
+          check: st => !!st.userInteracted && st.r_pct >= 25 && st.recOn && computeMass(st).eta >= 90.0,
+          feedback: st => {
+            const m = computeMass(st);
+            return `Rechazo r = ${st.r_pct}% (req. ≥ 25%) · Rendimiento η = ${m.eta.toFixed(1)}% (meta ≥ 90.0%)`;
+          }
+        },
+      ],
+
+      formulaHTML: st => {
+        const m = computeMass(st);
+        const sumOut = m.m_prod + m.m_merma;
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Estado Estacionario con Lazo de Reciclaje</div>
+            <div><code>r = ${m.r.toFixed(2)}</code> · <code>f_rec = ${m.f_rec.toFixed(2)}</code> ${st.recOn ? '(activo)' : '(cerrado)'}</div>
+          </div>
+          <div class="formula-vars">
+            <div class="formula-var">
+              <strong>1. Caudal interno al reactor:</strong><br>
+              <code>m_unit = m_fresh / (1 − r·f_rec)</code><br>
+              = ${m.m_fresh.toFixed(1)} / (1 − ${m.r.toFixed(2)}·${m.f_rec.toFixed(2)}) = <strong>${m.m_unit.toFixed(1)} kg/h</strong>
+            </div>
+            <div class="formula-var">
+              <strong>2. Caudal de retorno por reciclaje:</strong><br>
+              <code>m_rec = m_unit · r · f_rec</code><br>
+              = ${m.m_unit.toFixed(1)} · ${m.r.toFixed(2)} · ${m.f_rec.toFixed(2)} = <strong>${m.m_rec.toFixed(1)} kg/h</strong>
+            </div>
+            <div class="formula-var">
+              <strong>3. Producto conforme de salida:</strong><br>
+              <code>m_prod = m_unit · (1 − r)</code><br>
+              = ${m.m_unit.toFixed(1)} · ${(1 - m.r).toFixed(2)} = <strong>${m.m_prod.toFixed(1)} kg/h</strong>
+            </div>
+            <div class="formula-var">
+              <strong>4. Merma al contenedor:</strong><br>
+              <code>m_merma = m_unit · r · (1 − f_rec)</code><br>
+              = ${m.m_unit.toFixed(1)} · ${m.r.toFixed(2)} · ${(1 - m.f_rec).toFixed(2)} = <strong>${m.m_merma.toFixed(1)} kg/h</strong>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Comprobación Global</div>
+              <div class="v">${sumOut.toFixed(1)} = ${m.m_fresh.toFixed(1)}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Rendimiento η = m_prod/m_fresh</div>
+              <div class="v">${m.eta.toFixed(1)}%</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const m = computeMass(st);
+        const mermaOff = m.m_fresh * m.r;
+        const rescued = Math.max(0, mermaOff - m.m_merma);
+        const sumOut = m.m_prod + m.m_merma;
+        const cuadra = Math.abs(sumOut - m.m_fresh) < 0.05;
+        const extraPct = m.m_fresh > 0 ? (m.m_rec / m.m_fresh) * 100 : 0;
+
+        if (st.recOn && m.m_rec > 0.05) {
+          return `<strong>Reciclaje activo (+${m.m_rec.toFixed(1)} kg/h al reactor):</strong> por el reactor circulan <strong>${m.m_unit.toFixed(1)} kg/h</strong> (+${extraPct.toFixed(0)}% sobre los ${m.m_fresh.toFixed(0)} kg/h frescos). Sin cambiar el rechazo interno (<code>r = ${st.r_pct}%</code>), el lazo rescata <strong>${rescued.toFixed(1)} kg/h</strong> que de otro modo serían merma (baja de ${mermaOff.toFixed(1)} a <strong>${m.m_merma.toFixed(1)} kg/h</strong>) y eleva <code>η</code> a <strong>${m.eta.toFixed(1)}%</strong>. Conservación global: ${m.m_fresh.toFixed(1)} = ${m.m_prod.toFixed(1)} + ${m.m_merma.toFixed(1)} kg/h (${cuadra ? 'cuadra exacto ✓' : 'revisar'}).`;
+        }
+        return `<strong>Reciclaje ${st.recOn ? 'en 0%' : 'apagado'} (+0.0 kg/h extra):</strong> por el reactor solo pasan los <strong>${m.m_fresh.toFixed(1)} kg/h</strong> de entrada fresca y se rescatan <strong>0.0 kg/h</strong> de merma. Todo el rechazo del tamiz (<code>r = ${st.r_pct}%</code> → <strong>${m.m_merma.toFixed(1)} kg/h</strong>) cae al tonel rojo (<code>η = ${m.eta.toFixed(1)}%</code>). Conservación global: ${m.m_fresh.toFixed(1)} = ${m.m_prod.toFixed(1)} + ${m.m_merma.toFixed(1)} kg/h (${cuadra ? 'cuadra exacto ✓' : 'revisar'}).`;
+      },
+
+      extraHTML: st => {
+        const m = computeMass(st);
+        const recActive = st.recOn && m.m_rec > 0.2;
+        const recColor = recActive ? '#24573e' : '#8c2a19';
+        const recBg = recActive ? '#e3efe8' : '#f5e5e1';
+        const recStroke = recActive ? '#24573e' : '#9e9687';
+        const extraFlow = (m.m_unit - m.m_fresh).toFixed(1);
+        const sumCheck = (m.m_prod + m.m_merma).toFixed(1);
+
+        // Grosor proporcional al caudal real (2.5px..11px escalado respecto a m_unit)
+        const refScale = Math.max(180, m.m_unit);
+        const wPipe = q => q <= 0.05 ? 2.2 : clamp(2.5 + 8.5 * (q / refScale), 2.5, 11);
+        const wIn = wPipe(m.m_fresh);
+        const wUnit = wPipe(m.m_unit);
+        const wRec = recActive ? wPipe(m.m_rec) : 2.2;
+        const wProd = wPipe(m.m_prod);
+        const wMer = m.m_merma > 0.05 ? wPipe(m.m_merma) : 2.2;
+
+        const innerW = w => Math.max(1.2, w * 0.34);
+        const clsUnit = m.m_unit > m.m_fresh * 1.12 ? 'flow-anim-fast' : 'flow-anim';
+        const clsRec = m.m_rec > 30 ? 'flow-anim-fast' : 'flow-anim';
+        const clsMer = m.m_merma < 15 ? 'flow-anim-slow' : 'flow-anim';
+
+        return `
+          <div class="bm-extra-head">
+            <span class="bm-extra-title">Diagrama PFD / Sankey en Vivo (3 Fronteras de Balance)</span>
+            <span class="bm-extra-badge">Global: ${m.m_fresh.toFixed(1)} = ${m.m_prod.toFixed(1)} + ${m.m_merma.toFixed(1)} kg/h · ${st.flowRunning ? 'En marcha' : 'Pausado'}</span>
+          </div>
+          <svg class="bm-flow-svg${st.flowRunning ? '' : ' paused'}" viewBox="0 0 700 264" role="img" aria-label="Diagrama PFD interactivo con grosores proporcionales al caudal y tres fronteras de balance">
+            <defs>
+              <marker id="bmArr" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                <path d="M1 1.5 L11 6 L1 10.5 Z" fill="#231e16"/>
+              </marker>
+              <marker id="bmArrG" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                <path d="M1 1.5 L11 6 L1 10.5 Z" fill="#24573e"/>
+              </marker>
+              <marker id="bmArrR" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                <path d="M1 1.5 L11 6 L1 10.5 Z" fill="#8c2a19"/>
+              </marker>
+            </defs>
+
+            <!-- Frontera 1: Frontera Global -->
+            <rect x="96" y="8" width="496" height="248" rx="4" fill="#f7f4ec" stroke="#41538f" stroke-width="1.2" stroke-dasharray="7 5"/>
+            <text x="344" y="25" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#41538f">
+              FRONTERA GLOBAL: m_fresh = m_prod + m_merma
+            </text>
+            <text x="344" y="246" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#41538f">
+              Balance Global: ${m.m_fresh.toFixed(1)} = ${m.m_prod.toFixed(1)} + ${m.m_merma.toFixed(1)} kg/h ✓
+            </text>
+
+            <!-- Frontera 2: Balance en Tolva -->
+            <rect x="106" y="82" width="152" height="142" rx="4" fill="#f4efe2" stroke="#231e16" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <text x="182" y="174" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#231e16">BALANCE EN TOLVA</text>
+            <text x="182" y="192" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">m_fresh + m_rec = m_unit</text>
+            <text x="182" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#6c6558">${m.m_fresh.toFixed(0)} + ${m.m_rec.toFixed(1)} = ${m.m_unit.toFixed(1)}</text>
+
+            <!-- Frontera 3: Balance en Tamiz -->
+            <rect x="386" y="82" width="184" height="142" rx="4" fill="#eef4ef" stroke="#24573e" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <text x="478" y="174" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#24573e">BALANCE EN TAMIZ</text>
+            <text x="478" y="192" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="800" fill="#24573e">m_unit = m_prod + m_rec + m_merma</text>
+            <text x="478" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#24573e">${m.m_unit.toFixed(1)} = ${m.m_prod.toFixed(1)} + ${m.m_rec.toFixed(1)} + ${m.m_merma.toFixed(1)}</text>
+
+            <!-- Lazo superior de reciclaje (Tamiz -> Tolva) -->
+            <path d="M 478 102 L 478 48 L 182 48 L 182 96" fill="none" stroke="${recStroke}" stroke-width="${f(wRec)}" stroke-linejoin="round" ${recActive ? '' : 'stroke-dasharray="5 4"'}/>
+            <path d="M 182 90 L 182 99" fill="none" stroke="${recStroke}" stroke-width="2" marker-end="${recActive ? 'url(#bmArrG)' : 'url(#bmArr)'}"/>
+            ${recActive ? `<path class="${clsRec}" d="M 478 102 L 478 48 L 182 48 L 182 92" fill="none" stroke="#e3efe8" stroke-width="${f(innerW(wRec))}" stroke-linejoin="round"/>` : ''}
+            <g class="pfd-node" data-pfd="reciclaje" role="button" tabindex="0" aria-label="Enfocar Lazo de Reciclaje en 3D">
+              <rect x="248" y="35" width="164" height="26" rx="3" fill="${recBg}" stroke="${recActive ? '#24573e' : '#8c2a19'}" stroke-width="1.2"/>
+              <text x="330" y="52" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="${recColor}">
+                RECICLAJE: ${m.m_rec.toFixed(1)} kg/h
+              </text>
+            </g>
+
+            <!-- Entrada Fresca -->
+            <path d="M 8 132 L 131 132" fill="none" stroke="#231e16" stroke-width="${f(wIn)}"/>
+            <path d="M 124 132 L 135 132" fill="none" stroke="#231e16" stroke-width="2" marker-end="url(#bmArr)"/>
+            <path class="flow-anim" d="M 8 132 L 128 132" fill="none" stroke="#fbf9f3" stroke-width="${f(innerW(wIn))}"/>
+            <rect x="6" y="88" width="82" height="32" rx="3" fill="#fbf9f3" stroke="#231e16" stroke-width="1.2"/>
+            <text x="47" y="101" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#6c6558">FRESCO</text>
+            <text x="47" y="114" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#231e16">${m.m_fresh.toFixed(0)} kg/h</text>
+
+            <!-- Tolva Mezcladora (clicable) -->
+            <g class="pfd-node" data-pfd="tolva" role="button" tabindex="0" aria-label="Enfocar Tolva Mezcladora en 3D">
+              <rect x="138" y="102" width="88" height="54" rx="4" fill="#ede3c8" stroke="#231e16" stroke-width="1.2"/>
+              <text x="182" y="126" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="#231e16">TOLVA</text>
+              <text x="182" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#231e16">Mezclador</text>
+            </g>
+
+            <!-- Flujo interno m_unit hacia Reactor -->
+            <path d="M 226 132 L 293 132" fill="none" stroke="#594f3d" stroke-width="${f(wUnit)}"/>
+            <path d="M 286 132 L 297 132" fill="none" stroke="#231e16" stroke-width="2" marker-end="url(#bmArr)"/>
+            <path class="${clsUnit}" d="M 226 132 L 290 132" fill="none" stroke="#fbf9f3" stroke-width="${f(innerW(wUnit))}"/>
+            <line x1="276" y1="136" x2="276" y2="168" stroke="#231e16" stroke-width="1" stroke-dasharray="2 2"/>
+            <rect x="262" y="168" width="88" height="30" rx="3" fill="#fbf9f3" stroke="#231e16" stroke-width="1.2"/>
+            <text x="306" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#6c6558">m_unit</text>
+            <text x="306" y="193" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#231e16">${m.m_unit.toFixed(1)} kg/h</text>
+
+            <!-- Reactor (clicable) -->
+            <g class="pfd-node" data-pfd="reactor" role="button" tabindex="0" aria-label="Enfocar Reactor en 3D">
+              <rect x="300" y="102" width="76" height="54" rx="4" fill="#eceae2" stroke="#231e16" stroke-width="1.2"/>
+              <text x="338" y="126" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="#231e16">REACTOR</text>
+              <text x="338" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="700" fill="#231e16">Extrusora</text>
+            </g>
+
+            <!-- Reactor -> Tamiz -->
+            <path d="M 376 132 L 427 132" fill="none" stroke="#594f3d" stroke-width="${f(wUnit)}"/>
+            <path d="M 420 132 L 431 132" fill="none" stroke="#231e16" stroke-width="2" marker-end="url(#bmArr)"/>
+            <path class="${clsUnit}" d="M 376 132 L 424 132" fill="none" stroke="#fbf9f3" stroke-width="${f(innerW(wUnit))}"/>
+
+            <!-- Tamiz (clicable) -->
+            <g class="pfd-node" data-pfd="tamiz" role="button" tabindex="0" aria-label="Enfocar Tamiz en 3D">
+              <rect x="434" y="102" width="88" height="54" rx="4" fill="#e3efe8" stroke="#231e16" stroke-width="1.2"/>
+              <text x="478" y="126" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="800" fill="#231e16">TAMIZ</text>
+              <text x="478" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#231e16">r = ${st.r_pct}%</text>
+            </g>
+
+            <!-- Salida Producto Conforme -->
+            <path d="M 522 116 L 597 116" fill="none" stroke="#24573e" stroke-width="${f(wProd)}"/>
+            <path d="M 590 116 L 601 116" fill="none" stroke="#24573e" stroke-width="2" marker-end="url(#bmArrG)"/>
+            <path class="flow-anim" d="M 522 116 L 594 116" fill="none" stroke="#e3efe8" stroke-width="${f(innerW(wProd))}"/>
+            <g class="pfd-node" data-pfd="producto" role="button" tabindex="0" aria-label="Enfocar Contenedor de Producto en 3D">
+              <rect x="604" y="92" width="90" height="48" rx="3" fill="#e3efe8" stroke="#24573e" stroke-width="1.2"/>
+              <text x="649" y="112" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#24573e">PRODUCTO</text>
+              <text x="649" y="129" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="#24573e">${m.m_prod.toFixed(1)} kg/h</text>
+            </g>
+
+            <!-- Salida Merma -->
+            <path d="M 522 142 L 580 142 L 580 196 L 597 196" fill="none" stroke="#8c2a19" stroke-width="${f(wMer)}" stroke-linejoin="round"/>
+            <path d="M 590 196 L 601 196" fill="none" stroke="#8c2a19" stroke-width="2" marker-end="url(#bmArrR)"/>
+            ${m.m_merma > 0.05 ? `<path class="${clsMer}" d="M 522 142 L 580 142 L 580 196 L 594 196" fill="none" stroke="#f5e5e1" stroke-width="${f(innerW(wMer))}" stroke-linejoin="round"/>` : ''}
+            <g class="pfd-node" data-pfd="merma" role="button" tabindex="0" aria-label="Enfocar Tonel de Merma en 3D">
+              <rect x="604" y="172" width="90" height="48" rx="3" fill="#f5e5e1" stroke="#8c2a19" stroke-width="1.2"/>
+              <text x="649" y="192" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#8c2a19">MERMA</text>
+              <text x="649" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="#8c2a19">${m.m_merma.toFixed(1)} kg/h</text>
+            </g>
+          </svg>
+          <div class="bm-extra-hint">
+            <span>Haz clic en cualquier equipo del diagrama (Tolva, Reactor, Tamiz, Reciclaje, Producto, Merma) para enfocarlo en 3D.</span>
+          </div>
+          <div class="bm-check-strip">
+            <div class="bm-check-pill ok">
+              <strong>Balance Global (Planta completa)</strong>
+              Entrada ${m.m_fresh.toFixed(1)} = Prod ${m.m_prod.toFixed(1)} + Merma ${m.m_merma.toFixed(1)} → ${sumCheck} kg/h ✓
+            </div>
+            <div class="bm-check-pill mix">
+              <strong>Balance en el Mezclador (Nodo interno)</strong>
+              Fresco ${m.m_fresh.toFixed(1)} + Reciclaje ${m.m_rec.toFixed(1)} = Reactor ${m.m_unit.toFixed(1)} kg/h (${recActive ? `+${extraFlow} interno` : 'sin retorno'})
+            </div>
+          </div>
+        `;
+      },
+
+      quiz: [
+        {
+          id: 'q1_global',
+          q: 'En estado estacionario y con reciclaje activo, si entran 120 kg/h de materia prima fresca por la frontera global, ¿cuánto suman Producto + Merma a la salida?',
+          options: [
+            'Menos de 120 kg/h, porque parte del material queda girando en el lazo de reciclaje.',
+            'Exactamente 120 kg/h, porque la recirculación es interna y en la frontera global entra = sale.',
+            'Más de 120 kg/h, igual al caudal interno m_unit que pasa por el reactor.'
+          ],
+          answer: 1,
+          explain: 'El lazo de reciclaje queda completamente dentro de la frontera global. Sin acumulación en estado estacionario, toda la masa que entra debe salir: m_fresh = m_prod + m_merma = 120 kg/h.'
+        },
+        {
+          id: 'q2_mezclador',
+          q: '¿Por qué el caudal interno que atraviesa el reactor (m_unit) es mayor que la alimentación fresca (m_fresh) cuando se abre el reciclaje?',
+          options: [
+            'Porque el tornillo del reactor genera masa nueva al comprimir los pellets.',
+            'Porque la tolva mezcladora suma dos corrientes: m_unit = m_fresh + m_rec.',
+            'Porque el tamiz duplica la velocidad del flujo aunque no haya retorno.'
+          ],
+          answer: 1,
+          explain: 'Al hacer balance en el nodo de la tolva mezcladora, entran la alimentación fresca y la corriente recirculada: m_unit = m_fresh + m_rec = m_fresh / (1 − r·f_rec).'
+        },
+        {
+          id: 'q3_rendimiento',
+          q: 'Si la tasa de rechazo del tamiz (r = 30%) no cambia, ¿cómo logra el reciclaje elevar el rendimiento global η por encima del 90%?',
+          options: [
+            'Dando múltiples oportunidades al rechazo recuperable (f_rec) de regresar al proceso y salir como producto.',
+            'Reduciendo automáticamente el rechazo del tamiz a r = 5% sin tocar la máquina.',
+            'Acumulando indefinidamente el material rechazado dentro de la tolva.'
+          ],
+          answer: 0,
+          explain: 'Cada pasada conserva r = 30% de rechazo, pero el lazo reinyecta la fracción recuperable f_rec hacia la tolva para darle nuevas pasadas hasta salir como producto conforme, reduciendo la merma final.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Tolva mezcladora',
+          role: 'Une la alimentación fresca con el retorno de reciclaje; en Rayos X muestra el nivel interno de mezcla y el agitador giratorio.',
+          focus: (st, uiRef) => {
+            const m = computeMass(st);
+            uiRef.camTo(28, 36);
+            uiRef.flash(`Tolva: ${m.m_fresh.toFixed(1)} + ${m.m_rec.toFixed(1)} = ${m.m_unit.toFixed(1)} kg/h`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Reactor / Extrusora',
+          role: 'Procesa el flujo interno m_unit con chaqueta térmica; en Rayos X revela el tornillo sinfín 3D girando.',
+          focus: (_st, uiRef) => {
+            uiRef.camTo(45, 35);
+            uiRef.setXR(true);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Tamiz separador',
+          role: 'Separa el flujo en producto conforme (1−r) y rechazo (r) mediante malla inclinada vibratoria.',
+          focus: (st, uiRef) => {
+            uiRef.camTo(66, 36);
+            uiRef.setXR(true);
+            uiRef.flash(`Tamiz: rechaza r = ${st.r_pct}% del caudal`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Lazo y Válvula de Reciclaje',
+          role: 'Puente elevado que retorna la fracción recuperable f_rec desde el tamiz hacia la tolva de entrada.',
+          focus: (st, uiRef) => {
+            const m = computeMass(st);
+            uiRef.camTo(45, 30);
+            uiRef.flash(st.recOn ? `Válvula ABIERTA · Retorno: ${m.m_rec.toFixed(1)} kg/h` : 'Válvula CERRADA · Retorno: 0.0 kg/h');
+          }
+        },
+        {
+          badge: '05',
+          name: 'Contenedor Producto',
+          role: 'Almacena la corriente conforme (m_prod). Su nivel y cajas apiladas reflejan el rendimiento global η.',
+          focus: (st, uiRef) => {
+            const m = computeMass(st);
+            uiRef.camTo(26, 38);
+            uiRef.flash(`Producto conforme: ${m.m_prod.toFixed(1)} kg/h (η = ${m.eta.toFixed(1)}%)`);
+          }
+        },
+        {
+          badge: '06',
+          name: 'Contenedor Merma',
+          role: 'Tonel rojo donde termina el rechazo no reciclado: m_merma = m_unit · r · (1 − f_rec).',
+          focus: (st, uiRef) => {
+            const m = computeMass(st);
+            uiRef.camTo(88, 38);
+            uiRef.flash(`Merma perdida: ${m.m_merma.toFixed(1)} kg/h`);
+          }
+        },
+      ],
+    });
+
+    /* ---------- Delegación única de clic en nodos del diagrama PFD ---------- */
+    const pfdHandlers = {
+      tolva: (st, m, uiRef) => {
+        uiRef.camTo(28, 36);
+        uiRef.flash(`Tolva: ${m.m_fresh.toFixed(1)} + ${m.m_rec.toFixed(1)} = ${m.m_unit.toFixed(1)} kg/h`);
+      },
+      reactor: (_st, m, uiRef) => {
+        uiRef.camTo(45, 35);
+        uiRef.flash(`Reactor: caudal interno m_unit = ${m.m_unit.toFixed(1)} kg/h`);
+      },
+      tamiz: (st, m, uiRef) => {
+        uiRef.camTo(66, 36);
+        uiRef.flash(`Tamiz (r=${st.r_pct}%): ${m.m_unit.toFixed(1)} = ${m.m_prod.toFixed(1)} + ${m.m_rec.toFixed(1)} + ${m.m_merma.toFixed(1)} kg/h`);
+      },
+      reciclaje: (st, m, uiRef) => {
+        uiRef.camTo(45, 30);
+        uiRef.flash(st.recOn ? `Reciclaje: retorna ${m.m_rec.toFixed(1)} kg/h (f_rec=${st.f_rec_pct}%)` : 'Reciclaje cerrado: 0.0 kg/h');
+      },
+      producto: (_st, m, uiRef) => {
+        uiRef.camTo(26, 38);
+        uiRef.flash(`Producto: ${m.m_prod.toFixed(1)} kg/h (η = ${m.eta.toFixed(1)}%)`);
+      },
+      merma: (_st, m, uiRef) => {
+        uiRef.camTo(88, 38);
+        uiRef.flash(`Merma: ${m.m_merma.toFixed(1)} kg/h (${(100 - m.eta).toFixed(1)}% perdido)`);
+      },
+    };
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      const triggerPfd = e => {
+        const node = e.target.closest('.pfd-node[data-pfd]');
+        if (!node || !ui) return;
+        const fn = pfdHandlers[node.dataset.pfd];
+        if (fn) fn(ui.st, computeMass(ui.st), ui);
+      };
+      extraContainer.addEventListener('click', triggerPfd);
+      extraContainer.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const node = e.target.closest('.pfd-node[data-pfd]');
+          if (!node) return;
+          e.preventDefault();
+          triggerPfd(e);
+        }
+      });
+    }
+
+    /* ---------- Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: PLANT_BOUNDS,
+      inside: st => {
+        const m = computeMass(st);
+        return [
+          { at: [34, 62, 34],  text: 'TOLVA MEZCLA', on: st.flowRunning },
+          { at: [77, 62, 24],  text: 'TORNILLO',     on: st.flowRunning },
+          { at: [121, 62, 29], text: 'TAMIZ',        on: st.flowRunning },
+          { at: [85, 62, 74],  text: 'VÁLVULA REC.', on: st.recOn },
+          { at: [153, 66, 15], text: 'PRODUCTO',     on: m.m_prod > 0 },
+          { at: [121, 27, 17], text: 'MERMA',        on: m.m_merma > 0.1 },
+        ];
+      },
+      surface: st => {
+        const m = computeMass(st);
+        return [
+          { at: [34, 62, 54],  text: 'TOLVA MEZCLA', on: st.flowRunning },
+          { at: [77, 62, 34],  text: 'REACTOR',      on: st.flowRunning },
+          { at: [121, 62, 46], text: 'TAMIZ',        on: st.flowRunning },
+          { at: [85, 62, 76],  text: 'VÁLVULA REC.', on: st.recOn },
+          { at: [153, 66, 20], text: 'PRODUCTO',     on: true },
+          { at: [121, 27, 25], text: 'MERMA',        on: m.m_merma > 20 },
+        ];
+      },
+    });
+
+    function toggleReciclaje(st, uiRef) {
+      st.recOn = !st.recOn;
+      st.userInteracted = true;
+      updateRecycleTracking(st);
+      animateValve(st, uiRef);
+      nudgeFlow(st, uiRef);
+      const m = computeMass(st);
+      uiRef.flash(st.recOn
+        ? `Reciclaje ACTIVADO · Retorno ${m.m_rec.toFixed(1)} kg/h`
+        : `Reciclaje DESACTIVADO · Merma ${m.m_merma.toFixed(1)} kg/h`
+      );
+    }
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '03',
+      turn: 'full',
+      title: 'Planta Continua · Balance de Materia',
+      credit: false,
+      palette: 'mustard',
+      size: [PLANT_W, PLANT_D, PLANT_H],
+      center: [91, 56],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const m = computeMass(st);
+        return `${st.flowRunning ? 'En marcha' : 'En pausa'} · η=${m.eta.toFixed(1)}% · Interno=${m.m_unit.toFixed(1)} kg/h · Merma=${m.m_merma.toFixed(1)} kg/h`;
+      },
+
+      stats: st => {
+        const m = computeMass(st);
+        return [
+          { label: 'RENDIMIENTO GLOBAL', value: `${m.eta.toFixed(1)}%` },
+          { label: 'FLUJO INTERNO', value: `${m.m_unit.toFixed(1)} kg/h`, small: true },
+          { label: 'MERMA', value: `${m.m_merma.toFixed(1)} kg/h`, small: true },
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Arrancar / Pausar flujo',
+          onClick: (st, uiRef) => {
+            st.flowRunning = !st.flowRunning;
+            st.userInteracted = true;
+            if (st.flowRunning) {
+              startFlow();
+              uiRef.flash('Flujo continuo en marcha (60 FPS)');
+            } else {
+              flowAnimId++;
+              uiRef.flash('Flujo pausado');
+            }
+          }
+        },
+        {
+          label: 'Activar / Desactivar Reciclaje',
+          onClick: (st, uiRef) => toggleReciclaje(st, uiRef)
+        },
+        {
+          label: 'Simular alta merma',
+          onClick: (st, uiRef) => {
+            st.m_fresh = 120;
+            st.r_pct = 35;
+            st.recOn = false;
+            st.userInteracted = true;
+            updateRecycleTracking(st);
+            animateValve(st, uiRef);
+            nudgeFlow(st, uiRef);
+            uiRef.flash('Alta merma: η cae a 65.0% (42.0 kg/h perdidos)');
+          }
+        },
+        {
+          label: 'Optimizar planta',
+          onClick: (st, uiRef) => {
+            st.m_fresh = 120;
+            st.r_pct = 25;
+            st.recOn = true;
+            st.f_rec_pct = 80;
+            st.userInteracted = true;
+            updateRecycleTracking(st);
+            animateValve(st, uiRef);
+            nudgeFlow(st, uiRef);
+            uiRef.flash('Planta optimizada: η = 93.8% (reciclaje 30.0 kg/h)');
+          }
+        },
+      ],
+
+      acts: {
+        valve: (st, _el, uiRef) => toggleReciclaje(st, uiRef),
+        reactor: (st, _el, uiRef) => {
+          st.flowRunning = !st.flowRunning;
+          st.userInteracted = true;
+          if (st.flowRunning) {
+            startFlow();
+            uiRef.flash('Extrusora en marcha (60 FPS)');
+          } else {
+            flowAnimId++;
+            uiRef.flash('Extrusora en pausa');
+          }
+        },
+        producto: (st, _el, uiRef) => {
+          const m = computeMass(st);
+          uiRef.flash(`Producto conforme: ${m.m_prod.toFixed(1)} kg/h (η = ${m.eta.toFixed(1)}%)`);
+        },
+        merma: (st, _el, uiRef) => {
+          const m = computeMass(st);
+          uiRef.flash(`Merma acumulada: ${m.m_merma.toFixed(1)} kg/h`);
+        },
+      },
+
+      params: (st, q) => {
+        if (q.has('fresh')) st.m_fresh = clamp(+q.get('fresh') || 100, 50, 200);
+        if (q.has('r')) st.r_pct = clamp(+q.get('r') || 25, 5, 40);
+        if (q.has('frec')) st.f_rec_pct = clamp(+q.get('frec') || 70, 0, 85);
+        if (q.has('rec')) {
+          st.recOn = q.get('rec') !== '0';
+          st.valvePos = st.recOn ? 1 : 0;
+        }
+        if (q.get('flow') === '1') st.flowRunning = true;
+        if (q.get('flow') === '0') st.flowRunning = false;
+      },
+
+      onRender: () => window.__lab && window.__lab.sync(),
+    });
+
+    xrMount(() => ui, st => {
+      const m = computeMass(st);
+      if (st.xr <= 0.5) return '';
+      return st.recOn
+        ? `Rayos X activo: mezcla en tolva (${m.m_unit.toFixed(1)} kg/h), tornillo sinfín girando, malla clasificadora y lazo de reciclaje retornando ${m.m_rec.toFixed(1)} kg/h.`
+        : `Rayos X activo: válvula de reciclaje cerrada (0.0 kg/h). Todo el rechazo del tamiz (${m.m_merma.toFixed(1)} kg/h) cae directo al tonel de merma.`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (ui.st.flowRunning) startFlow();
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
