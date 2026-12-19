@@ -1,0 +1,1962 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programación Lineal, Región Factible y Precio Sombra — Learn Ingeniería Industrial</title>
+  <link rel="stylesheet" href="../shared/lab-shell.css">
+  <style>
+    .lp-extra-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .lp-extra-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+    }
+    .lp-extra-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ok-ink);
+    }
+    .lp-extra-badge.subopt {
+      color: #8a5a14;
+    }
+    .lp-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      background: #fbf9f3;
+      border: 1px solid var(--rule);
+    }
+    .lp-check-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px 18px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+    }
+    .lp-check-item {
+      padding: 2px 0 2px 11px;
+      border-left: 2px solid var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+    .lp-check-item:first-child {
+      padding-right: 14px;
+      border-right: 1px solid var(--rule);
+    }
+    .lp-check-item strong {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .lp-check-item.ok {
+      border-left-color: var(--ok-ink);
+      color: var(--ok-ink);
+    }
+    .lp-check-item.ok strong {
+      color: var(--ok-ink);
+    }
+    .lp-check-item.warn {
+      border-left-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .lp-check-item.warn strong {
+      color: var(--warn-ink);
+    }
+    @media (max-width: 680px) {
+      .lp-check-item:first-child {
+        padding-right: 0;
+        border-right: none;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="lab-root"></div>
+
+  <script src="../shared/iso-core.js"></script>
+  <script src="../shared/lab-shell.js"></script>
+  <script>
+  (() => {
+    /* ============================================================
+       Mesa de Planificación Industrial 3D · Programación Lineal (Colorfigures)
+       Verdad física y separación estricta en 360° (turn: 'full'):
+       Plataforma base: x = 2..146, y = 4..92, z = 0..4 (Z_FLOOR = 4).
+       1. Zona Izquierda (x = 11..33, y = 12..82):
+          - Zócalo de manifold de recursos (x = 11..33, y = 12..82, z = 4..9).
+          - 3 Torres volumétricas independientes sobre el zócalo (z = 9..58):
+            · Torre R1 (CNC b₁):      x = 14..28, y = 16..30 (yc = 23)
+            · Torre R2 (Ensamble b₂): x = 14..28, y = 40..54 (yc = 47)
+            · Torre R3 (Acero b₃):    x = 14..28, y = 64..78 (yc = 71)
+          - Tanques acrílicos con núcleo interno proporcional al uso (bᵢ − sᵢ)/bᵢ,
+            cabezal metálico y baliza superior roja (#e2483d) cuando es cuello (λᵢ > 0)
+            o verde/azul (#5a9a79) cuando sobra holgura.
+       2. Brecha 1 (x = 33..38, z = 4.1..5.6):
+          - 3 conductos físicos hacia el plano factible; en Rayos X brillan los de λᵢ > 0.
+       3. Zona Central (x = 38..98, y = 16..76):
+          - Placa graduada (x₁, x₂) en z = 4..6 (Z_PLATE = 6).
+            Origen LP (0, 0) en [43, 21]; escala S_P = 2.0 u por unidad.
+          - Prisma 3D del Polígono Factible (z = 6..zRoof(x₁, x₂)):
+            techo plano inclinado z = 6 + 5 + Z_scale·(c₁·x₁ + c₂·x₂) que asciende
+            hacia el vértice óptimo ★. Paredes codificadas por restricción (R1 azul,
+            R2 terracota, R3 verde). Baliza cilíndrica móvil sobre el vértice activo.
+          - En Rayos X: paredes translúcidas revelan los 3 planos internos de corte,
+            el vector gradiente 3D ∇Z apuntando al óptimo y la columna del vértice óptimo.
+       4. Brecha 2 (x = 98..105, z = 4.1..5.6):
+          - Bus de despacho de mezcla (x₁, x₂) hacia las 2 tarimas de producto.
+       5. Zona Derecha (x = 105..137, y = 16..80):
+          - Tarima 1 (Válvulas x₁): x = 105..137, y = 16..44, z = 4..8 + pilas 3D hasta 24 u.
+          - Tarima 2 (Bombas x₂):   x = 105..137, y = 52..80, z = 4..8 + pilas 3D hasta 24 u.
+       ============================================================ */
+
+    const SCENE_W = 148;
+    const SCENE_D = 96;
+    const SCENE_H = 74;
+    const SCENE_BRD = [2, 4, 146, 92, 4, 5];
+    const SCENE_BTOP = boardTop(...SCENE_BRD);
+    const SCENE_BOUNDS = [11, 137, 12, 82, 4, 60];
+
+    const Z_FLOOR = 4;
+    const Z_PLATE = 6;
+    const OX_LP = 43;
+    const OY_LP = 21;
+    const SP_LP = 2.0; // 2.0 unidades 3D por unidad de producción (0..25 -> 50 u)
+
+    const RES_META = [
+      {
+        idx: 0,
+        key: 'b1',
+        code: 'R1',
+        short: 'CNC',
+        name: 'Mecanizado CNC',
+        unit: 'h',
+        yc: 23,
+        min: 20,
+        max: 48,
+        base: 36,
+        colorHex: '#1d4f91',
+        wallMat: matOf('#4a7bc2'),
+        a1: 2,
+        a2: 1,
+        expr: '2·x₁ + x₂'
+      },
+      {
+        idx: 1,
+        key: 'b2',
+        code: 'R2',
+        short: 'ENS',
+        name: 'Ensamble Manual',
+        unit: 'h',
+        yc: 47,
+        min: 20,
+        max: 48,
+        base: 32,
+        colorHex: '#8c2a19',
+        wallMat: matOf('#c96853'),
+        a1: 1,
+        a2: 2,
+        expr: 'x₁ + 2·x₂'
+      },
+      {
+        idx: 2,
+        key: 'b3',
+        code: 'R3',
+        short: 'ACERO',
+        name: 'Acero Inoxidable',
+        unit: 'kg',
+        yc: 71,
+        min: 14,
+        max: 34,
+        base: 21,
+        colorHex: '#24573e',
+        wallMat: matOf('#4d9470'),
+        a1: 1,
+        a2: 1,
+        expr: 'x₁ + x₂'
+      }
+    ];
+
+    const M_STEEL = { l: '#dce1e2', m: '#b4bdc0', d: '#808a8e' };
+    const M_BRASS = { l: '#f4ca5c', m: '#d4a334', d: '#8f6719' };
+    const M_COPPER = { l: '#e8a974', m: '#c8844c', d: '#8c5529' };
+    const M_NECK = matOf('#e2483d');
+    const M_SLACK = matOf('#5a9a79');
+    const M_AMBER = matOf('#f4b829');
+    const M_VALVE = matOf('#d69c2f');
+    const M_PUMP = matOf('#4575b8');
+    const M_ROOF = { l: '#f7ebc3', m: '#e8d59a', d: '#c2ae73' };
+    const M_AXIS_WALL = { l: '#e3ded2', m: '#c7c1b4', d: '#9c9588' };
+    const GLASS_TINT = '#cfe9f0';
+
+    const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const fmtNum = v => Number(v).toFixed(1);
+    const vtxKey = pt => `${pt[0].toFixed(2)},${pt[1].toFixed(2)}`;
+
+    /* ---------- Motor matemático exacto: Sutherland-Hodgman + Precio Sombra ---------- */
+    function clipHalfPlane(poly, a1, a2, rhs) {
+      if (!poly || poly.length === 0) return [];
+      const out = [];
+      const eps = 1e-10;
+      const val = pt => a1 * pt[0] + a2 * pt[1] - rhs;
+      const n = poly.length;
+
+      for (let i = 0; i < n; i++) {
+        const cur = poly[i];
+        const nxt = poly[(i + 1) % n];
+        const dCur = val(cur);
+        const dNxt = val(nxt);
+        const inCur = dCur <= eps;
+        const inNxt = dNxt <= eps;
+
+        if (inCur && inNxt) {
+          out.push(nxt);
+        } else if (inCur && !inNxt) {
+          const denom = dNxt - dCur;
+          if (Math.abs(denom) > 1e-14) {
+            const t = clampVal(-dCur / denom, 0, 1);
+            out.push([cur[0] + t * (nxt[0] - cur[0]), cur[1] + t * (nxt[1] - cur[1])]);
+          }
+        } else if (!inCur && inNxt) {
+          const denom = dNxt - dCur;
+          if (Math.abs(denom) > 1e-14) {
+            const t = clampVal(-dCur / denom, 0, 1);
+            out.push([cur[0] + t * (nxt[0] - cur[0]), cur[1] + t * (nxt[1] - cur[1])]);
+          }
+          out.push(nxt);
+        }
+      }
+      return out;
+    }
+
+    function buildFeasiblePolygon(b1, b2, b3) {
+      let poly = [[0, 0], [35, 0], [35, 35], [0, 35]];
+      poly = clipHalfPlane(poly, 2, 1, b1);
+      poly = clipHalfPlane(poly, 1, 2, b2);
+      poly = clipHalfPlane(poly, 1, 1, b3);
+
+      // Eliminar vértices duplicados (tolerancia 1e-6)
+      const unique = [];
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const cx = Math.abs(p[0]) < 1e-9 ? 0 : p[0];
+        const cy = Math.abs(p[1]) < 1e-9 ? 0 : p[1];
+        const dup = unique.some(q => Math.hypot(q[0] - cx, q[1] - cy) < 1e-6);
+        if (!dup) unique.push([cx, cy]);
+      }
+
+      if (unique.length < 3) return unique;
+
+      // Ordenar en sentido antihorario alrededor del centroide
+      let gx = 0, gy = 0;
+      for (const p of unique) {
+        gx += p[0];
+        gy += p[1];
+      }
+      gx /= unique.length;
+      gy /= unique.length;
+      unique.sort((p, q) => Math.atan2(p[1] - gy, p[0] - gx) - Math.atan2(q[1] - gy, q[0] - gx));
+
+      // Rotar para empezar en el vértice más cercano al origen (0,0) -> V1=(0,0)
+      let startIdx = 0;
+      let minSum = Infinity;
+      for (let i = 0; i < unique.length; i++) {
+        const sm = unique[i][0] + unique[i][1];
+        if (sm < minSum - 1e-7) {
+          minSum = sm;
+          startIdx = i;
+        }
+      }
+      return unique.slice(startIdx).concat(unique.slice(0, startIdx));
+    }
+
+    function solveMaxZ(c1, c2, b1, b2, b3) {
+      const verts = buildFeasiblePolygon(b1, b2, b3);
+      if (!verts.length) return { z: 0, idx: 0, verts: [[0, 0]] };
+      let bestZ = -Infinity;
+      let bestIdx = 0;
+      for (let i = 0; i < verts.length; i++) {
+        const z = c1 * verts[i][0] + c2 * verts[i][1];
+        if (z > bestZ + 1e-7) {
+          bestZ = z;
+          bestIdx = i;
+        }
+      }
+      return { z: bestZ, idx: bestIdx, verts };
+    }
+
+    function solveLP(st) {
+      const c1 = Number(st.c1) || 40;
+      const c2 = Number(st.c2) || 60;
+      const b1 = Number(st.b1) || 36;
+      const b2 = Number(st.b2) || 32;
+      const b3 = Number(st.b3) || 21;
+
+      const base = solveMaxZ(c1, c2, b1, b2, b3);
+      const vertices = base.verts;
+      const optIdx = base.idx;
+      const opt = vertices[optIdx];
+      const optZ = base.z;
+
+      const followOpt = st.followOpt !== false;
+      const rawIdx = followOpt ? optIdx : clampVal(Math.round(st.selIdx ?? optIdx), 0, vertices.length - 1);
+      const selIdx = clampVal(rawIdx, 0, vertices.length - 1);
+      const sel = vertices[selIdx];
+      const selZ = c1 * sel[0] + c2 * sel[1];
+      const isAtOpt = Math.hypot(sel[0] - opt[0], sel[1] - opt[1]) < 1e-5;
+
+      // Holguras en el óptimo (y uso actual en el vértice seleccionado)
+      const optUsed = [
+        2 * opt[0] + opt[1],
+        opt[0] + 2 * opt[1],
+        opt[0] + opt[1]
+      ];
+      const bs = [b1, b2, b3];
+      const slacks = optUsed.map((u, i) => {
+        const s = bs[i] - u;
+        return Math.abs(s) < 1e-6 ? 0 : Math.max(0, s);
+      });
+
+      const selUsed = [
+        2 * sel[0] + sel[1],
+        sel[0] + 2 * sel[1],
+        sel[0] + sel[1]
+      ];
+      const selSlacks = selUsed.map((u, i) => {
+        const s = bs[i] - u;
+        return Math.abs(s) < 1e-6 ? 0 : Math.max(0, s);
+      });
+
+      // Precios Sombra exactos por perturbación eps = 0.001
+      const eps = 0.001;
+      const zPlus1 = solveMaxZ(c1, c2, b1 + eps, b2, b3).z;
+      const zPlus2 = solveMaxZ(c1, c2, b1, b2 + eps, b3).z;
+      const zPlus3 = solveMaxZ(c1, c2, b1, b2, b3 + eps).z;
+      const rawLambdas = [
+        Math.max(0, (zPlus1 - optZ) / eps),
+        Math.max(0, (zPlus2 - optZ) / eps),
+        Math.max(0, (zPlus3 - optZ) / eps)
+      ];
+      const lambdas = rawLambdas.map(v => (v < 1e-4 ? 0 : v));
+
+      let maxLambda = 0;
+      let maxLambdaIdx = -1;
+      for (let i = 0; i < 3; i++) {
+        if (lambdas[i] > maxLambda + 1e-6) {
+          maxLambda = lambdas[i];
+          maxLambdaIdx = i;
+        }
+      }
+
+      const activeBottlenecks = [0, 1, 2].filter(i => slacks[i] < 0.05 && lambdas[i] > 1e-4);
+      const slackResources = [0, 1, 2].filter(i => slacks[i] >= 0.05);
+
+      return {
+        c1, c2, b1, b2, b3, bs,
+        vertices, optIdx, opt, optZ,
+        selIdx, sel, selZ, isAtOpt,
+        optUsed, slacks, selUsed, selSlacks,
+        lambdas, maxLambda, maxLambdaIdx,
+        maxLambdaShort: maxLambdaIdx >= 0 ? RES_META[maxLambdaIdx].short : '—',
+        activeBottlenecks, slackResources
+      };
+    }
+
+    function hasSlackWaste(st, lp) {
+      return (
+        (st.b1 > 36 && lp.slacks[0] > 2.0) ||
+        (st.b2 > 32 && lp.slacks[1] > 2.0) ||
+        (st.b3 > 21 && lp.slacks[2] > 2.0)
+      );
+    }
+
+    function recordVertex(st, pt) {
+      if (!Array.isArray(st.visitedKeys)) st.visitedKeys = [];
+      const k = vtxKey(pt);
+      if (!st.visitedKeys.includes(k)) st.visitedKeys.push(k);
+      st.verticesVisited = st.visitedKeys.length;
+    }
+
+    function currentMarkerPos(st, lp) {
+      if (st.markerAnim && isFinite(st.markerX1) && isFinite(st.markerX2)) {
+        return [st.markerX1, st.markerX2];
+      }
+      return lp.sel;
+    }
+
+    let markerAnimId = 0;
+    function animateMarker(st, fromPt, toPt, uiRef) {
+      if (!uiRef) {
+        st.markerAnim = null;
+        st.markerX1 = toPt[0];
+        st.markerX2 = toPt[1];
+        return;
+      }
+      const id = ++markerAnimId;
+      st.markerAnim = { from: [fromPt[0], fromPt[1]], to: [toPt[0], toPt[1]], t: 0 };
+      st.markerX1 = fromPt[0];
+      st.markerX2 = fromPt[1];
+      uiRef.animate(dt => {
+        if (id !== markerAnimId || !st.markerAnim) return false;
+        st.markerAnim.t = Math.min(1, st.markerAnim.t + dt / 0.70);
+        const e = ease(st.markerAnim.t);
+        st.markerX1 = st.markerAnim.from[0] + (st.markerAnim.to[0] - st.markerAnim.from[0]) * e;
+        st.markerX2 = st.markerAnim.from[1] + (st.markerAnim.to[1] - st.markerAnim.from[1]) * e;
+        if (st.markerAnim.t >= 1) {
+          st.markerAnim = null;
+          st.markerX1 = toPt[0];
+          st.markerX2 = toPt[1];
+          uiRef.invalidate(false);
+          return false;
+        }
+        return true;
+      }, { camOnly: true });
+    }
+
+    /* ---------- Utilidades de geometría 3D (sin colisión con iso-core.js) ---------- */
+    function lpToXY(x1, x2) {
+      return [OX_LP + SP_LP * x1, OY_LP + SP_LP * x2];
+    }
+
+    function ptsOfBox(x0, y0, z0, x1, y1, z1) {
+      const out = [];
+      for (const px of [x0, x1]) {
+        for (const py of [y0, y1]) {
+          for (const pz of [z0, z1]) out.push([px, py, pz]);
+        }
+      }
+      return out;
+    }
+
+    function boxFarFaces(x0, y0, z0, x1, y1, z1, m, alpha) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, -1], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]]],
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (!vis(nr)) {
+          const col = mix(toneI(nr.map(v => -v), m), '#f2efe7', 0.54);
+          out += fill(pd(q), col);
+        }
+      }
+      return `<g opacity="${f(alpha)}">${out}</g>`;
+    }
+
+    function boxTranslucentNear(x0, y0, z0, x1, y1, z1, tintHex, alphaFill, strokeW) {
+      const faces = [
+        [[0, 1, 0],  [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]],
+        [[1, 0, 0],  [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]],
+        [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+        [[-1, 0, 0], [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+        [[0, 0, 1],  [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]]
+      ];
+      let out = '';
+      for (const [nr, q] of faces) {
+        if (vis(nr)) {
+          out += fill(pd(q), tintHex, `opacity="${f(alphaFill)}"`);
+          if (strokeW > 0) out += ink(pd(q), strokeW);
+        }
+      }
+      return out;
+    }
+
+    /* ---------- 1. Torres Volumétricas de Recursos ---------- */
+    function renderTower(meta, st, lp, k) {
+      const idx = meta.idx;
+      const cap = lp.bs[idx];
+      const used = lp.selUsed[idx];
+      const slackOpt = lp.slacks[idx];
+      const lambda = lp.lambdas[idx];
+      const isBottleneck = slackOpt < 0.05 && lambda > 1e-4;
+      const isTightZero = slackOpt < 0.05 && lambda <= 1e-4;
+
+      const coreMat = isBottleneck ? M_NECK : (isTightZero ? M_AMBER : M_SLACK);
+      const beaconCol = isBottleneck ? '#e2483d' : (isTightZero ? '#f4b829' : '#5a9a79');
+      const beaconMat = matOf(beaconCol);
+
+      const x0 = 14, x1 = 28;
+      const y0 = meta.yc - 7, y1 = meta.yc + 7;
+      const zPlinth = 9;
+      const zBaseTop = 12.2;
+      const hScale = 0.80; // b=48 -> 38.4u (zCap = 50.6), b=14 -> 11.2u
+      const zCap = zBaseTop + cap * hScale;
+      const ratioUsed = clampVal(used / Math.max(1e-6, cap), 0, 1);
+      const zUsed = zBaseTop + Math.max(0.8, ratioUsed * cap * hScale);
+
+      let s = '';
+
+      // Collarín base metálico-oscuro (z = 9..12.2) con transductor interno en Rayos X
+      const basePts = ptsOfBox(x0, y0, zPlinth, x1, y1, zBaseTop);
+      const baseFrontDet = (alpha) => {
+        let det = '';
+        if (vis([1, 0, 0])) {
+          det += shape([[x1 + 0.12, y0 + 1.5, 9.4], [x1 + 0.12, y1 - 1.5, 9.4], [x1 + 0.12, y1 - 1.5, 11.8], [x1 + 0.12, y0 + 1.5, 11.8]], '#fbf7ea', 0.7);
+          det += tx(x1 + 0.24, meta.yc, 10.1, meta.short, 2.05, meta.colorHex, 800);
+        }
+        if (vis([0, 1, 0]) && idx === 2) {
+          det += shape([[x0 + 1.5, y1 + 0.12, 9.4], [x1 - 1.5, y1 + 0.12, 9.4], [x1 - 1.5, y1 + 0.12, 11.8], [x0 + 1.5, y1 + 0.12, 11.8]], '#fbf7ea', 0.7);
+          det += txY(21, y1 + 0.24, 10.1, `${meta.code}:${cap}`, 2.0, INK, 800);
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+      };
+
+      if (k <= 0.02) {
+        s += box(x0, y0, zPlinth, x1, y1, zBaseTop, DARK, tone, 0.95) + baseFrontDet(1) + hullInk(basePts, 1.5);
+      } else {
+        const nearA = 1 - 0.75 * k;
+        const innerTrans = box(17.5, meta.yc - 3.5, 9.2, 24.5, meta.yc + 3.5, 12.0, isBottleneck ? M_NECK : M_COPPER, toneI, 0.7)
+          + rod([24.5, meta.yc, 10.2], [28, meta.yc, 10.2], 0.65, isBottleneck ? M_NECK : M_COPPER, toneI, 0.6, 0.65, 10);
+        s += boxFarFaces(x0, y0, zPlinth, x1, y1, zBaseTop, DARK, 0.42 * k)
+          + `<g opacity="${f(k)}">${innerTrans}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, zPlinth, x1, y1, zBaseTop, DARK, tone, 0.9)}</g>`
+          + baseFrontDet(nearA)
+          + hullInk(basePts, 1.5);
+      }
+
+      // Tanque graduado de capacidad (z = 12.2..zCap): paredes lejanas + núcleo usado + paredes acrílicas cercanas
+      const gx0 = x0 + 0.8, gx1 = x1 - 0.8, gy0 = y0 + 0.8, gy1 = y1 - 0.8;
+      s += boxFarFaces(gx0, gy0, zBaseTop, gx1, gy1, zCap, CLEAR, 0.35 * (1 - 0.25 * k));
+
+      // Núcleo interno proporcional a uso real en el vértice activo
+      const ix0 = x0 + 2.2, ix1 = x1 - 2.2, iy0 = y0 + 2.2, iy1 = y1 - 2.2;
+      if (used > 0.05) {
+        s += box(ix0, iy0, zBaseTop + 0.1, ix1, iy1, zUsed, coreMat, toneI, 0.85);
+      }
+
+      // Marcas de graduación y cristal frontal translúcido
+      s += boxTranslucentNear(gx0, gy0, zBaseTop, gx1, gy1, zCap, GLASS_TINT, 0.22 * (1 - 0.45 * k), 0.75);
+      for (const frac of [0.25, 0.5, 0.75]) {
+        const zMark = zBaseTop + cap * hScale * frac;
+        if (vis([1, 0, 0])) s += line([[gx1 + 0.06, gy0 + 1.5, zMark], [gx1 + 0.06, gy1 - 1.5, zMark]], 0.55);
+        if (vis([0, 1, 0])) s += line([[gx0 + 1.5, gy1 + 0.06, zMark], [gx1 - 1.5, gy1 + 0.06, zMark]], 0.55);
+      }
+      // Reflejo blanco limpio en cristal frontal si es visible
+      if (vis([1, 0, 0])) {
+        s += fill(pd([[gx1 + 0.08, gy0 + 2.2, zBaseTop + 1.5], [gx1 + 0.08, gy0 + 3.6, zBaseTop + 1.5], [gx1 + 0.08, gy0 + 5.6, zCap - 1.5], [gx1 + 0.08, gy0 + 4.2, zCap - 1.5]]), '#ffffff', 'opacity="0.34"');
+      }
+      if (vis([0, 1, 0])) {
+        s += fill(pd([[gx0 + 2.2, gy1 + 0.08, zBaseTop + 1.5], [gx0 + 3.6, gy1 + 0.08, zBaseTop + 1.5], [gx0 + 5.6, gy1 + 0.08, zCap - 1.5], [gx0 + 4.2, gy1 + 0.08, zCap - 1.5]]), '#ffffff', 'opacity="0.28"');
+      }
+      s += hullInk(ptsOfBox(gx0, gy0, zBaseTop, gx1, gy1, zCap), 1.35);
+
+      // Tapa superior metálica (zCap..zCap+2.4) y baliza indicadora de cuello
+      const zCapTop = zCap + 2.2;
+      s += box(x0, y0, zCap, x1, y1, zCapTop, M_STEEL, tone, 0.9);
+      s += hullInk(ptsOfBox(x0, y0, zCap, x1, y1, zCapTop), 1.35);
+      s += cyl(21, meta.yc, zCapTop, zCapTop + 3.4, 2.2, beaconMat, toneI, 0.95, 16);
+
+      return {
+        box: [[x0, y0, zPlinth], [x1, y1, zCapTop + 3.8]],
+        svg: act('torres', s)
+      };
+    }
+
+    /* ---------- 2. Placa graduada del Plano Factible (x = 38..98, y = 16..76, z = 4..6) ---------- */
+    function renderGraduatedPlate(st, lp, k) {
+      const x0 = 38, x1 = 98, y0 = 16, y1 = 76, z0 = 4, z1 = Z_PLATE;
+      const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
+
+      const renderTopGrid = () => {
+        if (!vis([0, 0, 1])) return '';
+        let g = '';
+        // Rejilla suave de 0..25 en pasos de 5
+        for (let u = 0; u <= 25; u += 5) {
+          const [gx, _y] = lpToXY(u, 0);
+          const [_x, gy] = lpToXY(0, u);
+          const w = u === 0 ? 1.15 : 0.45;
+          const col = u === 0 ? INK : '#8e8677';
+          g += `<path d="${pd([[gx, OY_LP, z1 + 0.04], [gx, OY_LP + SP_LP * 25, z1 + 0.04]], false)}" fill="none" stroke="${col}" stroke-width="${w}"/>`;
+          g += `<path d="${pd([[OX_LP, gy, z1 + 0.04], [OX_LP + SP_LP * 25, gy, z1 + 0.04]], false)}" fill="none" stroke="${col}" stroke-width="${w}"/>`;
+        }
+        // Trazas de las 3 rectas de restricción sobre la placa base (recortadas al cuadrado [0..25]x[0..25])
+        const clipLine = (a1, a2, rhs) => {
+          const pts = [];
+          const tryPt = (px, py) => {
+            if (px >= -1e-6 && px <= 25 + 1e-6 && py >= -1e-6 && py <= 25 + 1e-6) {
+              if (!pts.some(q => Math.hypot(q[0] - px, q[1] - py) < 1e-4)) pts.push([clampVal(px, 0, 25), clampVal(py, 0, 25)]);
+            }
+          };
+          if (Math.abs(a2) > 1e-8) { tryPt(0, rhs / a2); tryPt(25, (rhs - 25 * a1) / a2); }
+          if (Math.abs(a1) > 1e-8) { tryPt(rhs / a1, 0); tryPt((rhs - 25 * a2) / a1, 25); }
+          return pts.length >= 2 ? pts.slice(0, 2) : null;
+        };
+        for (const rm of RES_META) {
+          const seg = clipLine(rm.a1, rm.a2, lp.bs[rm.idx]);
+          if (seg) {
+            const pA = [...lpToXY(seg[0][0], seg[0][1]), z1 + 0.06];
+            const pB = [...lpToXY(seg[1][0], seg[1][1]), z1 + 0.06];
+            g += `<path d="${pd([pA, pB], false)}" fill="none" stroke="${rm.colorHex}" stroke-width="0.95" stroke-dasharray="3 2" opacity="0.72"/>`;
+          }
+        }
+        // Rótulos de ejes x1 y x2 sobre los márgenes frontales despejados de la placa (siempre al derecho en 360°)
+        const floorAxisLabel = (pt3, dirPos, perpDir, baseTxt) => {
+          const dPos = Dv(...dirPos);
+          const forward = dPos[0] >= -0.05;
+          const U = forward ? dPos : [-dPos[0], -dPos[1]];
+          const pRaw = Dv(...perpDir);
+          const crossUV = U[0] * pRaw[1] - U[1] * pRaw[0];
+          const V = crossUV >= 0 ? pRaw : [-pRaw[0], -pRaw[1]];
+          const labelTxt = forward ? `${baseTxt} →` : `← ${baseTxt}`;
+          return `<text transform="${txM(P(...pt3), U, V)}" font-size="2.3" fill="${INK}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em">${labelTxt}</text>`;
+        };
+        g += floorAxisLabel([OX_LP + SP_LP * 12.5, y1 - 2.4, z1 + 0.06], [1, 0, 0], [0, 1, 0], 'x1 (Válvulas)');
+        g += floorAxisLabel([x1 - 2.4, OY_LP + SP_LP * 12.5, z1 + 0.06], [0, 1, 0], [-1, 0, 0], 'x2 (Bombas)');
+        // Rótulo lateral en el canto frontal (+y) de la placa
+        if (vis([0, 1, 0])) {
+          g += txY(OX_LP + SP_LP * 12.5, y1 + 0.16, 4.7, 'PLANO FACTIBLE (x1, x2)', 2.15, INK, 800);
+        }
+        return g;
+      };
+
+      const renderInternalBus = () => {
+        // En Rayos X: bus subterráneo dentro de la placa conectando con las torres activas hasta el óptimo
+        let ins = '';
+        const [ox, oy] = lpToXY(lp.opt[0], lp.opt[1]);
+        ins += box(OX_LP - 1, OY_LP - 1, 4.2, OX_LP + SP_LP * 25 + 1, OY_LP + SP_LP * 25 + 1, 5.2, { l: '#d7e3d9', m: '#b7cbbd', d: '#8ba894' }, toneI, 0.55);
+        for (const rm of RES_META) {
+          if (lp.lambdas[rm.idx] > 1e-4) {
+            const yEntry = clampVal(rm.yc, 20, 72);
+            ins += rod([38, yEntry, 4.8], [ox, oy, 4.8], 0.72, M_NECK, toneI, 0.65, 0.72, 10);
+          }
+        }
+        ins += rod([ox, oy, 4.8], [ox, oy, 6.2], 0.9, M_AMBER, toneI, 0.7, 0.9, 12);
+        return ins;
+      };
+
+      let s = '';
+      if (k <= 0.02) {
+        s = box(x0, y0, z0, x1, y1, z1, CERAMIC, tone, 0.95) + renderTopGrid() + hullInk(pts8, 1.65);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s = boxFarFaces(x0, y0, z0, x1, y1, z1, CERAMIC, 0.45 * k)
+          + `<g opacity="${f(k)}">${renderInternalBus()}</g>`
+          + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, CERAMIC, tone, 0.9)}</g>`
+          + renderTopGrid()
+          + hullInk(pts8, 1.65);
+      }
+      return {
+        box: [[x0, y0, z0], [x1, y1, z1]],
+        svg: act('poligono', s)
+      };
+    }
+
+    /* ---------- 3. Prisma 3D del Polígono Factible + Planos Internos + Marcador Móvil ---------- */
+    function renderFeasiblePrism(st, lp, palMat, k) {
+      const verts = lp.vertices;
+      const nV = verts.length;
+      if (nV < 3) return null;
+
+      // Escala vertical suave: garantiza que dot(n_roof, CAM_V) > 0 en todo el rango de parámetros
+      const zScale = 12.5 / Math.max(1060, lp.optZ);
+      const zRoof = (x1, x2) => Z_PLATE + 5.0 + zScale * (lp.c1 * x1 + lp.c2 * x2);
+
+      const botPts = verts.map(([x1, x2]) => [...lpToXY(x1, x2), Z_PLATE]);
+      const topPts = verts.map(([x1, x2]) => [...lpToXY(x1, x2), zRoof(x1, x2)]);
+
+      // Normal real del plano del techo: z = z0 + gx*(X - OX_LP) + gy*(Y - OY_LP)
+      const gx = (zScale * lp.c1) / SP_LP;
+      const gy = (zScale * lp.c2) / SP_LP;
+      const nRoof = norm([-gx, -gy, 1]);
+      const roofVis = vis(nRoof);
+
+      // Identificar qué restricción origina cada arista del polígono
+      const edgeMat = (pA, pB) => {
+        const mx = (pA[0] + pB[0]) * 0.5;
+        const my = (pA[1] + pB[1]) * 0.5;
+        if (Math.abs(2 * mx + my - lp.b1) < 1e-3) return RES_META[0].wallMat;
+        if (Math.abs(mx + 2 * my - lp.b2) < 1e-3) return RES_META[1].wallMat;
+        if (Math.abs(mx + my - lp.b3) < 1e-3) return RES_META[2].wallMat;
+        return M_AXIS_WALL;
+      };
+
+      const edgeOutNormal = (bA, bB) => norm([bB[1] - bA[1], -(bB[0] - bA[0]), 0]);
+
+      const farSides = () => {
+        let out = '';
+        for (let i = 0; i < nV; i++) {
+          const j = (i + 1) % nV;
+          const nr = edgeOutNormal(botPts[i], botPts[j]);
+          if (!vis(nr)) {
+            const wm = edgeMat(verts[i], verts[j]);
+            const col = mix(toneI(nr.map(v => -v), wm), '#f2efe7', 0.45);
+            out += fill(pd([botPts[i], botPts[j], topPts[j], topPts[i]]), col);
+          }
+        }
+        return out;
+      };
+
+      const nearSides = (strokeW) => {
+        let out = '';
+        for (let i = 0; i < nV; i++) {
+          const j = (i + 1) % nV;
+          const nr = edgeOutNormal(botPts[i], botPts[j]);
+          if (vis(nr)) {
+            const wm = edgeMat(verts[i], verts[j]);
+            out += shape([botPts[i], botPts[j], topPts[j], topPts[i]], tone(nr, wm), strokeW);
+          }
+        }
+        return out;
+      };
+
+      const roofSurface = (alpha) => {
+        if (!roofVis) return '';
+        let rf = shape(topPts, tone(nRoof, M_ROOF), 1.05);
+        // Líneas de nivel de isoutilidad sobre el techo (30%, 60% y Z del vértice actual)
+        const isoLevels = [0.35 * lp.optZ, 0.70 * lp.optZ, lp.selZ];
+        let isoSvg = '';
+        for (let li = 0; li < isoLevels.length; li++) {
+          const zVal = isoLevels[li];
+          if (zVal <= 1) continue;
+          const pts2 = [];
+          const tryPush = (px, py) => {
+            if (!pts2.some(q => Math.hypot(q[0] - px, q[1] - py) < 1e-4)) pts2.push([px, py]);
+          };
+          if (lp.c2 > 1e-6) {
+            tryPush(-2, (zVal + 2 * lp.c1) / lp.c2);
+            tryPush(28, (zVal - 28 * lp.c1) / lp.c2);
+          }
+          if (lp.c1 > 1e-6) {
+            tryPush((zVal + 2 * lp.c2) / lp.c1, -2);
+            tryPush((zVal - 28 * lp.c2) / lp.c1, 28);
+          }
+          if (pts2.length >= 2) {
+            const p0 = [...lpToXY(pts2[0][0], pts2[0][1]), zRoof(pts2[0][0], pts2[0][1]) + 0.08];
+            const p1 = [...lpToXY(pts2[1][0], pts2[1][1]), zRoof(pts2[1][0], pts2[1][1]) + 0.08];
+            const isActiveLine = li === 2;
+            isoSvg += `<path d="${pd([p0, p1], false)}" fill="none" stroke="${isActiveLine ? '#8c2a19' : '#6c6558'}" stroke-width="${isActiveLine ? 1.25 : 0.7}" stroke-dasharray="${isActiveLine ? '4 2.5' : '2.5 2.5'}" opacity="${isActiveLine ? 0.92 : 0.55}"/>`;
+          }
+        }
+        rf += clipTo(topPts, isoSvg);
+
+        // Puntos de vértices sobre la superficie del techo y anillo ★ en el óptimo
+        for (let i = 0; i < nV; i++) {
+          const tp = P(...topPts[i]);
+          const isOpt = i === lp.optIdx;
+          rf += `<circle cx="${f(tp[0])}" cy="${f(tp[1])}" r="${isOpt ? 2.6 : 1.7}" fill="${isOpt ? '#f4b829' : '#231e16'}" stroke="#fbf9f3" stroke-width="0.7"/>`;
+        }
+        return alpha < 1 ? `<g opacity="${f(alpha)}">${rf}</g>` : rf;
+      };
+
+      // Mecanismo interno de Rayos X: 3 planos de corte internos, gradiente 3D ∇Z y columna óptima
+      const renderInternalXR = () => {
+        let ins = '';
+        // 1) Centroide del polígono para el vector gradiente 3D ∇Z
+        let cx1 = 0, cx2 = 0;
+        for (const v of verts) { cx1 += v[0]; cx2 += v[1]; }
+        cx1 /= nV; cx2 /= nV;
+        const [gx0, gy0] = lpToXY(cx1 * 0.65, cx2 * 0.65);
+        const gz0 = Z_PLATE + 2.5;
+        const [ox, oy] = lpToXY(lp.opt[0], lp.opt[1]);
+        const oz = zRoof(lp.opt[0], lp.opt[1]) - 1.2;
+
+        // 2) 3 planos internos de corte por cada restricción (desde el piso hasta su cota)
+        const cutH = 14.5;
+        const clipCut = (a1, a2, rhs) => {
+          const pts = [];
+          const add = (px, py) => {
+            if (px >= -1e-5 && px <= 24.5 && py >= -1e-5 && py <= 24.5) {
+              if (!pts.some(q => Math.hypot(q[0] - px, q[1] - py) < 1e-4)) pts.push([clampVal(px, 0, 24), clampVal(py, 0, 24)]);
+            }
+          };
+          add(0, rhs / a2); add(24, (rhs - 24 * a1) / a2);
+          add(rhs / a1, 0); add((rhs - 24 * a2) / a1, 24);
+          return pts.length >= 2 ? pts.slice(0, 2) : null;
+        };
+
+        const internalParts = [];
+        for (const rm of RES_META) {
+          const seg = clipCut(rm.a1, rm.a2, lp.bs[rm.idx]);
+          if (seg) {
+            const pA = lpToXY(seg[0][0], seg[0][1]);
+            const pB = lpToXY(seg[1][0], seg[1][1]);
+            const quad = [[pA[0], pA[1], Z_PLATE + 0.2], [pB[0], pB[1], Z_PLATE + 0.2], [pB[0], pB[1], Z_PLATE + cutH], [pA[0], pA[1], Z_PLATE + cutH]];
+            const svgCut = fill(pd(quad), rm.colorHex, 'opacity="0.22"') + ink(pd(quad), 0.8);
+            internalParts.push({
+              at: [(pA[0] + pB[0]) * 0.5, (pA[1] + pB[1]) * 0.5, Z_PLATE + cutH * 0.5],
+              svg: svgCut
+            });
+          }
+        }
+
+        // 3) Columna vertical luminosa en el vértice óptimo ★
+        internalParts.push({
+          box: [[ox - 1.4, oy - 1.4, Z_PLATE], [ox + 1.4, oy + 1.4, oz + 1.2]],
+          svg: cyl(ox, oy, Z_PLATE, oz + 1.0, 1.25, M_AMBER, toneI, 0.85, 16)
+        });
+
+        // 4) Vector Gradiente 3D ∇Z apuntando hacia la esquina óptima
+        const dirGrad = norm([ox - gx0, oy - gy0, oz - gz0]);
+        const tipStart = [ox - dirGrad[0] * 3.8, oy - dirGrad[1] * 3.8, oz - dirGrad[2] * 3.8];
+        const gradSvg = rod([gx0, gy0, gz0], tipStart, 0.9, M_NECK, toneI, 0.8, 0.9, 12)
+          + rod(tipStart, [ox, oy, oz], 2.0, M_AMBER, toneI, 0.85, 0.1, 14);
+        internalParts.push({
+          at: [(gx0 + ox) * 0.5, (gy0 + oy) * 0.5, (gz0 + oz) * 0.5],
+          svg: gradSvg
+        });
+
+        ins += byDepth(internalParts);
+        return ins;
+      };
+
+      // Marcador cilíndrico móvil sobre el vértice seleccionado (o interpolado durante animación)
+      const renderMarker = () => {
+        const [mx1, mx2] = currentMarkerPos(st, lp);
+        const [mx, my] = lpToXY(mx1, mx2);
+        const mz = zRoof(mx1, mx2);
+        const ringPts = [];
+        for (let i = 0; i < 20; i++) {
+          const ang = (i / 20) * 2 * Math.PI;
+          const rx1 = mx1 + 1.65 * Math.cos(ang);
+          const rx2 = mx2 + 1.65 * Math.sin(ang);
+          const [px, py] = lpToXY(rx1, rx2);
+          ringPts.push([px, py, zRoof(rx1, rx2) + 0.12]);
+        }
+        const beaconMat = lp.isAtOpt ? M_AMBER : M_NECK;
+        const capMat = lp.isAtOpt ? M_SLACK : M_NECK;
+        let mk = `<path d="${pd(ringPts)}" fill="${lp.isAtOpt ? '#f4b829' : '#e2483d'}" fill-opacity="0.28" stroke="${INK}" stroke-width="0.8"/>`;
+        mk += cyl(mx, my, mz, mz + 2.0, 2.5, DARK, toneI, 0.9, 18);
+        mk += cyl(mx, my, mz + 2.0, mz + 8.2, 1.25, beaconMat, toneI, 0.85, 16);
+        mk += cyl(mx, my, mz + 8.2, mz + 10.6, 2.1, capMat, toneI, 0.9, 16);
+        return mk;
+      };
+
+      // Ensamblar prisma + Rayos X + marcador encima
+      const maxZ = Math.max(...topPts.map(p => p[2]));
+      const minX = Math.min(...botPts.map(p => p[0]));
+      const maxX = Math.max(...botPts.map(p => p[0]));
+      const minY = Math.min(...botPts.map(p => p[1]));
+      const maxY = Math.max(...botPts.map(p => p[1]));
+
+      let s = '';
+      if (k <= 0.02) {
+        s = nearSides(0.95) + roofSurface(1) + hullInk([...botPts, ...topPts], 1.85) + renderMarker();
+      } else {
+        const nearA = 1 - 0.72 * k;
+        s = `<g opacity="${f(0.42 * k)}">${farSides()}</g>`
+          + `<g opacity="${f(k)}">${renderInternalXR()}</g>`
+          + `<g opacity="${f(nearA)}">${nearSides(0.85)}</g>`
+          + roofSurface(nearA)
+          + hullInk([...botPts, ...topPts], 1.85)
+          + renderMarker();
+      }
+
+      return {
+        box: [[minX, minY, Z_PLATE], [maxX, maxY, maxZ + 11]],
+        svg: act('poligono', s)
+      };
+    }
+
+    /* ---------- 4. Tarimas de Producción (Válvulas x₁ y Bombas x₂) ---------- */
+    function renderPalletAndStack(kind, qtyRaw, yc) {
+      const qty = clampVal(Math.round(qtyRaw), 0, 24);
+      const x0 = 105, x1 = 137;
+      const y0 = yc - 14, y1 = yc + 14;
+      const isValve = kind === 'valve';
+      const labelTxt = isValve ? `VÁLV x₁=${qty}` : `BOMB x₂=${qty}`;
+      const unitCol = isValve ? M_VALVE : M_PUMP;
+      const capCol = isValve ? M_NECK : M_STEEL;
+
+      // Base de tarima de madera (z = 4..8) con listones y patines
+      let palSvg = '';
+      // 3 patines inferiores (z = 4..6.2)
+      for (const py of [y0 + 1, yc - 2, y1 - 5]) {
+        palSvg += box(x0 + 1, py, 4, x1 - 1, py + 4, 6.2, DARK, toneI, 0.7);
+      }
+      // Tablero superior de tarima (z = 6.2..8)
+      palSvg += box(x0, y0, 6.2, x1, y1, 8, WOOD, tone, 0.95);
+      // Líneas de tablas sobre la tarima
+      if (vis([0, 0, 1])) {
+        for (let ty = y0 + 5.6; ty < y1 - 2; ty += 5.6) {
+          palSvg += line([[x0 + 0.5, ty, 8.04], [x1 - 0.5, ty, 8.04]], 0.5);
+        }
+      }
+      // Placa identificadora frontal (+y y +x)
+      if (vis([0, 1, 0])) {
+        palSvg += shape([[x0 + 4, y1 + 0.14, 4.4], [x1 - 4, y1 + 0.14, 4.4], [x1 - 4, y1 + 0.14, 7.6], [x0 + 4, y1 + 0.14, 7.6]], '#fbf7ea', 0.75);
+        palSvg += txY((x0 + x1) * 0.5, y1 + 0.25, 5.4, labelTxt, 2.15, isValve ? '#8c2a19' : '#1d4f91', 800);
+      }
+      if (vis([1, 0, 0])) {
+        palSvg += shape([[x1 + 0.14, y0 + 3, 4.4], [x1 + 0.14, y1 - 3, 4.4], [x1 + 0.14, y1 - 3, 7.6], [x1 + 0.14, y0 + 3, 7.6]], '#fbf7ea', 0.75);
+        palSvg += tx(x1 + 0.25, yc, 5.4, labelTxt, 2.15, isValve ? '#8c2a19' : '#1d4f91', 800);
+      }
+
+      // Pilas 3D de unidades reales (4 columnas en X × 2 filas en Y = 8 por piso, hasta 3 pisos = 24)
+      // Ordenadas capa por capa dentro de esta misma tarima para evitar ciclos en byDepth entre las 2 tarimas
+      const colsX = [110, 117.3, 124.6, 132];
+      const rowsY = [yc - 6.5, yc + 6.5];
+      const layerH = 5.0;
+      const unitParts = [];
+
+      for (let u = 0; u < qty; u++) {
+        const layer = Math.floor(u / 8);
+        const rem = u % 8;
+        const ix = rem % 4;
+        const iy = Math.floor(rem / 4);
+        const ux = colsX[ix];
+        const uy = rowsY[iy];
+        const uz0 = 8.0 + layer * layerH;
+        const uz1 = uz0 + (isValve ? 3.4 : 3.7);
+
+        let uSvg = '';
+        if (isValve) {
+          uSvg += cyl(ux, uy, uz0, uz1, 2.15, unitCol, toneI, 0.85, 14);
+          uSvg += cyl(ux, uy, uz1, uz1 + 0.9, 1.45, capCol, toneI, 0.75, 12);
+          unitParts.push({
+            box: [[ux - 2.3, uy - 2.3, uz0], [ux + 2.3, uy + 2.3, uz1 + 0.95]],
+            svg: uSvg
+          });
+        } else {
+          uSvg += box(ux - 2.2, uy - 2.2, uz0, ux + 2.2, uy + 2.2, uz1, unitCol, toneI, 0.85);
+          uSvg += cyl(ux, uy, uz1, uz1 + 0.85, 1.25, capCol, toneI, 0.7, 12);
+          unitParts.push({
+            box: [[ux - 2.3, uy - 2.3, uz0], [ux + 2.3, uy + 2.3, uz1 + 0.9]],
+            svg: uSvg
+          });
+        }
+      }
+
+      const maxZ = qty > 0 ? 8.0 + Math.ceil(qty / 8) * layerH : 8.0;
+      const topFirst = vis([0, 0, 1]);
+      const unitsSvg = byDepth(unitParts);
+      const combinedSvg = topFirst ? (palSvg + unitsSvg) : (unitsSvg + palSvg);
+
+      return [{
+        box: [[x0, y0, 4], [x1, y1, maxZ]],
+        svg: act('tarimas', combinedSvg)
+      }];
+    }
+
+    /* ---------- Escena 3D completa ---------- */
+    function makeScene(st, palMat) {
+      const lp = solveLP(st);
+      const k = ease(st.xr || 0);
+
+      let s = '';
+      // 1. Plataforma de madera
+      s += board(...SCENE_BRD, WOOD);
+
+      // 2. Sombras proyectadas sobre el tablero (recortadas a SCENE_BTOP)
+      const shItems = [];
+      // Torres y zócalo
+      shItems.push([[11, 12, 4], [33, 82, 9]]);
+      for (const rm of RES_META) {
+        const zCap = 14.4 + lp.bs[rm.idx] * 0.80;
+        shItems.push([[14, rm.yc - 7, 9], [28, rm.yc + 7, zCap + 3.4]]);
+      }
+      // Placa + prisma central
+      shItems.push([[38, 16, 4], [98, 76, 6]]);
+      const zScale = 12.5 / Math.max(1060, lp.optZ);
+      const prismShPts = [];
+      for (const [vx1, vx2] of lp.vertices) {
+        const [px, py] = lpToXY(vx1, vx2);
+        const pz = Z_PLATE + 5.0 + zScale * (lp.c1 * vx1 + lp.c2 * vx2);
+        prismShPts.push([px, py, Z_PLATE], [px, py, pz]);
+      }
+      if (prismShPts.length) shItems.push(prismShPts);
+      // Tarimas
+      const vTop = 8 + Math.ceil(clampVal(Math.round(lp.sel[0]), 0, 24) / 8) * 5.0;
+      const pTop = 8 + Math.ceil(clampVal(Math.round(lp.sel[1]), 0, 24) / 8) * 5.0;
+      shItems.push([[105, 16, 4], [137, 44, Math.max(8, vTop)]]);
+      shItems.push([[105, 52, 4], [137, 80, Math.max(8, pTop)]]);
+
+      s += clipTo(SCENE_BTOP, shItems.map(pts => castShadow(pts, 4)).join(''));
+
+      // 3. Partes 3D estrictamente disjuntas ordenadas por byDepth
+      const parts = [];
+
+      // Zócalo de manifold de recursos (x = 11..33, y = 12..82, z = 4..9)
+      const plinthPts = ptsOfBox(11, 12, 4, 33, 82, 9);
+      let plinthSvg = '';
+      if (k <= 0.02) {
+        plinthSvg = box(11, 12, 4, 33, 82, 9, palMat, tone, 1.0) + hullInk(plinthPts, 1.6);
+      } else {
+        const nearA = 1 - 0.72 * k;
+        let busIn = box(18, 16, 4.4, 24, 78, 6.2, DARK, toneI, 0.7);
+        for (const rm of RES_META) {
+          if (lp.lambdas[rm.idx] > 1e-4) {
+            busIn += rod([21, rm.yc, 5.2], [33, rm.yc, 5.2], 0.8, M_NECK, toneI, 0.65, 0.8, 10);
+          }
+        }
+        plinthSvg = boxFarFaces(11, 12, 4, 33, 82, 9, palMat, 0.42 * k)
+          + `<g opacity="${f(k)}">${busIn}</g>`
+          + `<g opacity="${f(nearA)}">${box(11, 12, 4, 33, 82, 9, palMat, tone, 0.95)}</g>`
+          + hullInk(plinthPts, 1.6);
+      }
+      parts.push({
+        box: [[11, 12, 4], [33, 82, 9]],
+        svg: act('torres', plinthSvg)
+      });
+
+      // 3 Torres volumétricas independientes
+      for (const rm of RES_META) {
+        parts.push(renderTower(rm, st, lp, k));
+      }
+
+      // Brecha 1: Conductos entre Torres y Placa (x = 33..38)
+      for (const rm of RES_META) {
+        const activeL = lp.lambdas[rm.idx] > 1e-4;
+        const cMat = activeL && k > 0.1 ? M_NECK : (activeL ? M_COPPER : M_STEEL);
+        const rPipe = activeL && k > 0.1 ? 0.85 : 0.65;
+        parts.push({
+          box: [[33, rm.yc - 1.2, 4.1], [38, rm.yc + 1.2, 5.7]],
+          svg: rod([33, rm.yc, 4.9], [38, rm.yc, 4.9], rPipe, cMat, toneI, 0.65, rPipe, 10)
+        });
+      }
+
+      // Placa graduada del plano factible
+      parts.push(renderGraduatedPlate(st, lp, k));
+
+      // Prisma del polígono factible + Rayos X interno + marcador móvil
+      parts.push(renderFeasiblePrism(st, lp, palMat, k));
+
+      // Brecha 2: Bus de despacho entre Placa y Tarimas (x = 98..105)
+      for (const py of [30, 66]) {
+        parts.push({
+          box: [[98, py - 1.2, 4.1], [105, py + 1.2, 5.7]],
+          svg: rod([98, py, 4.9], [105, py, 4.9], 0.72, M_STEEL, toneI, 0.65, 0.72, 10)
+        });
+      }
+
+      // Tarimas y pilas de Válvulas y Bombas
+      parts.push(...renderPalletAndStack('valve', lp.sel[0], 30));
+      parts.push(...renderPalletAndStack('pump', lp.sel[1], 66));
+
+      s += byDepth(parts);
+      return s;
+    }
+
+    /* ---------- Diagrama Vivo SVG (2 paneles: Plano Factible + Barras de Recursos & λ) ---------- */
+    function buildLiveDiagrams(st) {
+      const lp = solveLP(st);
+
+      // Panel Izquierdo: Plano Factible (x: 12..366, y: 10..238)
+      const px0 = 46, px1 = 346;
+      const pyTop = 50, pyBot = 212;
+      const maxAx = 30;
+      const mapX = v => px0 + (v / maxAx) * (px1 - px0);
+      const mapY = v => pyBot - (v / maxAx) * (pyBot - pyTop);
+
+      // Polígono factible en coords SVG
+      const polyPts = lp.vertices.map(([x1, x2]) => `${f(mapX(x1))},${f(mapY(x2))}`).join(' ');
+
+      // Función auxiliar para segmentos de recta en [0..30] x [0..30]
+      const lineSegInBox = (a1, a2, rhs) => {
+        const pts = [];
+        const add = (vx, vy) => {
+          if (vx >= -1e-6 && vx <= maxAx + 1e-6 && vy >= -1e-6 && vy <= maxAx + 1e-6) {
+            if (!pts.some(q => Math.hypot(q[0] - vx, q[1] - vy) < 1e-4)) {
+              pts.push([clampVal(vx, 0, maxAx), clampVal(vy, 0, maxAx)]);
+            }
+          }
+        };
+        if (Math.abs(a2) > 1e-8) { add(0, rhs / a2); add(maxAx, (rhs - maxAx * a1) / a2); }
+        if (Math.abs(a1) > 1e-8) { add(rhs / a1, 0); add((rhs - maxAx * a2) / a1, maxAx); }
+        return pts.length >= 2 ? pts.slice(0, 2) : null;
+      };
+
+      const rLinesSvg = RES_META.map(rm => {
+        const seg = lineSegInBox(rm.a1, rm.a2, lp.bs[rm.idx]);
+        if (!seg) return '';
+        const xA = mapX(seg[0][0]), yA = mapY(seg[0][1]);
+        const xB = mapX(seg[1][0]), yB = mapY(seg[1][1]);
+        const isSat = lp.slacks[rm.idx] < 0.05;
+        return `<line x1="${f(xA)}" y1="${f(yA)}" x2="${f(xB)}" y2="${f(yB)}" stroke="${rm.colorHex}" stroke-width="${isSat ? 1.85 : 1.35}" stroke-opacity="${isSat ? 0.95 : 0.72}"/>`;
+      }).join('');
+
+      // Línea de isoutilidad punteada pasando por el vértice seleccionado
+      let isoLineSvg = '';
+      if (lp.selZ > 0) {
+        const isoSeg = lineSegInBox(lp.c1, lp.c2, lp.selZ);
+        if (isoSeg) {
+          isoLineSvg = `<line x1="${f(mapX(isoSeg[0][0]))}" y1="${f(mapY(isoSeg[0][1]))}" x2="${f(mapX(isoSeg[1][0]))}" y2="${f(mapY(isoSeg[1][1]))}" stroke="#8c2a19" stroke-width="1.35" stroke-dasharray="5 3"/>`;
+        }
+      }
+
+      // Centroide en pantalla para empujar etiquetas hacia afuera sin chocar
+      let scx = 0, scy = 0;
+      for (const v of lp.vertices) { scx += mapX(v[0]); scy += mapY(v[1]); }
+      scx /= Math.max(1, lp.vertices.length);
+      scy /= Math.max(1, lp.vertices.length);
+
+      const placeBadge = (vx, vy, text, preferUp = false) => {
+        const w = text.length * 5.4 + 10;
+        const h = 15;
+        let dx = vx - scx;
+        let dy = vy - scy;
+        const len = Math.hypot(dx, dy) || 1;
+        dx = (dx / len) * 24;
+        dy = (dy / len) * 18 + (preferUp ? -10 : 0);
+        let cx = clampVal(vx + dx, px0 + w / 2 + 4, px1 - w / 2 - 4);
+        let cy = clampVal(vy + dy, pyTop + h / 2 + 4, pyBot - h / 2 - 4);
+        // Evitar la zona de leyenda top-right (x: 244..360, y: 14..64)
+        if (cx + w / 2 > 242 && cy - h / 2 < 65) {
+          cy = 65 + h / 2 + 3;
+        }
+        return { cx, cy, w, h };
+      };
+
+      const optSx = mapX(lp.opt[0]);
+      const optSy = mapY(lp.opt[1]);
+      const selSx = mapX(lp.sel[0]);
+      const selSy = mapY(lp.sel[1]);
+
+      const optLblTxt = `★(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})`;
+      const optBox = placeBadge(optSx, optSy, optLblTxt, true);
+      let selBox = null;
+      if (!lp.isAtOpt) {
+        const selLblTxt = `V${lp.selIdx + 1}(${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)})`;
+        selBox = placeBadge(selSx, selSy, selLblTxt, false);
+        // Separar si colisionan entre sí
+        if (Math.abs(selBox.cx - optBox.cx) < (selBox.w + optBox.w) * 0.5 && Math.abs(selBox.cy - optBox.cy) < 18) {
+          selBox.cy = clampVal(optBox.cy + 20, pyTop + 10, pyBot - 10);
+        }
+      }
+
+      // Vértices clicables (.pfd-node)
+      const nodesSvg = lp.vertices.map((v, vi) => {
+        const cx = mapX(v[0]);
+        const cy = mapY(v[1]);
+        const isOpt = vi === lp.optIdx;
+        const isSel = vi === lp.selIdx;
+        const r = isSel ? 5.6 : (isOpt ? 5.0 : 4.1);
+        const fillC = isSel ? '#f4b829' : (isOpt ? '#24573e' : '#fbf9f3');
+        const strokeC = isSel ? '#231e16' : (isOpt ? '#24573e' : '#1d4f91');
+        return `
+          <g class="pfd-node" data-vtx="${vi}" role="button" tabindex="0" aria-label="Vértice ${vi + 1}: (${v[0].toFixed(1)}, ${v[1].toFixed(1)})">
+            <circle cx="${f(cx)}" cy="${f(cy)}" r="10" fill="transparent"/>
+            <circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="${fillC}" stroke="${strokeC}" stroke-width="${isSel ? 2.0 : 1.5}"/>
+          </g>
+        `;
+      }).join('');
+
+      // Panel Derecho: Barras horizontales de uso + columna reservada para sᵢ y λᵢ (x: 382..728)
+      const barX = 396;
+      const barW = 196; // hasta x = 592
+      const rowsY = [63, 100, 137];
+      const resBarsSvg = RES_META.map((rm, idx) => {
+        const ry = rowsY[idx];
+        const cap = lp.bs[idx];
+        const usedOpt = lp.optUsed[idx];
+        const usedSel = lp.selUsed[idx];
+        const slackOpt = lp.slacks[idx];
+        const lam = lp.lambdas[idx];
+        const isSat = slackOpt < 0.05;
+        const isNeck = isSat && lam > 1e-4;
+        const fillRatio = clampVal(usedSel / Math.max(1e-6, cap), 0, 1);
+        const fillW = fillRatio * barW;
+        const optRatio = clampVal(usedOpt / Math.max(1e-6, cap), 0, 1);
+        const optMarkX = barX + optRatio * barW;
+        const barCol = isNeck ? '#e2483d' : (isSat ? '#d49c1f' : '#5a9a79');
+        const lamCol = lam > 1e-4 ? '#8c2a19' : '#6c6558';
+
+        return `
+          <text x="${barX}" y="${ry - 5}" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${rm.colorHex}">
+            ${rm.code} · ${rm.name}
+          </text>
+          <text x="${barX + barW}" y="${ry - 5}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#231e16">
+            ${usedSel.toFixed(1)}/${cap} ${rm.unit}
+          </text>
+          <rect x="${barX}" y="${ry}" width="${barW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="1"/>
+          <rect x="${barX}" y="${ry}" width="${f(fillW)}" height="12" rx="2" fill="${barCol}" fill-opacity="0.82"/>
+          ${!lp.isAtOpt ? `<line x1="${f(optMarkX)}" y1="${ry - 1.5}" x2="${f(optMarkX)}" y2="${ry + 13.5}" stroke="#231e16" stroke-width="1.5" stroke-dasharray="2 1.5"/>` : ''}
+
+          <text x="604" y="${ry + 3}" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="${isSat ? '#8c2a19' : '#24573e'}">
+            ${isSat ? `s${idx + 1}=0.0 ${rm.unit} (Tope)` : `s${idx + 1}=${slackOpt.toFixed(1)} ${rm.unit}`}
+          </text>
+          <text x="604" y="${ry + 14}" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="${lamCol}">
+            λ${idx + 1} = $${lam.toFixed(2)}/${rm.unit}
+          </text>
+        `;
+      }).join('');
+
+      const satText = lp.activeBottlenecks.length
+        ? lp.activeBottlenecks.map(i => `${RES_META[i].code} ($${lp.lambdas[i].toFixed(1)}/${RES_META[i].unit})`).join(' · ')
+        : (lp.slacks.some(s => s < 0.05) ? 'Tope degenerado (λ = $0.00)' : 'Ninguno');
+      const slackText = lp.slackResources.length
+        ? lp.slackResources.map(i => `${RES_META[i].code} (+${lp.slacks[i].toFixed(1)} ${RES_META[i].unit})`).join(' · ')
+        : 'Ninguno — todos saturados';
+
+      const neckTitle = lp.maxLambda > 1e-4
+        ? `${RES_META[lp.maxLambdaIdx].code} ${RES_META[lp.maxLambdaIdx].short} · λ = $${lp.maxLambda.toFixed(2)}/${RES_META[lp.maxLambdaIdx].unit}`
+        : 'Sin cuello activo (λ = $0.00)';
+
+      return `
+        <div class="lp-extra-head">
+          <span class="lp-extra-title">Diagramas Técnicos en Vivo · Plano Factible &amp; Precio Sombra</span>
+          <span class="lp-extra-badge ${lp.isAtOpt ? '' : 'subopt'}">
+            ${lp.isAtOpt ? '★ En vértice óptimo' : `Vértice V${lp.selIdx + 1}`} · Z = $${Math.round(lp.selZ).toLocaleString('en-US')} (Z* = $${Math.round(lp.optZ).toLocaleString('en-US')})
+          </span>
+        </div>
+
+        <svg class="lp-svg" viewBox="0 0 740 248" role="img" aria-label="Plano factible bidimensional con vértices clicables y barras de holgura y precio sombra">
+          <defs>
+            <clipPath id="lpPlotClip">
+              <rect x="${px0}" y="${pyTop}" width="${px1 - px0}" height="${pyBot - pyTop}"/>
+            </clipPath>
+          </defs>
+
+          <!-- PANEL IZQUIERDO: Plano Factible (x1, x2) -->
+          <rect x="12" y="10" width="354" height="228" rx="3" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="22" y="25" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">
+            PLANO FACTIBLE (x₁, x₂)
+          </text>
+          <text x="22" y="38" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="${lp.isAtOpt ? '#24573e' : '#8a5a14'}">
+            Clic en un vértice: (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z=$${Math.round(lp.selZ)}
+          </text>
+
+          <!-- Cuadrícula limpia cada 10 unidades -->
+          ${[10, 20, 30].map(t => `
+            <line x1="${f(mapX(t))}" y1="${pyTop}" x2="${f(mapX(t))}" y2="${pyBot}" stroke="#e7e1d4" stroke-width="0.8"/>
+            <line x1="${px0}" y1="${f(mapY(t))}" x2="${px1}" y2="${f(mapY(t))}" stroke="#e7e1d4" stroke-width="0.8"/>
+          `).join('')}
+
+          <!-- Polígono factible sombreado y rectas límite recortadas -->
+          <g clip-path="url(#lpPlotClip)">
+            <polygon points="${polyPts}" fill="#76a0e2" fill-opacity="0.24" stroke="#1d4f91" stroke-width="1.3"/>
+            ${rLinesSvg}
+            ${isoLineSvg}
+          </g>
+
+          <!-- Ejes x1 y x2 (0..30) -->
+          <line x1="${px0}" y1="${pyBot}" x2="${px1}" y2="${pyBot}" stroke="#231e16" stroke-width="1.2"/>
+          <line x1="${px0}" y1="${pyTop}" x2="${px0}" y2="${pyBot}" stroke="#231e16" stroke-width="1.2"/>
+          ${[0, 10, 20, 30].map(t => `
+            <line x1="${f(mapX(t))}" y1="${pyBot}" x2="${f(mapX(t))}" y2="${pyBot + 4}" stroke="#231e16" stroke-width="1"/>
+            <text x="${f(mapX(t))}" y="${pyBot + 13}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#6c6558">${t}</text>
+            <line x1="${px0 - 4}" y1="${f(mapY(t))}" x2="${px0}" y2="${f(mapY(t))}" stroke="#231e16" stroke-width="1"/>
+            <text x="${px0 - 7}" y="${f(mapY(t) + 3)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="700" fill="#6c6558">${t}</text>
+          `).join('')}
+          <text x="${(px0 + px1) * 0.5}" y="234" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#6c6558">x₁ Válvulas / día</text>
+          <text x="24" y="134" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#6c6558">x₂</text>
+
+          <!-- Leyenda compacta en top-right (cuadrante despejado) -->
+          <rect x="246" y="15" width="114" height="46" rx="3" fill="#fbf9f3" fill-opacity="0.94" stroke="#d4cec0" stroke-width="0.9"/>
+          <line x1="252" y1="26" x2="266" y2="26" stroke="#1d4f91" stroke-width="2"/>
+          <text x="270" y="29" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="700" fill="#1d4f91">R1 CNC (2x₁+x₂)</text>
+          <line x1="252" y1="39" x2="266" y2="39" stroke="#8c2a19" stroke-width="2"/>
+          <text x="270" y="42" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="700" fill="#8c2a19">R2 Ens (x₁+2x₂)</text>
+          <line x1="252" y1="52" x2="266" y2="52" stroke="#24573e" stroke-width="2"/>
+          <text x="270" y="55" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="700" fill="#24573e">R3 Acero (x₁+x₂)</text>
+
+          <!-- Píldoras de coordenadas sin colisión -->
+          <line x1="${f(optSx)}" y1="${f(optSy)}" x2="${f(optBox.cx)}" y2="${f(optBox.cy)}" stroke="#24573e" stroke-width="0.9"/>
+          <rect x="${f(optBox.cx - optBox.w / 2)}" y="${f(optBox.cy - optBox.h / 2)}" width="${f(optBox.w)}" height="${optBox.h}" rx="3" fill="#e7efe9" stroke="#24573e" stroke-width="1"/>
+          <text x="${f(optBox.cx)}" y="${f(optBox.cy + 3.1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="800" fill="#24573e">${optLblTxt}</text>
+
+          ${selBox ? `
+            <line x1="${f(selSx)}" y1="${f(selSy)}" x2="${f(selBox.cx)}" y2="${f(selBox.cy)}" stroke="#8a5a14" stroke-width="0.9"/>
+            <rect x="${f(selBox.cx - selBox.w / 2)}" y="${f(selBox.cy - selBox.h / 2)}" width="${f(selBox.w)}" height="${selBox.h}" rx="3" fill="#fff4d6" stroke="#8a5a14" stroke-width="1"/>
+            <text x="${f(selBox.cx)}" y="${f(selBox.cy + 3.1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="800" fill="#8a5a14">V${lp.selIdx + 1}(${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)})</text>
+          ` : ''}
+
+          <!-- Vértices clicables -->
+          ${nodesSvg}
+
+          <!-- PANEL DERECHO: Utilización de Recursos & Precio Sombra -->
+          <rect x="382" y="10" width="346" height="228" rx="3" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
+          <text x="394" y="25" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">
+            UTILIZACIÓN &amp; PRECIO SOMBRA (λᵢ)
+          </text>
+          <text x="394" y="38" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">
+            Capacidad usada en vértice activo vs. valor marginal λᵢ
+          </text>
+
+          <!-- Separador vertical entre zona de barras (396..592) y columna sᵢ/λᵢ (602..718) -->
+          <line x1="598" y1="48" x2="598" y2="154" stroke="#d4cec0" stroke-width="1"/>
+          ${resBarsSvg}
+
+          <!-- Cuadro inferior de Holgura Complementaria -->
+          <rect x="394" y="164" width="322" height="64" rx="3" fill="#f3eee1" stroke="#d4cec0" stroke-width="1"/>
+          <text x="404" y="179" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">
+            HOLGURA COMPLEMENTARIA (ÓPTIMO ★)
+          </text>
+          <text x="404" y="196" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#8c2a19">
+            Saturados (sᵢ=0 ⇒ λᵢ≥0): ${satText}
+          </text>
+          <text x="404" y="213" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#24573e">
+            Holgura (sᵢ&gt;0 ⇒ λᵢ=$0): ${slackText}
+          </text>
+        </svg>
+
+        <div class="lp-check-strip">
+          <div class="lp-check-item ${lp.isAtOpt ? 'ok' : ''}">
+            <strong>Vértice Activo vs. Óptimo ★</strong>
+            ${lp.isAtOpt
+              ? `En óptimo ★ (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) · Z* = $${Math.round(lp.optZ).toLocaleString('en-US')}/día`
+              : `V${lp.selIdx + 1} (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z = $${Math.round(lp.selZ).toLocaleString('en-US')} (faltan $${Math.round(lp.optZ - lp.selZ)} para Z*)`}
+          </div>
+          <div class="lp-check-item ${lp.maxLambda > 1e-4 ? 'warn' : 'ok'}">
+            <strong>Recurso Cuello Prioritario</strong>
+            ${neckTitle}
+          </div>
+        </div>
+      `;
+    }
+
+    /* ---------- Estado inicial determinista ---------- */
+    const initState = {
+      pal: 'cobalt',
+      az: 105,
+      xr: 0,
+      xrT: 0,
+      c1: 40,
+      c2: 60,
+      b1: 36,
+      b2: 32,
+      b3: 21,
+      followOpt: true,
+      selIdx: 3, // en caso base (0,0), (18,0), (15,6), (10,11), (0,16) -> índice 3 es (10,11)
+      visitedKeys: ['10.00,11.00'],
+      verticesVisited: 1,
+      addedBottleneck: 0,
+      prevB: { b1: 36, b2: 32, b3: 21 },
+      markerAnim: null,
+      markerX1: 10,
+      markerX2: 11
+    };
+
+    function handleCapacitySliderChange(st, changedKey) {
+      const oldB = st.prevB || { b1: 36, b2: 32, b3: 21 };
+      const oldVal = oldB[changedKey];
+      const newVal = st[changedKey];
+      const delta = newVal - oldVal;
+
+      if (delta > 0) {
+        const prevLP = solveLP({ ...st, b1: oldB.b1, b2: oldB.b2, b3: oldB.b3 });
+        const rIdx = RES_META.findIndex(r => r.key === changedKey);
+        if (rIdx >= 0 && prevLP.lambdas[rIdx] > 1e-4) {
+          st.addedBottleneck = (st.addedBottleneck || 0) + delta;
+        }
+      }
+      st.prevB = { b1: st.b1, b2: st.b2, b3: st.b3 };
+      st.markerAnim = null;
+      const newLP = solveLP(st);
+      if (st.followOpt !== false) {
+        st.selIdx = newLP.optIdx;
+        recordVertex(st, newLP.opt);
+      } else {
+        st.selIdx = clampVal(st.selIdx, 0, newLP.vertices.length - 1);
+      }
+    }
+
+    function handleMarginSliderChange(st) {
+      st.markerAnim = null;
+      const lp = solveLP(st);
+      if (st.followOpt !== false) {
+        st.selIdx = lp.optIdx;
+        recordVertex(st, lp.opt);
+      } else {
+        st.selIdx = clampVal(st.selIdx, 0, lp.vertices.length - 1);
+      }
+    }
+
+    let ui = null;
+
+    /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
+    mountLab({
+      id: 's5_01_pl',
+      semester: 'Semestre 5 · Investigación de Operaciones I',
+      stepLabel: 'Pieza 1 de 3',
+      title: 'Programación Lineal, Región Factible y Precio Sombra',
+      subtitle: 'Encuentra la mezcla óptima en los vértices del polígono factible y descubre cuánto vale cada unidad adicional de un recurso cuello.',
+      intuition: 'Cuando tus máquinas y materiales están acotados, el máximo beneficio siempre vive en una esquina (vértice) donde chocan los recursos. Un recurso con holgura sobrante tiene precio sombra $0; solo pagarías por ampliar el recurso saturado que frena la utilidad.',
+      prev: { label: 'Pieza 6 · Ergonomía de Puesto', href: '../semestre-03-04/03-ergonomia-puesto.html' },
+      next: { label: 'Pieza 8 · Transporte y Asignación', href: '02-transporte-asignacion.html' },
+      getUI: () => ui,
+
+      params: [
+        {
+          key: 'c1',
+          label: 'Margen Válvulas (c₁)',
+          min: 20, max: 100, step: 5, unit: '$/u',
+          format: v => `$${Number(v).toFixed(0)}/u`,
+          onChange: st => handleMarginSliderChange(st)
+        },
+        {
+          key: 'c2',
+          label: 'Margen Bombas (c₂)',
+          min: 20, max: 100, step: 5, unit: '$/u',
+          format: v => `$${Number(v).toFixed(0)}/u`,
+          onChange: st => handleMarginSliderChange(st)
+        },
+        {
+          key: 'b1',
+          label: 'Mecanizado CNC (b₁)',
+          min: 20, max: 48, step: 1, unit: 'h',
+          format: v => `${Number(v).toFixed(0)} h`,
+          onChange: st => handleCapacitySliderChange(st, 'b1')
+        },
+        {
+          key: 'b2',
+          label: 'Ensamble Manual (b₂)',
+          min: 20, max: 48, step: 1, unit: 'h',
+          format: v => `${Number(v).toFixed(0)} h`,
+          onChange: st => handleCapacitySliderChange(st, 'b2')
+        },
+        {
+          key: 'b3',
+          label: 'Acero Inoxidable (b₃)',
+          min: 14, max: 34, step: 1, unit: 'kg',
+          format: v => `${Number(v).toFixed(0)} kg`,
+          onChange: st => handleCapacitySliderChange(st, 'b3')
+        }
+      ],
+
+      lessons: [
+        {
+          id: 'l1_vertices',
+          title: 'Teorema fundamental: el óptimo vive en un vértice',
+          summary: 'Al ser Z = c₁x₁ + c₂x₂ lineal sobre un polígono convexo, el máximo siempre ocurre en una esquina.',
+          body: `
+            <p>La recta de isoutilidad <code>c₁x₁ + c₂x₂ = Z</code> avanza en dirección del gradiente <code>∇Z = (c₁, c₂)</code> hasta tocar el último punto dentro del polígono factible.</p>
+            <p>Como el límite del polígono está formado por tramos rectos, el último contacto siempre incluye al menos una esquina (vértice) donde chocan dos restricciones.</p>
+          `,
+          buttonLabel: 'Iniciar recorrido desde origen (0, 0)',
+          apply: (st, uiRef) => {
+            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
+            st.prevB = { b1: 36, b2: 32, b3: 21 };
+            st.followOpt = false;
+            st.selIdx = 0;
+            const lp = solveLP(st);
+            st.visitedKeys = [vtxKey(lp.vertices[0])];
+            st.verticesVisited = 1;
+            animateMarker(st, currentMarkerPos(st, lp), lp.vertices[0], uiRef);
+          },
+          challengeTitle: 'Reto 1 · Explora vértices y alcanza el óptimo',
+          challengeText: 'Recorre al menos <strong>2 vértices distintos adicionales</strong> (sumando <code>≥ 3</code> visitados) con <strong>Recorrer vértices (Simplex)</strong> o clic en el plano 2D, y ubica la mezcla en el vértice óptimo <code>★</code>.',
+          check: st => {
+            const lp = solveLP(st);
+            return (st.verticesVisited || 0) >= 3 && lp.isAtOpt;
+          },
+          feedback: st => {
+            const lp = solveLP(st);
+            return `Vértices visitados: ${st.verticesVisited || 0}/3 · Actual: (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) Z=$${Math.round(lp.selZ)} ${lp.isAtOpt ? '★ Óptimo' : `(Z*=$${Math.round(lp.optZ)})`}`;
+          }
+        },
+        {
+          id: 'l2_margenes',
+          title: 'Sensibilidad a márgenes (c₁, c₂)',
+          summary: 'Cambiar la pendiente −c₁/c₂ rota la recta de isoutilidad y puede saltar el óptimo a otro vértice.',
+          body: `
+            <p>En el caso base (<code>c₁=$40</code>, <code>c₂=$60</code>), cada Bomba rinde más que una Válvula y la mezcla óptima favorece Bombas en <code>(10, 11)</code>.</p>
+            <p>Si el precio de mercado de las Válvulas sube hasta superar al de Bombas, el vector <code>∇Z</code> se inclina hacia <code>x₁</code> y el techo del prisma gira hacia el vértice rico en Válvulas.</p>
+          `,
+          buttonLabel: 'Cargar caso base (c₁=$40, c₂=$60)',
+          apply: (st, uiRef) => {
+            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
+            st.prevB = { b1: 36, b2: 32, b3: 21 };
+            st.followOpt = true;
+            const lp = solveLP(st);
+            st.selIdx = lp.optIdx;
+            animateMarker(st, currentMarkerPos(st, lp), lp.opt, uiRef);
+          },
+          challengeTitle: 'Reto 2 · Rota la mezcla óptima hacia Válvulas',
+          challengeText: 'Sube el margen de Válvulas a <strong><code>c₁ ≥ $80/u</code></strong> (por encima de <code>c₂</code>) y verifica en el óptimo que la producción óptima rota hacia <strong><code>x₁* &gt; x₂*</code></strong>.',
+          check: st => {
+            const lp = solveLP(st);
+            return st.c1 >= 80 && st.c1 > st.c2 && lp.opt[0] > lp.opt[1] && lp.isAtOpt;
+          },
+          feedback: st => {
+            const lp = solveLP(st);
+            return `c₁=$${st.c1}/u (req. ≥$80) vs c₂=$${st.c2}/u · Óptimo: (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) ${lp.opt[0] > lp.opt[1] ? '→ x₁* > x₂* ✓' : '→ aún x₁* ≤ x₂*'}`;
+          }
+        },
+        {
+          id: 'l3_holgura',
+          title: 'Holgura complementaria (sᵢ > 0 ⇒ λᵢ = $0)',
+          summary: 'Nunca pagarías por ampliar una máquina que ya tiene horas ociosas sin usar.',
+          body: `
+            <p>En el caso base, el óptimo <code>(10, 11)</code> consume <code>31 h</code> de las <code>36 h</code> de Mecanizado CNC: sobran <code>s₁ = 5 h</code>, así que una hora extra de CNC aporta <code>λ₁ = $0.0/h</code>.</p>
+            <p>Solo si recortas CNC hasta chocar contra la mezcla óptima (<code>s₁ = 0</code>), su torre se enciende en rojo cuello y adquiere precio sombra positivo.</p>
+          `,
+          buttonLabel: 'Restaurar caso base (CNC con holgura s₁=5 h)',
+          apply: (st, uiRef) => {
+            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
+            st.prevB = { b1: 36, b2: 32, b3: 21 };
+            st.followOpt = true;
+            const lp = solveLP(st);
+            st.selIdx = lp.optIdx;
+            st.markerAnim = null;
+            if (uiRef) uiRef.setXR(false, true);
+          },
+          challengeTitle: 'Reto 3 · Convierte CNC en cuello de botella',
+          challengeText: 'Activa <strong>Rayos X</strong> para inspeccionar el gradiente <code>∇Z</code> y reduce <strong>Mecanizado CNC (<code>b₁</code>)</strong> hasta saturarlo como cuello (<code>s₁ ≤ 0.05 h</code> y <code>λ₁ &gt; 0</code>).',
+          check: st => {
+            const lp = solveLP(st);
+            return (st.xr || 0) >= 0.6 && lp.slacks[0] <= 0.05 && lp.lambdas[0] > 0.01;
+          },
+          feedback: st => {
+            const lp = solveLP(st);
+            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'ON ✓' : 'OFF'} · CNC b₁=${st.b1} h → s₁=${lp.slacks[0].toFixed(1)} h · λ₁=$${lp.lambdas[0].toFixed(2)}/h`;
+          }
+        },
+        {
+          id: 'l4_expansion',
+          title: 'Reto de expansión rentable',
+          summary: 'Invierte capacidad únicamente donde λᵢ > 0 para escalar Z* sin crear desperdicio.',
+          body: `
+            <p>Un error frecuente en planta es comprar capacidad en el recurso equivocado. Si amplías un recurso con holgura (<code>λᵢ = $0</code>), tu utilidad máxima <code>Z*</code> no sube ni un dólar.</p>
+            <p>Manteniendo los márgenes base (<code>c₁=$40, c₂=$60</code>), usa <strong>Añadir +1 al cuello (Precio Sombra)</strong> o ajusta solo recursos saturados (<code>λᵢ &gt; 0</code>) hasta alcanzar <code>Z* ≥ $1,200</code>.</p>
+          `,
+          buttonLabel: 'Reiniciar caso base (Z* = $1,060)',
+          apply: (st, uiRef) => {
+            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
+            st.prevB = { b1: 36, b2: 32, b3: 21 };
+            st.followOpt = true;
+            st.addedBottleneck = 0;
+            const lp = solveLP(st);
+            st.selIdx = lp.optIdx;
+            animateMarker(st, currentMarkerPos(st, lp), lp.opt, uiRef);
+          },
+          challengeTitle: 'Reto 4 · Escala Z* ≥ $1,200 sin desperdiciar holgura',
+          challengeText: 'Con precios base (<code>c₁=$40, c₂=$60</code>), amplía al menos <strong>+4 unidades exclusivamente en recursos cuello</strong> sin expandir recursos ociosos (<code>sᵢ &gt; 2</code>) hasta lograr <strong><code>Z* ≥ $1,200</code></strong>.',
+          check: st => {
+            const lp = solveLP(st);
+            const waste = hasSlackWaste(st, lp);
+            return st.c1 === 40 && st.c2 === 60 && !waste && (st.addedBottleneck || 0) >= 4 && lp.optZ >= 1200 - 1e-6 && lp.isAtOpt;
+          },
+          feedback: st => {
+            const lp = solveLP(st);
+            const waste = hasSlackWaste(st, lp);
+            if (st.c1 !== 40 || st.c2 !== 60) {
+              return `Fija márgenes base c₁=$40, c₂=$60 (actuales $${st.c1}, $${st.c2}) para validar expansión de capacidad.`;
+            }
+            if (waste) {
+              return `⚠ Desperdicio detectado: ampliaste un recurso con holgura sᵢ > 2 (λ=$0). Reduce su exceso o reinicia caso base.`;
+            }
+            return `Z* = $${Math.round(lp.optZ).toLocaleString('en-US')} (meta ≥ $1,200) · Ampliación en cuellos: +${st.addedBottleneck || 0}/4 u · Sin desperdicio ✓`;
+          }
+        }
+      ],
+
+      formulaHTML: st => {
+        const lp = solveLP(st);
+        const satSummary = lp.activeBottlenecks.length
+          ? lp.activeBottlenecks.map(i => `${RES_META[i].code} (λ=${lp.lambdas[i].toFixed(1)})`).join(', ')
+          : 'Ninguno';
+        return `
+          <div class="formula-box">
+            <div class="formula-big">Max Z = ${st.c1}·x₁ + ${st.c2}·x₂</div>
+            <div>Óptimo ★ en <code>(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})</code>: <code>Z* = ${st.c1}·(${lp.opt[0].toFixed(1)}) + ${st.c2}·(${lp.opt[1].toFixed(1)}) = <strong>$${Math.round(lp.optZ).toLocaleString('en-US')}</strong></code></div>
+            ${!lp.isAtOpt ? `<div>Vértice actual V${lp.selIdx + 1} <code>(${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)})</code>: <code>Z = $${Math.round(lp.selZ).toLocaleString('en-US')}</code></div>` : ''}
+          </div>
+          <div class="formula-vars">
+            ${RES_META.map((rm, i) => `
+              <div class="formula-var">
+                <strong>${rm.code} · ${rm.name}:</strong> <code>${rm.expr} ≤ ${lp.bs[i]} ${rm.unit}</code><br>
+                Uso óptimo = <strong>${lp.optUsed[i].toFixed(1)}</strong> · Holgura <code>s${i + 1} = ${lp.slacks[i].toFixed(1)} ${rm.unit}</code> · <code>λ${i + 1} = $${lp.lambdas[i].toFixed(2)}/${rm.unit}</code>
+              </div>
+            `).join('')}
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi-mini">
+              <div class="k">Utilidad óptima Z*</div>
+              <div class="v">$${Math.round(lp.optZ).toLocaleString('en-US')}/día</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Mezcla óptima ★</div>
+              <div class="v">(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Cuellos (λ &gt; 0)</div>
+              <div class="v">${satSummary}</div>
+            </div>
+            <div class="kpi-mini">
+              <div class="k">Vértices factibles</div>
+              <div class="v">${lp.vertices.length} esquinas</div>
+            </div>
+          </div>
+        `;
+      },
+
+      insightHTML: st => {
+        const lp = solveLP(st);
+        const selTight = [0, 1, 2].filter(i => lp.selSlacks[i] < 0.05).map(i => RES_META[i].code);
+        const optTight = [0, 1, 2].filter(i => lp.slacks[i] < 0.05).map(i => `${RES_META[i].code} (${RES_META[i].short})`);
+        const bestNeck = lp.maxLambdaIdx >= 0
+          ? `el recurso más valioso por ampliar es <strong>${RES_META[lp.maxLambdaIdx].code} (${RES_META[lp.maxLambdaIdx].name})</strong> con precio sombra <code>λ = $${lp.maxLambda.toFixed(2)}/${RES_META[lp.maxLambdaIdx].unit}</code>`
+          : `ningún recurso tiene precio sombra positivo en este vértice`;
+        const slackList = lp.slackResources.length
+          ? lp.slackResources.map(i => `${RES_META[i].code} (sobran ${lp.slacks[i].toFixed(1)} ${RES_META[i].unit})`).join(', ')
+          : 'ninguno (todos saturados)';
+
+        if (lp.isAtOpt) {
+          return `<strong>En vértice óptimo ★ (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) · Z* = $${Math.round(lp.optZ).toLocaleString('en-US')}:</strong> aquí chocan <code>${optTight.join(' y ') || 'los ejes'}</code>. Por holgura complementaria, ${bestNeck}; mientras los recursos con holgura (${slackList}) valen <code>λ = $0</code>.`;
+        }
+        const diffZ = Math.round(lp.optZ - lp.selZ);
+        return `<strong>En vértice subóptimo V${lp.selIdx + 1} (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z = $${Math.round(lp.selZ).toLocaleString('en-US')}:</strong> tocas <code>${selTight.length ? selTight.join(' y ') : 'los ejes (0,0)'}</code>, pero dejas <strong>$${diffZ.toLocaleString('en-US')}/día</strong> sin capturar respecto al óptimo ★ <code>(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})</code>. En el óptimo, ${bestNeck}.`;
+      },
+
+      extraHTML: st => buildLiveDiagrams(st),
+
+      quiz: [
+        {
+          id: 'q1_vertices',
+          q: '¿Por qué la solución óptima de un modelo de Programación Lineal siempre se encuentra en al menos un vértice (esquina) de la región factible?',
+          options: [
+            'Porque la función objetivo es lineal (rectas paralelas de isoutilidad) y la región factible es un polígono convexo, así que el punto más lejano en dirección ∇Z siempre toca un extremo.',
+            'Porque las restricciones de holgura obligan a que exactamente la mitad de las variables valgan cero.',
+            'Porque en el centro geométrico del polígono todas las restricciones tienen precio sombra negativo.'
+          ],
+          answer: 0,
+          explain: 'Por el Teorema Fundamental de la PL, si existe óptimo acotado sobre un poliedro convexo, la hiperplana objetivo alcanza su máximo apoyándose en al menos un vértice (donde se intersecan restricciones activas).'
+        },
+        {
+          id: 'q2_holgura_comp',
+          q: 'En el caso base, Mecanizado CNC (b₁ = 36 h) solo consume 31 h en el óptimo y deja s₁ = 5 h de holgura. ¿Cuánto estás dispuesto a pagar por 1 hora extra de CNC (su precio sombra λ₁)?',
+          options: [
+            'λ₁ = $40.0/h porque ese es el margen unitario de las válvulas.',
+            'λ₁ = $0.0/h porque ya tienes 5 horas sobrantes sin usar; una hora más solo aumentaría el tiempo ocioso.',
+            'λ₁ = $20.0/h igual que el resto de los recursos activos.'
+          ],
+          answer: 1,
+          explain: 'Por Holgura Complementaria (sᵢ · λᵢ = 0), todo recurso con holgura positiva (sᵢ > 0) tiene precio sombra λᵢ = $0: ampliar algo que sobra no modifica el óptimo.'
+        },
+        {
+          id: 'q3_validez_sensibilidad',
+          q: '¿Qué ocurre con el precio sombra λᵢ o con la mezcla óptima cuando sigues ampliando un recurso cuello más allá de su rango de validez, o cuando cambia mucho la razón c₁/c₂?',
+          options: [
+            'El precio sombra permanece constante para siempre hasta capacidad infinita.',
+            'Si amplías demasiado un cuello, otra restricción pasa a dominar (cambia la base y λᵢ cae o llega a $0); si cambia la pendiente −c₁/c₂, la isoutilidad rota hacia otro vértice óptimo.',
+            'La región factible deja de ser convexa y el óptimo salta al origen (0, 0).'
+          ],
+          answer: 1,
+          explain: 'Los precios sombra solo valen mientras no cambie la base activa; al chocar con una tercera restricción la tasa marginal λᵢ cambia. Igualmente, rotar c₁/c₂ más allá de la pendiente de las restricciones activas mueve el óptimo a un vértice vecino.'
+        }
+      ],
+
+      parts: [
+        {
+          badge: '01',
+          name: 'Torres de Recursos (b₁, b₂, b₃)',
+          role: 'Tanques graduados de CNC, Ensamble y Acero; muestran uso vs. capacidad y brillan en rojo cuando λᵢ > 0.',
+          focus: (st, uiRef) => {
+            const lp = solveLP(st);
+            uiRef.camTo(28, 34);
+            const neck = lp.maxLambdaIdx >= 0 ? `${RES_META[lp.maxLambdaIdx].code} cuello (λ=$${lp.maxLambda.toFixed(1)})` : 'sin cuello activo';
+            uiRef.flash(`Torres: b₁=${st.b1}h, b₂=${st.b2}h, b₃=${st.b3}kg · ${neck}`);
+          }
+        },
+        {
+          badge: '02',
+          name: 'Polígono Factible y Techo Z',
+          role: 'Prisma 3D cuya inclinación del techo sigue Z = c₁x₁ + c₂x₂; paredes codificadas por cada restricción.',
+          focus: (st, uiRef) => {
+            const lp = solveLP(st);
+            uiRef.camTo(45, 38);
+            uiRef.flash(`Polígono con ${lp.vertices.length} vértices · Z* = $${Math.round(lp.optZ).toLocaleString('en-US')}`);
+          }
+        },
+        {
+          badge: '03',
+          name: 'Baliza de Vértice Activo',
+          role: 'Marcador cilíndrico móvil sobre las esquinas del polígono; compara Z(actual) contra la estrella óptima ★.',
+          focus: (st, uiRef) => {
+            const lp = solveLP(st);
+            uiRef.camTo(52, 42);
+            uiRef.flash(`Vértice (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z = $${Math.round(lp.selZ)} vs Z* = $${Math.round(lp.optZ)}`);
+          }
+        },
+        {
+          badge: '04',
+          name: 'Tarimas de Válvulas y Bombas',
+          role: 'Pilas 3D escalonadas con la producción física diaria (x₁ válvulas, x₂ bombas) del vértice activo.',
+          focus: (st, uiRef) => {
+            const lp = solveLP(st);
+            uiRef.camTo(62, 34);
+            uiRef.flash(`Despacho: ${Math.round(lp.sel[0])} válvulas/día y ${Math.round(lp.sel[1])} bombas/día`);
+          }
+        },
+        {
+          badge: '05',
+          name: 'Vector ∇Z y Conductos (Rayos X)',
+          role: 'Planos internos de corte, vector gradiente 3D ∇Z apuntando al óptimo y ductos activos de precio sombra.',
+          focus: (st, uiRef) => {
+            const lp = solveLP(st);
+            uiRef.camTo(48, 38);
+            uiRef.setXR(true);
+            uiRef.flash(`Rayos X: λ₁=$${lp.lambdas[0].toFixed(1)}, λ₂=$${lp.lambdas[1].toFixed(1)}, λ₃=$${lp.lambdas[2].toFixed(1)}`);
+          }
+        }
+      ]
+    });
+
+    /* ---------- Clic en vértices del plano 2D (.pfd-node) ---------- */
+    const extraContainer = document.getElementById('lab-extra');
+    if (extraContainer) {
+      extraContainer.addEventListener('click', (e) => {
+        const node = e.target.closest('.pfd-node[data-vtx]');
+        if (!node || !ui) return;
+        const idx = +node.dataset.vtx;
+        const lp = solveLP(ui.st);
+        if (idx < 0 || idx >= lp.vertices.length) return;
+        const prevPos = currentMarkerPos(ui.st, lp);
+        ui.st.followOpt = false;
+        ui.st.selIdx = idx;
+        const targetPt = lp.vertices[idx];
+        recordVertex(ui.st, targetPt);
+        animateMarker(ui.st, prevPos, targetPt, ui);
+        const targetZ = ui.st.c1 * targetPt[0] + ui.st.c2 * targetPt[1];
+        ui.flash(`Vértice V${idx + 1} (${targetPt[0].toFixed(1)}, ${targetPt[1].toFixed(1)}) · Z = $${Math.round(targetZ)}${idx === lp.optIdx ? ' ★ ÓPTIMO' : ''}`);
+        ui.render();
+      });
+    }
+
+    /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const sceneWithXR = xrWrap(makeScene, {
+      inline: true,
+      getSt: () => (ui ? ui.st : initState),
+      B: SCENE_BOUNDS,
+      inside: st => {
+        const lp = solveLP(st);
+        const [ox, oy] = lpToXY(lp.opt[0], lp.opt[1]);
+        const zScale = 12.5 / Math.max(1060, lp.optZ);
+        const oz = Z_PLATE + 5.0 + zScale * lp.optZ;
+        let cx1 = 0, cx2 = 0;
+        for (const v of lp.vertices) { cx1 += v[0]; cx2 += v[1]; }
+        cx1 /= Math.max(1, lp.vertices.length);
+        cx2 /= Math.max(1, lp.vertices.length);
+        const [pxc, pyc] = lpToXY(cx1, cx2);
+        const neckYc = lp.maxLambdaIdx >= 0 ? RES_META[lp.maxLambdaIdx].yc : 47;
+
+        return [
+          { at: [21, 47, 46], text: 'TORRES RECURSOS', on: lp.lambdas.some(l => l > 1e-4) },
+          { at: [pxc, pyc, Z_PLATE + 4], text: 'POLÍGONO Z', on: true },
+          { at: [ox, oy, oz + 9], text: 'MEZCLA ÓPTIMA', on: lp.isAtOpt },
+          { at: [(pxc * 0.75 + ox) * 0.5, (pyc * 0.75 + oy) * 0.5, (Z_PLATE + 3 + oz) * 0.5], text: 'GRADIENTE ∇Z', on: true },
+          { at: [35.5, neckYc, 5.4], text: 'PRECIO SOMBRA', on: lp.lambdas.some(l => l > 1e-4) }
+        ];
+      },
+      surface: st => {
+        const lp = solveLP(st);
+        const [sx, sy] = lpToXY(lp.sel[0], lp.sel[1]);
+        const zScale = 12.5 / Math.max(1060, lp.optZ);
+        const sz = Z_PLATE + 5.0 + zScale * lp.selZ;
+        let cx1 = 0, cx2 = 0;
+        for (const v of lp.vertices) { cx1 += v[0]; cx2 += v[1]; }
+        cx1 /= Math.max(1, lp.vertices.length);
+        cx2 /= Math.max(1, lp.vertices.length);
+        const [pxc, pyc] = lpToXY(cx1, cx2);
+
+        return [
+          { at: [21, 47, 44], text: 'TORRES RECURSOS', on: lp.lambdas.some(l => l > 1e-4) },
+          { at: [pxc, pyc, Z_PLATE + 12], text: 'POLÍGONO Z', on: true },
+          { at: [sx, sy, sz + 11], text: 'MEZCLA ÓPTIMA', on: lp.isAtOpt },
+          { at: [121, 30, 16], text: 'VÁLVULAS x1', on: lp.sel[0] > 0 },
+          { at: [121, 66, 16], text: 'BOMBAS x2', on: lp.sel[1] > 0 }
+        ];
+      }
+    });
+
+    ui = mountFigure({
+      mountEl: '#cf-mount',
+      fig: '07',
+      turn: 'full',
+      title: 'Mesa de Planificación · Programación Lineal y Precio Sombra',
+      credit: false,
+      palette: 'cobalt',
+      size: [SCENE_W, SCENE_D, SCENE_H],
+      center: [74, 48],
+      state: initState,
+      scene: sceneWithXR,
+
+      readout: st => {
+        const lp = solveLP(st);
+        return `Vértice (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z=$${Math.round(lp.selZ)} · Z*=$${Math.round(lp.optZ)} · λ=[${lp.lambdas.map(l => '$' + l.toFixed(1)).join(', ')}]`;
+      },
+
+      stats: st => {
+        const lp = solveLP(st);
+        const zStr = lp.isAtOpt
+          ? `$${Math.round(lp.optZ).toLocaleString('en-US')}`
+          : `$${Math.round(lp.selZ).toLocaleString('en-US')}/$${Math.round(lp.optZ).toLocaleString('en-US')}`;
+        return [
+          { label: 'UTILIDAD Z (ACTUAL/ÓPT)', value: zStr },
+          { label: 'MEZCLA (x₁, x₂)', value: `(${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)})`, small: true },
+          { label: 'PRECIO SOMBRA MÁX', value: lp.maxLambda > 1e-4 ? `$${lp.maxLambda.toFixed(1)}/${RES_META[lp.maxLambdaIdx].unit} (${lp.maxLambdaShort})` : '$0.0/u', small: true }
+        ];
+      },
+
+      buttons: [
+        {
+          label: 'Saltar al vértice óptimo',
+          onClick: (st, uiRef) => {
+            const lp = solveLP(st);
+            const prevPos = currentMarkerPos(st, lp);
+            st.followOpt = true;
+            st.selIdx = lp.optIdx;
+            recordVertex(st, lp.opt);
+            animateMarker(st, prevPos, lp.opt, uiRef);
+            uiRef.flash(`Óptimo ★ (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) → Z* = $${Math.round(lp.optZ).toLocaleString('en-US')}`);
+          }
+        },
+        {
+          label: 'Recorrer vértices (Simplex)',
+          onClick: (st, uiRef) => {
+            const lp = solveLP(st);
+            const prevPos = currentMarkerPos(st, lp);
+            st.followOpt = false;
+            st.selIdx = (lp.selIdx + 1) % lp.vertices.length;
+            const nextPt = lp.vertices[st.selIdx];
+            recordVertex(st, nextPt);
+            animateMarker(st, prevPos, nextPt, uiRef);
+            const zNext = st.c1 * nextPt[0] + st.c2 * nextPt[1];
+            const isOpt = st.selIdx === lp.optIdx;
+            uiRef.flash(`Vértice V${st.selIdx + 1} (${nextPt[0].toFixed(1)}, ${nextPt[1].toFixed(1)}) · Z = $${Math.round(zNext)}${isOpt ? ' ★ ÓPTIMO' : ''}`);
+          }
+        },
+        {
+          label: 'Añadir +1 al cuello (Precio Sombra)',
+          onClick: (st, uiRef) => {
+            const lp = solveLP(st);
+            const prevPos = currentMarkerPos(st, lp);
+            // Elegir el recurso cuello con mayor precio sombra que aún pueda crecer dentro de su slider
+            let bestMeta = null;
+            let bestLam = 0;
+            for (const rm of RES_META) {
+              const lam = lp.lambdas[rm.idx];
+              if (lam > 1e-4 && st[rm.key] < rm.max) {
+                if (!bestMeta || lam > bestLam + 1e-4 || (Math.abs(lam - bestLam) <= 1e-4 && st[rm.key] < st[bestMeta.key])) {
+                  bestMeta = rm;
+                  bestLam = lam;
+                }
+              }
+            }
+            if (!bestMeta) {
+              uiRef.flash('No hay cuello ampliable dentro del rango del deslizador.');
+              return;
+            }
+            st[bestMeta.key] = Math.min(bestMeta.max, st[bestMeta.key] + 1);
+            st.prevB = { b1: st.b1, b2: st.b2, b3: st.b3 };
+            st.addedBottleneck = (st.addedBottleneck || 0) + 1;
+            st.followOpt = true;
+            const newLP = solveLP(st);
+            st.selIdx = newLP.optIdx;
+            recordVertex(st, newLP.opt);
+            animateMarker(st, prevPos, newLP.opt, uiRef);
+            uiRef.flash(`+1 ${bestMeta.unit} en ${bestMeta.code} ${bestMeta.short} (λ=$${bestLam.toFixed(1)}) → Z* = $${Math.round(newLP.optZ).toLocaleString('en-US')}`);
+          }
+        },
+        {
+          label: 'Reiniciar caso base',
+          onClick: (st, uiRef) => {
+            const lpOld = solveLP(st);
+            const prevPos = currentMarkerPos(st, lpOld);
+            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
+            st.prevB = { b1: 36, b2: 32, b3: 21 };
+            st.followOpt = true;
+            st.addedBottleneck = 0;
+            const lpNew = solveLP(st);
+            st.selIdx = lpNew.optIdx;
+            st.visitedKeys = [vtxKey(lpNew.opt)];
+            st.verticesVisited = 1;
+            animateMarker(st, prevPos, lpNew.opt, uiRef);
+            uiRef.flash('Caso base restaurado: óptimo (10, 11) · Z* = $1,060');
+          }
+        }
+      ],
+
+      acts: {
+        torres: (st, _el, uiRef) => {
+          const lp = solveLP(st);
+          if (lp.maxLambdaIdx >= 0) {
+            const rm = RES_META[lp.maxLambdaIdx];
+            uiRef.flash(`Recurso más escaso: ${rm.code} ${rm.name} (λ=$${lp.lambdas[rm.idx].toFixed(2)}/${rm.unit}, holgura 0.0 ${rm.unit})`);
+          } else {
+            uiRef.flash(`Holguras: R1=${lp.slacks[0].toFixed(1)}h, R2=${lp.slacks[1].toFixed(1)}h, R3=${lp.slacks[2].toFixed(1)}kg`);
+          }
+        },
+        poligono: (st, _el, uiRef) => {
+          const lp = solveLP(st);
+          const prevPos = currentMarkerPos(st, lp);
+          st.followOpt = false;
+          st.selIdx = (lp.selIdx + 1) % lp.vertices.length;
+          const nextPt = lp.vertices[st.selIdx];
+          recordVertex(st, nextPt);
+          animateMarker(st, prevPos, nextPt, uiRef);
+          const zNext = st.c1 * nextPt[0] + st.c2 * nextPt[1];
+          uiRef.flash(`Polígono → V${st.selIdx + 1} (${nextPt[0].toFixed(1)}, ${nextPt[1].toFixed(1)}) · Z = $${Math.round(zNext)}${st.selIdx === lp.optIdx ? ' ★' : ''}`);
+        },
+        tarimas: (st, _el, uiRef) => {
+          const lp = solveLP(st);
+          const prevPos = currentMarkerPos(st, lp);
+          st.followOpt = true;
+          st.selIdx = lp.optIdx;
+          recordVertex(st, lp.opt);
+          animateMarker(st, prevPos, lp.opt, uiRef);
+          uiRef.flash(`Tarimas al óptimo ★ (${lp.opt[0].toFixed(1)} válvulas, ${lp.opt[1].toFixed(1)} bombas) · Z* = $${Math.round(lp.optZ).toLocaleString('en-US')}`);
+        }
+      },
+
+      params: (st, q) => {
+        if (q.has('c1')) st.c1 = clampVal(Math.round(+q.get('c1') || 40), 20, 100);
+        if (q.has('c2')) st.c2 = clampVal(Math.round(+q.get('c2') || 60), 20, 100);
+        if (q.has('b1')) st.b1 = clampVal(Math.round(+q.get('b1') || 36), 20, 48);
+        if (q.has('b2')) st.b2 = clampVal(Math.round(+q.get('b2') || 32), 20, 48);
+        if (q.has('b3')) st.b3 = clampVal(Math.round(+q.get('b3') || 21), 14, 34);
+        st.prevB = { b1: st.b1, b2: st.b2, b3: st.b3 };
+
+        const lp = solveLP(st);
+        if (q.has('vertex')) {
+          const vq = q.get('vertex');
+          if (vq === 'opt') {
+            st.followOpt = true;
+            st.selIdx = lp.optIdx;
+          } else {
+            const idx = parseInt(vq, 10);
+            if (!isNaN(idx)) {
+              st.followOpt = false;
+              st.selIdx = clampVal(idx, 0, lp.vertices.length - 1);
+            }
+          }
+        } else {
+          st.followOpt = true;
+          st.selIdx = lp.optIdx;
+        }
+        const lpAfter = solveLP(st);
+        st.markerX1 = lpAfter.sel[0];
+        st.markerX2 = lpAfter.sel[1];
+        st.visitedKeys = [vtxKey(lpAfter.sel)];
+        st.verticesVisited = 1;
+      },
+
+      onRender: () => window.__lab && window.__lab.sync()
+    });
+
+    xrMount(() => ui, st => {
+      if (st.xr <= 0.5) return '';
+      const lp = solveLP(st);
+      const necks = lp.activeBottlenecks.length
+        ? lp.activeBottlenecks.map(i => `${RES_META[i].code} (λ=$${lp.lambdas[i].toFixed(1)}/${RES_META[i].unit})`).join(' y ')
+        : 'ninguno activo';
+      return `Rayos X activo: 3 planos internos de corte, vector gradiente 3D ∇Z = (${st.c1}, ${st.c2}) apuntando al óptimo ★ (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) y conductos energizados desde los cuellos (${necks}).`;
+    }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    if (window.__lab) window.__lab.sync();
+  })();
+  </script>
+</body>
+</html>
