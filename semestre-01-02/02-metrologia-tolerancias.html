@@ -1020,18 +1020,18 @@
       }
     }
 
-    function applyPreset(st, uiRef, Dval, dVal, tolVal, label) {
+    function resetNominal(st, uiRef) {
       animToken++;
       animMode = null;
-      st.D = Dval;
-      st.d = dVal;
-      st.tol = tolVal;
+      st.D = 20.00;
+      st.d = 20.00;
+      st.tol = 0.04;
       st.slide = 0;
       st.fitState = 'idle';
       st.impactT = 0;
       st.assembledOk = false;
-      st.dMoved = true;
-      uiRef.flash(`${label} · D=${Dval.toFixed(2)} / d=${dVal.toFixed(2)} mm`, 2000);
+      st.sawInterference = false;
+      uiRef.flash('Nominal reiniciado · D=20.00 / d=20.00 mm · t=±0.04 mm', 1800);
     }
 
     /* ---------- SVG en vivo para extraHTML: Pie de Rey paso a paso + Diagrama ISO de Zonas ---------- */
@@ -1301,6 +1301,8 @@
         </svg>
       `;
 
+      const errAppr = r2(v.vRead - dReal);
+      const errApprStr = (errAppr >= 0 ? '+' : '−') + Math.abs(errAppr).toFixed(2);
       return `
         <div class="vernier-wrap">
           <div class="vernier-head">
@@ -1308,7 +1310,7 @@
             <div class="vernier-readouts">
               <span class="v-item">Cota d: <strong>${dReal.toFixed(2)} mm</strong></span>
               <span class="v-sep" aria-hidden="true">|</span>
-              <span class="v-item">Nonio 0.05: <strong>${v.vRead.toFixed(2)} mm</strong></span>
+              <span class="v-item">Nonio 0.05: <strong>${v.vRead.toFixed(2)} mm</strong> <small>(Δ ${errApprStr})</small></span>
               <span class="v-sep v-sep-last" aria-hidden="true">|</span>
               <span class="v-item v-state ${bothOk ? 'ok' : 'warn'}">Estado: <strong>${bothOk ? 'Dentro de tolerancia' : 'Fuera de tolerancia ±' + tolVal.toFixed(2)}</strong></span>
             </div>
@@ -1319,19 +1321,14 @@
             <span class="vop">+</span>
             <span class="vstep"><span class="v-mark-dec">②</span> Coincidencia nonio (${v.vIdx} × 0.05): <strong class="v-val-dec">+${decAdd} mm</strong></span>
             <span class="vop">=</span>
-            <span class="vstep vstep-tot">Lectura total: <strong>${v.vRead.toFixed(2)} mm</strong></span>
+            <span class="vstep vstep-tot">Lectura total: <strong>${v.vRead.toFixed(2)} mm</strong> <small>(error ap. ±0.025 mm)</small></span>
           </div>
 
           <div class="iso-head">
-            <span class="vernier-title">Diagrama ISO de Zonas de Tolerancia · Posición real vs. ±${tolVal.toFixed(2)} mm</span>
+            <span class="vernier-title">Diagrama ISO de Zonas de Tolerancia · Banda ±${tolVal.toFixed(2)} mm (${lInf.toFixed(2)}–${lSup.toFixed(2)})</span>
             <span class="iso-status ${fitCls}">${fitBadgeTxt}</span>
           </div>
           ${isoZonesSvg}
-
-          <div class="tol-foot">
-            <span>Coincidencia en nonio: marca <strong>${(v.vIdx * 0.5).toFixed(1)}</strong> (${v.vIdx} × 0.05 = ${decAdd} mm)</span>
-            <span>Banda ISO: <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> · Amplitud T = <strong>${(2 * tolVal).toFixed(2)} mm</strong></span>
-          </div>
         </div>
       `;
     }
@@ -1425,19 +1422,20 @@
             </ul>
             <p>En <strong>Rayos X</strong> verás la banda ámbar envolviendo el agujero; abajo en la barra verde verás si <code>D</code> y <code>d</code> aprueban control de calidad.</p>
           `,
-          buttonLabel: 'Cargar caso tol = ±0.05, D = 20.03 mm',
+          buttonLabel: 'Cargar caso tol = ±0.04, D = 20.06 mm (fuera)',
           apply: (st, uiRef) => {
-            st.tol = 0.05;
-            st.D = 20.03;
+            st.tol = 0.04;
+            st.D = 20.06;
+            st.d = 20.00;
             st.slide = 0;
             st.fitState = 'idle';
             st.impactT = 0;
             st.tolAdjusted = false;
-            uiRef.setXR(true);
-            uiRef.flash('Tolerancia ±0.05 mm y Agujero D=20.03 mm listos', 1800);
+            if (uiRef) uiRef.setXR(false);
+            if (uiRef) uiRef.flash('Tolerancia ±0.04 mm y Agujero D=20.06 mm (fuera de banda)', 1800);
           },
           challengeTitle: 'Reto 2 · Control dentro de especificación',
-          challengeText: 'Ajusta el parámetro tolerancia ±t e inspecciona que tanto D como d queden dentro de la banda [20 − tol, 20 + tol].',
+          challengeText: 'Ajusta el parámetro tolerancia <code>±t</code> (o corrige <code>D</code>) para que tanto <code>D</code> como <code>d</code> entren en la banda <code>[20 − t, 20 + t]</code>.',
           check: st => !!st.tolAdjusted && Math.abs(st.D - 20) <= st.tol + 1e-6 && Math.abs(st.d - 20) <= st.tol + 1e-6,
           feedback: st => {
             const lInf = r2(20 - st.tol), lSup = r2(20 + st.tol);
@@ -1450,24 +1448,31 @@
           title: 'Juego vs. Transición vs. Interferencia',
           summary: 'El signo de la holgura J = D − d decide si el ensamble desliza, presiona o bloquea.',
           body: `
-            <p>Al ensamblar un eje en un agujero aparecen tres familias ISO según <code>J = D − d</code>:</p>
+            <p>Al ensamblar un eje en un agujero en una banda bilateral <code>20 ± t</code> distinguimos tres familias según el signo de <code>J = D − d</code>:</p>
             <ul>
-              <li><strong>Juego (J &gt; 0):</strong> el agujero es mayor que el eje (ej. H7/g6). Permite deslizamiento o giro libre.</li>
-              <li><strong>Transición (J ≈ 0):</strong> ajuste exacto o apriete suave (ej. H7/k6).</li>
-              <li><strong>Interferencia (J &lt; 0):</strong> el eje es más ancho que el agujero (ej. H7/p6); bloquea en frío y exige prensa o contracción térmica.</li>
+              <li><strong>Ajuste con Juego (J &gt; 0):</strong> el agujero es mayor que el eje; permite deslizamiento o giro libre.</li>
+              <li><strong>Ajuste de Transición (J ≈ 0):</strong> holgura casi nula, centrado firme desmontable.</li>
+              <li><strong>Ajuste con Interferencia (J &lt; 0):</strong> el eje supera al agujero; bloquea en frío y exige prensa o montaje térmico.</li>
             </ul>
           `,
-          buttonLabel: 'Probar Interferencia en Rayos X (H7/p6)',
+          buttonLabel: 'Cargar ajuste con juego (D = 20.04, d = 19.98 mm)',
           apply: (st, uiRef) => {
-            st.D = 19.98;
-            st.d = 20.06;
+            animToken++;
+            animMode = null;
+            st.D = 20.04;
+            st.d = 19.98;
             st.tol = 0.04;
+            st.slide = 0;
+            st.calT = 0;
+            st.fitState = 'idle';
+            st.impactT = 0;
             st.assembledOk = false;
-            uiRef.setXR(true);
-            runAssemble(st, uiRef);
+            st.sawInterference = false;
+            if (uiRef) uiRef.setXR(false);
+            if (uiRef) uiRef.flash('Escena inicial en juego (+0.06 mm): provoca interferencia d > D', 1900);
           },
           challengeTitle: 'Reto 3 · Observa el bloqueo por interferencia',
-          challengeText: 'Activa Rayos X para ver el solape rojo interno y ejecuta al menos 1 prueba de ensamble con interferencia (J ≤ −0.005 mm).',
+          challengeText: 'Reduce <code>D</code> o sube <code>d</code> hasta generar interferencia (<code>J ≤ −0.005 mm</code>), activa <strong>Rayos X</strong> y pulsa <strong>Probar ensamble</strong> para ver el solape rojo.',
           check: st => (st.xr || 0) >= 0.6 && !!st.sawInterference,
           feedback: st => `Rayos X activo: ${(st.xr || 0) >= 0.6 ? 'Sí ✓' : 'No (actívalo)'} · Interferencia probada: ${st.sawInterference ? 'Sí ✓' : 'Pendiente'}.`
         },
@@ -1515,22 +1520,24 @@
         const v = vernierInfo(st.d);
         const kind = fitKind(jVal);
         const dInt = Math.floor(st.d + 1e-9);
+        const errAppr = r2(v.vRead - st.d);
+        const errSign = (errAppr >= 0 ? '+' : '−') + Math.abs(errAppr).toFixed(2);
         return `
           <div class="formula-box">
             <div class="formula-big">J = D − d = ${st.D.toFixed(2)} − ${st.d.toFixed(2)} = ${fmtSigned(jVal)}</div>
-            <div>Clasificación ISO: <strong>${kind}</strong> ${jVal >= 0.005 ? '(J ≥ +0.01 mm)' : jVal <= -0.005 ? '(J ≤ −0.01 mm)' : '(−0.005 &lt; J &lt; +0.005 mm)'}</div>
+            <div>Clasificación de ajuste: <strong>${kind}</strong> ${jVal >= 0.005 ? '(J ≥ +0.01 mm)' : jVal <= -0.005 ? '(J ≤ −0.01 mm)' : '(−0.005 &lt; J &lt; +0.005 mm)'}</div>
           </div>
 
           <div class="formula-vars">
             <div class="formula-var">
               <code>L_sup = 20.00 + t</code> = 20.00 + ${st.tol.toFixed(2)} = <strong>${lSup.toFixed(2)} mm</strong><br>
               <code>L_inf = 20.00 − t</code> = 20.00 − ${st.tol.toFixed(2)} = <strong>${lInf.toFixed(2)} mm</strong><br>
-              <code>T = L_sup − L_inf = 2t</code> = <strong>${ampT.toFixed(2)} mm</strong>
+              <code>T = L_sup − L_inf = 2t</code> = <strong>${ampT.toFixed(2)} mm</strong> <small>(banda simétrica pedagógica; en ISO 286 real el agujero base H7 es unilateral [20.000, +0.021])</small>
             </div>
             <div class="formula-var">
-              <code>Lectura Vernier (0.05 mm)</code><br>
+              <code>Lectura Vernier (apreciación 0.05 mm)</code><br>
               Cota del eje: <strong>${st.d.toFixed(2)} mm</strong> (entera ${dInt} mm)<br>
-              Coincidencia nonio: <strong>${v.vInt} + (${v.vIdx} × 0.05) = ${v.vRead.toFixed(2)} mm</strong>
+              Coincidencia nonio: <strong>${v.vInt} + (${v.vIdx} × 0.05) = ${v.vRead.toFixed(2)} mm</strong> <small>(error ap. ${errSign} mm, tope ±0.025)</small>
             </div>
           </div>
 
@@ -1709,9 +1716,7 @@
       buttons: [
         { label: 'Medir con Pie de Rey', onClick: (st, uiRef) => measureWithCaliper(st, uiRef) },
         { label: 'Probar ensamble', onClick: (st, uiRef) => runAssemble(st, uiRef) },
-        { label: 'Preset Juego (H7/g6)', onClick: (st, uiRef) => applyPreset(st, uiRef, 20.05, 19.99, 0.04, 'Preset Juego (H7/g6)') },
-        { label: 'Preset Transición (H7/k6)', onClick: (st, uiRef) => applyPreset(st, uiRef, 20.01, 20.01, 0.03, 'Preset Transición (H7/k6)') },
-        { label: 'Preset Interferencia (H7/p6)', onClick: (st, uiRef) => applyPreset(st, uiRef, 19.98, 20.06, 0.04, 'Preset Interferencia (H7/p6)') }
+        { label: 'Reiniciar nominal (20.00 mm)', onClick: (st, uiRef) => resetNominal(st, uiRef) }
       ],
       acts: {
         caliper: (st, _el, uiRef) => measureWithCaliper(st, uiRef),
