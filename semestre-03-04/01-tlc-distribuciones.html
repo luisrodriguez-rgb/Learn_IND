@@ -301,7 +301,13 @@
       let lastBin = st.lastBin;
       for (let c = 0; c < count; c++) {
         let sum = 0;
-        for (let j = 0; j < n; j++) sum += drawFromPop(st);
+        const rawVals = [];
+        const keepRaw = c >= count - 3;
+        for (let j = 0; j < n; j++) {
+          const rv = drawFromPop(st);
+          sum += rv;
+          if (keepRaw && rawVals.length < 8) rawVals.push(rv);
+        }
         const xBar = sum / n;
         if (st.samples.length >= MAX_SAMPLES) {
           st.samples.shift();
@@ -309,7 +315,7 @@
         st.samples.push(xBar);
         lastXBar = xBar;
         lastBin = binIndexOf(xBar);
-        if (c >= count - 6) batchBins.push({ bin: lastBin, offset: (c % 6) * 0.08 });
+        if (c >= count - 4) batchBins.push({ bin: lastBin, offset: (c % 4) * 0.08, rawVals });
       }
       st.lastXBar = lastXBar;
       st.lastBin = lastBin;
@@ -618,6 +624,14 @@
           + rim
           + hullInk([...nA, ...tB, ...rimOut], 1.8);
       }
+      // Placa superior visible con tamaño de muestra n y desviación σ
+      s += box(33, 47.6, 89.0, 59, 50.6, 93.2, DARK, toneI, 0.9);
+      if (vis([0, 1, 0])) {
+        s += txY(46, 50.72, 90.3, `n=${st.n} · σ=${st.sigma}`, 2.15, '#8af0ae', 800);
+      }
+      if (vis([0, -1, 0])) {
+        s += txNegY(46, 47.48, 90.3, `n=${st.n} · σ=${st.sigma}`, 2.15, '#8af0ae', 800);
+      }
       return act('tolva', s);
     }
 
@@ -825,7 +839,7 @@
         });
       }
 
-      // Pulso animado breve de caída de gránulos (y=45.5..47.5, entre pines y vidrio frontal)
+      // Pulso animado breve: n observaciones individuales se promedian antes de caer al canal x̄
       if (st.pulse) {
         const pt = st.pulse.t;
         for (let bi = 0; bi < st.pulse.beads.length; bi++) {
@@ -833,24 +847,40 @@
           const tt = clampVal((pt - item.offset) / (1 - item.offset * 0.7), 0, 1);
           if (tt <= 0 || tt >= 1) continue;
           const targetX = 14 + item.bin * 8;
-          let bx, bz;
-          if (tt < 0.25) {
-            const q = tt / 0.25;
-            bx = 46 + (targetX - 46) * 0.35 * q;
-            bz = 70 - 7 * q;
-          } else if (tt < 0.65) {
-            const q = (tt - 0.25) / 0.40;
-            bx = 46 + (targetX - 46) * (0.35 + 0.65 * q) + Math.sin(q * Math.PI * 3) * 1.4;
-            bz = 63 - 22 * q;
-          } else {
-            const q = (tt - 0.65) / 0.35;
-            bx = targetX;
-            bz = 41 - 24 * q;
+          const raws = item.rawVals && item.rawVals.length ? item.rawVals : [];
+          if (raws.length > 1 && tt < 0.72) {
+            const mergeFrac = tt < 0.44 ? 0 : ease((tt - 0.44) / 0.28);
+            const dropFrac = Math.min(1, tt / 0.72);
+            for (let ri = 0; ri < raws.length; ri++) {
+              const rawX = clampVal(12 + ((raws[ri] - 32) / 36) * 68, 12, 80);
+              const px = rawX + (targetX - rawX) * mergeFrac;
+              const pz = 70 - 29 * dropFrac + Math.sin((ri + 1) * 1.7 + tt * 9) * (1 - mergeFrac) * 0.9;
+              parts.push({
+                box: [[px - 1.1, 45.4, pz - 1.1], [px + 1.1, 47.6, pz + 1.1]],
+                svg: pelletDot([px, 46.5, pz], 1.65, '#8abef7', 0.65)
+              });
+            }
           }
-          parts.push({
-            box: [[bx - 1.5, 45.4, bz - 1.5], [bx + 1.5, 47.6, bz + 1.5]],
-            svg: pelletDot([bx, 46.5, bz], 2.4, '#f4b829', 0.85)
-          });
+          if (raws.length <= 1 || tt >= 0.64) {
+            let bx, bz;
+            if (tt < 0.25) {
+              const q = tt / 0.25;
+              bx = 46 + (targetX - 46) * 0.35 * q;
+              bz = 70 - 7 * q;
+            } else if (tt < 0.65) {
+              const q = (tt - 0.25) / 0.40;
+              bx = 46 + (targetX - 46) * (0.35 + 0.65 * q) + Math.sin(q * Math.PI * 3) * 1.4;
+              bz = 63 - 22 * q;
+            } else {
+              const q = (tt - 0.65) / 0.35;
+              bx = targetX;
+              bz = 41 - 24 * q;
+            }
+            parts.push({
+              box: [[bx - 1.5, 45.4, bz - 1.5], [bx + 1.5, 47.6, bz + 1.5]],
+              svg: pelletDot([bx, 46.5, bz], 2.4, '#f4b829', 0.85)
+            });
+          }
         }
       }
 
@@ -997,16 +1027,18 @@
       const tickVals = [32, 40, 50, 60, 68];
       const minorTicks = [36, 44, 48, 52, 56, 64];
 
-      const renderAxis = (mapFn, xA, xB) => {
+      const renderAxis = (mapFn, xA, xB, isBins = false) => {
         let ax = `<line x1="${xA}" y1="192" x2="${xB}" y2="192" stroke="#231e16" stroke-width="1.2"/>`;
         for (const tv of minorTicks) {
           const txp = mapFn(tv);
           ax += `<line x1="${txp.toFixed(1)}" y1="192" x2="${txp.toFixed(1)}" y2="195.5" stroke="#857d6e" stroke-width="0.9"/>`;
         }
-        for (const tv of tickVals) {
+        const ticksToUse = isBins ? [34, 40, 50, 60, 66] : tickVals;
+        for (const tv of ticksToUse) {
           const txp = mapFn(tv);
+          const lbl = isBins && tv === 34 ? '≤36' : isBins && tv === 66 ? '≥64' : String(tv);
           ax += `<line x1="${txp.toFixed(1)}" y1="192" x2="${txp.toFixed(1)}" y2="197.5" stroke="#231e16" stroke-width="1.1"/>`;
-          ax += `<text x="${txp.toFixed(1)}" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="${tv === 50 ? '800' : '600'}" fill="${tv === 50 ? '#231e16' : '#6c6558'}">${tv}</text>`;
+          ax += `<text x="${txp.toFixed(1)}" y="209" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="${isBins && (tv === 34 || tv === 66) ? '8.5' : '9.5'}" font-weight="${tv === 50 ? '800' : '600'}" fill="${tv === 50 ? '#231e16' : '#6c6558'}">${lbl}</text>`;
         }
         return ax;
       };
@@ -1054,8 +1086,8 @@
           <line x1="${xMuR.toFixed(1)}" y1="56" x2="${xMuR.toFixed(1)}" y2="192" stroke="#231e16" stroke-width="1" stroke-dasharray="4 3"/>
           <text x="${xMuR.toFixed(1)}" y="51" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="800" fill="#231e16">μ_x̄ = 50</text>
           ${total === 0 ? `<rect x="442" y="116" width="228" height="22" rx="3" fill="#fbf9f3" fill-opacity="0.94" stroke="#d4cec0" stroke-width="0.8"/><text x="556" y="130" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#6c6558">0 muestras aún — pulsa Lanzar</text>` : ''}
-          ${renderAxis(mapXR, rx0, rx1)}
-          <text x="556" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Media muestral x̄ (9 canales · ancho 4)</text>
+          ${renderAxis(mapXR, rx0, rx1, true)}
+          <text x="556" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Media muestral x̄ (≤36 y ≥64 acumulan colas)</text>
         </svg>
 
         <div class="tlc-pop-bar">
@@ -1148,16 +1180,17 @@
             <p>Cuando cada muestra promedia <code>n</code> observaciones independientes, es muy improbable que las <code>n</code> caigan todas en la cola derecha o en un solo pico.</p>
             <p>Incluso partiendo de una población <strong>Sesgada</strong> o <strong>Bimodal</strong>, la distribución de las medias <code>x̄</code> converge hacia una <strong>Normal N(μ, σ/√n)</strong> centrada en <code>μ = 50</code>.</p>
           `,
-          buttonLabel: 'Cargar población Bimodal (n = 12)',
+          buttonLabel: 'Cargar población Bimodal (n = 1 · dos picos)',
           apply: (st) => {
             st.pop = 'bimodal';
-            st.n = 12;
+            st.n = 1;
             st.sigma = 6;
             st.userInteracted = true;
             resetSamples(st, true);
+            launchSamples(st, 40, false);
           },
           challengeTitle: 'Reto 2 · Haz emerger la campana',
-          challengeText: 'Elige población <strong>Sesgada →</strong> o <strong>Bimodal</strong>, fija <code>n ≥ 10</code> y acumula al menos <strong>50 muestras</strong> para observar la campana Normal en los canales 3D y en el gráfico.',
+          challengeText: 'Partiendo de la población <strong>Bimodal</strong> (o <strong>Sesgada →</strong>) en <code>n = 1</code>, sube el tamaño de muestra a <code>n ≥ 10</code> y acumula al menos <strong>50 muestras</strong> para observar la campana Normal en 3D y SVG.',
           check: st => (st.pop === 'skewed' || st.pop === 'bimodal') && st.n >= 10 && st.samples.length >= 50,
           feedback: st => `Población: ${POP_META[st.pop].short} · n = ${st.n} (req. ≥ 10) · Muestras = ${st.samples.length}/50`
         },
@@ -1166,8 +1199,8 @@
           title: 'La ley de la raíz cuadrada (σ/√n)',
           summary: 'Para dividir el error estándar a la mitad necesitas cuadruplicar n.',
           body: `
-            <p>El desvío estándar de la media muestral no cae como <code>1/n</code>, sino como <code>σ_x̄ = σ / √n</code>.</p>
-            <p>Por eso pasar de <code>n = 4</code> a <code>n = 16</code> (4 veces más muestras) reduce el error estándar exactamente a la mitad (del <code>50%</code> al <code>25%</code> de <code>σ</code>).</p>
+            <p>El desvío estándar de la media muestral (<code>SE</code>) no cae como <code>1/n</code>, sino como <code>σ_x̄ = σ / √n</code>.</p>
+            <p>Por eso, para reducir el error estándar exactamente a la mitad respecto a <code>n = 4</code> (pasar del <code>50%</code> al <code>25%</code> de <code>σ</code>), debes multiplicar el tamaño de muestra por <code>2² = 4</code>.</p>
           `,
           buttonLabel: 'Cargar comparación inicial (n = 4, σ = 8)',
           apply: (st) => {
@@ -1179,14 +1212,14 @@
             launchSamples(st, 25, false);
           },
           challengeTitle: 'Reto 3 · Contrae el error al 25% de σ',
-          challengeText: 'Sube el tamaño de muestra a <code>n ≥ 16</code> para contraer <code>σ/√n ≤ 0.25·σ</code> (la mitad que con <code>n = 4</code>) y lanza al menos <strong>25 muestras</strong>.',
+          challengeText: 'Calcula e incrementa el tamaño de muestra <code>n</code> desde <code>n = 4</code> hasta contraer el error estándar a <strong><code>σ/√n ≤ 0.25·σ</code></strong> y lanza al menos <strong>25 muestras</strong>.',
           check: st => {
             const se = st.sigma / Math.sqrt(st.n);
             return st.n >= 16 && se <= 0.25 * st.sigma + 1e-9 && st.samples.length >= 25;
           },
           feedback: st => {
             const se = st.sigma / Math.sqrt(st.n);
-            return `n = ${st.n} (req. ≥ 16) · σ/√n = ${se.toFixed(2)} vs 0.25·σ = ${(0.25 * st.sigma).toFixed(2)} · Muestras: ${st.samples.length}/25`;
+            return `n = ${st.n} · σ/√n = ${se.toFixed(2)} (meta ≤ ${(0.25 * st.sigma).toFixed(2)}) · Muestras: ${st.samples.length}/25`;
           }
         },
         {
@@ -1224,7 +1257,7 @@
         return `
           <div class="formula-box">
             <div class="formula-big">Teorema del Límite Central (TLC)</div>
-            <div>Para muestras i.i.d. de tamaño <code>n</code> de cualquier población con media <code>μ = 50</code> y desvío <code>σ &lt; ∞</code>:</div>
+            <div>Para muestras independientes e idénticamente distribuidas (<code>i.i.d.</code>) de tamaño <code>n</code> con media <code>μ = 50</code> y desvío <code>σ &lt; ∞</code>:</div>
           </div>
           <div class="formula-vars">
             <div class="formula-var">
@@ -1298,7 +1331,7 @@
           options: [
             'n = 8 unidades (el doble de muestra).',
             'n = 12 unidades (el triple de muestra).',
-            'n = 16 unidades (cuatro veces más muestra, porque √16 = 4 y 1/√16 = 1/4 vs 1/2).'
+            'n = 16 unidades (cuatro veces más muestra).'
           ],
           answer: 2,
           explain: 'Como el error estándar escala con 1/√n, para dividirlo por 2 se necesita aumentar n por 2² = 4 veces: pasar de n = 4 a n = 16.'
