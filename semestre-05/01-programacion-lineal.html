@@ -875,7 +875,8 @@
       const x0 = 105, x1 = 137;
       const y0 = yc - 14, y1 = yc + 14;
       const isValve = kind === 'valve';
-      const labelTxt = isValve ? `VÁLV x₁=${qty}` : `BOMB x₂=${qty}`;
+      const qtyDisp = Math.abs(qtyRaw - Math.round(qtyRaw)) > 0.05 ? `≈${qtyRaw.toFixed(1)}` : `=${qty}`;
+      const labelTxt = isValve ? `VÁLV x₁${qtyDisp}` : `BOMB x₂${qtyDisp}`;
       const unitCol = isValve ? M_VALVE : M_PUMP;
       const capCol = isValve ? M_NECK : M_STEEL;
 
@@ -1350,6 +1351,8 @@
         if (rIdx >= 0 && prevLP.lambdas[rIdx] > 1e-4) {
           st.addedBottleneck = (st.addedBottleneck || 0) + delta;
         }
+      } else if (delta < 0) {
+        st.addedBottleneck = Math.max(0, (st.addedBottleneck || 0) + delta);
       }
       st.prevB = { b1: st.b1, b2: st.b2, b3: st.b3 };
       st.markerAnim = null;
@@ -1519,7 +1522,7 @@
           summary: 'Invierte capacidad únicamente donde λᵢ > 0 para escalar Z* sin crear desperdicio.',
           body: `
             <p>Un error frecuente en planta es comprar capacidad en el recurso equivocado. Si amplías un recurso con holgura (<code>λᵢ = $0</code>), tu utilidad máxima <code>Z*</code> no sube ni un dólar.</p>
-            <p>Manteniendo los márgenes base (<code>c₁=$40, c₂=$60</code>), usa <strong>Añadir +1 al cuello (Precio Sombra)</strong> o ajusta solo recursos saturados (<code>λᵢ &gt; 0</code>) hasta alcanzar <code>Z* ≥ $1,200</code>.</p>
+            <p>Manteniendo los márgenes base (<code>c₁=$40, c₂=$60</code>), identifica en la tabla o en 3D qué recursos tienen precio sombra positivo (<code>λᵢ &gt; 0</code>) y sube manualmente sus deslizadores hasta alcanzar <code>Z* ≥ $1,200</code>.</p>
           `,
           buttonLabel: 'Reiniciar caso base (Z* = $1,060)',
           apply: (st, uiRef) => {
@@ -1532,11 +1535,12 @@
             animateMarker(st, currentMarkerPos(st, lp), lp.opt, uiRef);
           },
           challengeTitle: 'Reto 4 · Escala Z* ≥ $1,200 sin desperdiciar holgura',
-          challengeText: 'Con precios base (<code>c₁=$40, c₂=$60</code>), amplía al menos <strong>+4 unidades exclusivamente en recursos cuello</strong> sin expandir recursos ociosos (<code>sᵢ &gt; 2</code>) hasta lograr <strong><code>Z* ≥ $1,200</code></strong>.',
+          challengeText: 'Con precios base (<code>c₁=$40, c₂=$60</code>), amplía al menos <strong>+4 unidades netas en recursos cuello</strong> sin recortar por debajo de la base ni expandir ociosos (<code>sᵢ &gt; 2</code>) hasta lograr <strong><code>Z* ≥ $1,200</code></strong>.',
           check: st => {
             const lp = solveLP(st);
             const waste = hasSlackWaste(st, lp);
-            return st.c1 === 40 && st.c2 === 60 && !waste && (st.addedBottleneck || 0) >= 4 && lp.optZ >= 1200 - 1e-6 && lp.isAtOpt;
+            const netGain = (st.b1 - 36) + (st.b2 - 32) + (st.b3 - 21);
+            return st.c1 === 40 && st.c2 === 60 && !waste && (st.addedBottleneck || 0) >= 4 && netGain >= 4 && st.b1 >= 36 && st.b2 >= 32 && st.b3 >= 21 && lp.optZ >= 1200 - 1e-6 && lp.isAtOpt;
           },
           feedback: st => {
             const lp = solveLP(st);
@@ -1560,7 +1564,7 @@
         return `
           <div class="formula-box">
             <div class="formula-big">Max Z = ${st.c1}·x₁ + ${st.c2}·x₂</div>
-            <div>Óptimo ★ en <code>(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})</code>: <code>Z* = ${st.c1}·(${lp.opt[0].toFixed(1)}) + ${st.c2}·(${lp.opt[1].toFixed(1)}) = <strong>$${Math.round(lp.optZ).toLocaleString('en-US')}</strong></code></div>
+            <div>Óptimo ★ continuo en <code>(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})</code>: <code>Z* = ${st.c1}·(${lp.opt[0].toFixed(1)}) + ${st.c2}·(${lp.opt[1].toFixed(1)}) = <strong>$${Math.round(lp.optZ).toLocaleString('en-US')}</strong></code> <small>(las pilas 3D redondean visualmente valores decimales)</small></div>
             ${!lp.isAtOpt ? `<div>Vértice actual V${lp.selIdx + 1} <code>(${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)})</code>: <code>Z = $${Math.round(lp.selZ).toLocaleString('en-US')}</code></div>` : ''}
           </div>
           <div class="formula-vars">
@@ -1617,34 +1621,34 @@
           id: 'q1_vertices',
           q: '¿Por qué la solución óptima de un modelo de Programación Lineal siempre se encuentra en al menos un vértice (esquina) de la región factible?',
           options: [
-            'Porque la función objetivo es lineal (rectas paralelas de isoutilidad) y la región factible es un polígono convexo, así que el punto más lejano en dirección ∇Z siempre toca un extremo.',
+            'Porque las rectas paralelas de Z sobre un polígono convexo tocan primero o por última vez una esquina en dirección ∇Z.',
             'Porque las restricciones de holgura obligan a que exactamente la mitad de las variables valgan cero.',
-            'Porque en el centro geométrico del polígono todas las restricciones tienen precio sombra negativo.'
+            'Porque dentro del interior del polígono las dos variables de decisión toman siempre valores negativos.'
           ],
           answer: 0,
           explain: 'Por el Teorema Fundamental de la PL, si existe óptimo acotado sobre un poliedro convexo, la hiperplana objetivo alcanza su máximo apoyándose en al menos un vértice (donde se intersecan restricciones activas).'
         },
         {
           id: 'q2_holgura_comp',
-          q: 'En el caso base, Mecanizado CNC (b₁ = 36 h) solo consume 31 h en el óptimo y deja s₁ = 5 h de holgura. ¿Cuánto estás dispuesto a pagar por 1 hora extra de CNC (su precio sombra λ₁)?',
+          q: 'En el caso base, Mecanizado CNC (b₁ = 36 h) deja holgura s₁ = 5 h y Ensamble Manual (b₂ = 32 h) tiene precio sombra λ₂ = $20/h. ¿Cuánto sube Z* si consigues +3 h extra de Ensamble (dentro de su rango de validez) y +3 h de CNC?',
           options: [
-            'λ₁ = $40.0/h porque ese es el margen unitario de las válvulas.',
-            'λ₁ = $0.0/h porque ya tienes 5 horas sobrantes sin usar; una hora más solo aumentaría el tiempo ocioso.',
-            'λ₁ = $20.0/h igual que el resto de los recursos activos.'
+            'ΔZ* = $0 porque ninguna máquina adicional cambia las pendientes c₁ y c₂.',
+            'ΔZ* = $60/día porque +3 h de Ensamble aportan 3×$20 y CNC sobrante aporta 3×$0.',
+            'ΔZ* = $120/día porque ambas ampliaciones multiplican directamente el margen de Válvulas.'
           ],
           answer: 1,
-          explain: 'Por Holgura Complementaria (sᵢ · λᵢ = 0), todo recurso con holgura positiva (sᵢ > 0) tiene precio sombra λᵢ = $0: ampliar algo que sobra no modifica el óptimo.'
+          explain: 'Por Holgura Complementaria, el recurso con holgura s₁ > 0 vale λ₁ = $0/h, mientras el cuello vale ΔZ* = λ₂·Δb₂ = $20 × 3 = $60/día mientras la base activa siga vigente.'
         },
         {
           id: 'q3_validez_sensibilidad',
-          q: '¿Qué ocurre con el precio sombra λᵢ o con la mezcla óptima cuando sigues ampliando un recurso cuello más allá de su rango de validez, o cuando cambia mucho la razón c₁/c₂?',
+          q: '¿Qué ocurre con el precio sombra λᵢ cuando amplías un recurso cuello más allá de su rango de validez?',
           options: [
-            'El precio sombra permanece constante para siempre hasta capacidad infinita.',
-            'Si amplías demasiado un cuello, otra restricción pasa a dominar (cambia la base y λᵢ cae o llega a $0); si cambia la pendiente −c₁/c₂, la isoutilidad rota hacia otro vértice óptimo.',
-            'La región factible deja de ser convexa y el óptimo salta al origen (0, 0).'
+            'El precio sombra λᵢ permanece exactamente constante sin límite de capacidad.',
+            'Otra restricción pasa a dominar, cambia la base activa y λᵢ disminuye hasta caer a $0.',
+            'La región factible deja de ser convexa y el óptimo salta siempre al origen (0, 0).'
           ],
           answer: 1,
-          explain: 'Los precios sombra solo valen mientras no cambie la base activa; al chocar con una tercera restricción la tasa marginal λᵢ cambia. Igualmente, rotar c₁/c₂ más allá de la pendiente de las restricciones activas mueve el óptimo a un vértice vecino.'
+          explain: 'Los precios sombra solo valen mientras no cambie la base activa; al chocar con una tercera restricción la tasa marginal λᵢ disminuye y termina en $0 cuando ese recurso deja de ser cuello.'
         }
       ],
 
@@ -1683,11 +1687,11 @@
         {
           badge: '04',
           name: 'Tarimas de Válvulas y Bombas',
-          role: 'Pilas 3D escalonadas con la producción física diaria (x₁ válvulas, x₂ bombas) del vértice activo.',
+          role: 'Pilas 3D con la producción diaria del vértice activo (modelo PL continuo; las unidades en pila se redondean visualmente).',
           focus: (st, uiRef) => {
             const lp = solveLP(st);
             uiRef.camTo(62, 34);
-            uiRef.flash(`Despacho: ${Math.round(lp.sel[0])} válvulas/día y ${Math.round(lp.sel[1])} bombas/día`);
+            uiRef.flash(`Despacho PL continuo: x₁=${lp.sel[0].toFixed(1)} válvulas, x₂=${lp.sel[1].toFixed(1)} bombas`);
           }
         },
         {
@@ -1826,38 +1830,6 @@
             const zNext = st.c1 * nextPt[0] + st.c2 * nextPt[1];
             const isOpt = st.selIdx === lp.optIdx;
             uiRef.flash(`Vértice V${st.selIdx + 1} (${nextPt[0].toFixed(1)}, ${nextPt[1].toFixed(1)}) · Z = $${Math.round(zNext)}${isOpt ? ' ★ ÓPTIMO' : ''}`);
-          }
-        },
-        {
-          label: 'Añadir +1 al cuello (Precio Sombra)',
-          onClick: (st, uiRef) => {
-            const lp = solveLP(st);
-            const prevPos = currentMarkerPos(st, lp);
-            // Elegir el recurso cuello con mayor precio sombra que aún pueda crecer dentro de su slider
-            let bestMeta = null;
-            let bestLam = 0;
-            for (const rm of RES_META) {
-              const lam = lp.lambdas[rm.idx];
-              if (lam > 1e-4 && st[rm.key] < rm.max) {
-                if (!bestMeta || lam > bestLam + 1e-4 || (Math.abs(lam - bestLam) <= 1e-4 && st[rm.key] < st[bestMeta.key])) {
-                  bestMeta = rm;
-                  bestLam = lam;
-                }
-              }
-            }
-            if (!bestMeta) {
-              uiRef.flash('No hay cuello ampliable dentro del rango del deslizador.');
-              return;
-            }
-            st[bestMeta.key] = Math.min(bestMeta.max, st[bestMeta.key] + 1);
-            st.prevB = { b1: st.b1, b2: st.b2, b3: st.b3 };
-            st.addedBottleneck = (st.addedBottleneck || 0) + 1;
-            st.followOpt = true;
-            const newLP = solveLP(st);
-            st.selIdx = newLP.optIdx;
-            recordVertex(st, newLP.opt);
-            animateMarker(st, prevPos, newLP.opt, uiRef);
-            uiRef.flash(`+1 ${bestMeta.unit} en ${bestMeta.code} ${bestMeta.short} (λ=$${bestLam.toFixed(1)}) → Z* = $${Math.round(newLP.optZ).toLocaleString('en-US')}`);
           }
         },
         {
