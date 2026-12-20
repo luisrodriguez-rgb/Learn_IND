@@ -287,20 +287,6 @@
       }
     }
 
-    function elevateE3(st, uiRef) {
-      const prev = Math.round(Number(st.r3 != null ? st.r3 : 20));
-      if (prev >= 50) {
-        if (uiRef) uiRef.flash('E3 Horno ya está al máximo (50 u/h); E2 Mecanizado (40 u/h) limita la línea');
-        return;
-      }
-      st.r3 = Math.min(50, prev + 10);
-      triggerFlowPulse(st, uiRef);
-      const m = computeLine(st);
-      if (uiRef) {
-        uiRef.flash(`E3 elevado a ${m.r3} u/h · Cuello ahora: ${m.bnId} (${m.TH_max} u/h) · TH = ${m.TH.toFixed(1)} u/h`);
-      }
-    }
-
     function resetLine(st, uiRef) {
       st.mode = 'push';
       st.r1 = 45;
@@ -1143,14 +1129,6 @@
           <text x="556" y="233" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="700" fill="#6c6558">Inventario WIP en planta (unidades)</text>
         </svg>
 
-        <div class="toc-mode-bar">
-          <span>Régimen de control de flujo:</span>
-          <div class="toc-mode-btns" role="group" aria-label="Elegir modo Push o Pull">
-            <button type="button" class="toc-mode-btn" data-mode="push" aria-pressed="${m.mode === 'push'}">PUSH (Empujar por r₁)</button>
-            <button type="button" class="toc-mode-btn" data-mode="pull" aria-pressed="${m.mode === 'pull'}">PULL (Kanban / DBR = ${m.wipCap} u)</button>
-          </div>
-        </div>
-
         <div class="toc-check-strip">
           <div class="toc-check-pill ${m.starved ? 'warn' : 'ok'}">
             <strong>Verificación Ley de Little (<span class="sym">WIP = TH × CT</span>)</strong>
@@ -1190,7 +1168,7 @@
       stepLabel: 'Pieza 1 de 3',
       title: 'Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little',
       subtitle: 'Compara empujar inventario contra limitar WIP con Kanban/DBR y comprueba cómo WIP = TH × CT gobierna el Lead Time.',
-      intuition: 'Ninguna planta produce más rápido que su cuello de botella. Empujar piezas por encima de su ritmo no sube el Throughput ni una unidad: solo crea montañas de inventario WIP y multiplica el Lead Time.',
+      intuition: 'Ninguna planta produce más rápido que su cuello de botella. Empujar piezas por encima de su ritmo no sube el Throughput ni una unidad: solo crea montañas de inventario WIP y multiplica el Lead Time. Por eso PULL usa DBR (Drum–Buffer–Rope / Tambor–Amortiguador–Cuerda) para atar la entrada al ritmo real del cuello.',
       prev: { label: 'Pieza 12 · Muestreo y Curva OC', href: '../semestre-06/03-muestreo-curva-oc.html' },
       next: { label: 'Pieza 14 · Balanceo y Takt Time', href: '02-balanceo-takt.html' },
       getUI: () => ui,
@@ -1257,12 +1235,12 @@
             <p>En lugar de empujar a ciegas, el sistema <strong>PULL (Kanban / Drum–Buffer–Rope)</strong> ata la compuerta de entrada <code>E1</code> al ritmo del cuello mediante una cuerda física de retorno.</p>
             <p>Mientras mantengas <code>WIP_cap ≥ W_crit</code> (aquí <code>W_crit = 6 u</code>), el cuello nunca se queda sin material y el <strong>Throughput sigue intacto en 20.0 u/h</strong>, pero el Lead Time cae drásticamente.</p>
           `,
-          buttonLabel: 'Preparar escenario (PUSH, r₁=45, r₃=20, WIP_cap=10)',
+          buttonLabel: 'Preparar escenario (PUSH, r₁=45, r₃=20, WIP_cap=22)',
           apply: (st) => {
             st.mode = 'push';
             st.r1 = 45;
             st.r3 = 20;
-            st.wip_cap = 10;
+            st.wip_cap = 22;
             st.pulse = null;
           },
           challengeTitle: 'Reto 2 · Activa PULL sin hambrear el cuello',
@@ -1350,9 +1328,9 @@
               <code>T₀ = Σ(60/rᵢ) = ${m.T0_min.toFixed(2)} min</code> · <code>W_crit = ⌈TH_max·(T₀/60) + 3⌉</code> = <strong>${m.W_crit} u</strong>
             </div>
             <div class="formula-var">
-              <strong>3. Dinámica ${m.mode === 'push' ? 'PUSH (sin límite WIP)' : 'PULL (Kanban / DBR)'}:</strong><br>
+              <strong>3. Dinámica ${m.mode === 'push' ? 'PUSH (sin límite WIP)' : 'PULL (Kanban / DBR: Drum–Buffer–Rope)'}:</strong><br>
               ${m.mode === 'push'
-                ? `<code>WIP = max(8, 12 + 1.4·max(0, r₁ − TH_max))</code> = <strong>${m.WIP} u</strong> · <code>TH = ${m.TH.toFixed(1)} u/h</code>`
+                ? `<code>WIP = max(8, 12 + 1.4·max(0, r₁ − TH_max))</code> = <strong>${m.WIP} u</strong> · <code>TH = ${m.TH.toFixed(1)} u/h</code> <small>(corte transitorio tras 1.4 h = 84 min de empuje sin freno sobre colchón base de 12 u; sin límite temporal WIP → ∞)</small>`
                 : `<code>WIP = WIP_cap = ${m.WIP} u</code> · ${m.starved ? `<code>WIP &lt; W_crit ⇒ TH = TH_max·(WIP/W_crit) = ${m.TH.toFixed(1)} u/h</code>` : `<code>WIP ≥ W_crit ⇒ TH = TH_max = ${m.TH.toFixed(1)} u/h</code>`}`}
             </div>
             <div class="formula-var">
@@ -1422,12 +1400,12 @@
           id: 'q3_wcrit_hambre',
           q: '¿Qué riesgo aparece en un sistema PULL (Kanban / DBR) si reduces el tope WIP_cap por debajo del inventario crítico W_crit?',
           options: [
-            'El cuello de botella sufre hambre (starvation) por falta de material y el Throughput total TH cae por debajo de TH_max.',
-            'Las máquinas no-cuello aumentan su capacidad nominal por encima de TH_max.',
-            'El Throughput TH aumenta mientras el inventario se vuelve negativo.'
+            'El cuello de botella sufre paradas por falta de material y el Throughput total TH cae por debajo de TH_max.',
+            'Las máquinas anteriores al cuello trabajan más rápido y compensan la falta de inventario manteniendo TH constante.',
+            'El Lead Time CT sigue bajando sin afectar la producción por hora mientras todas las estaciones mantengan r₁ ≥ TH_max.'
           ],
           answer: 0,
-          explain: 'W_crit representa el mínimo inventario necesario para mantener lleno el buffer protector del cuello. Por debajo de W_crit, el cuello espera piezas y se pierde capacidad irreemplazable de toda la planta.'
+          explain: 'W_crit representa el mínimo inventario necesario para mantener lleno el buffer protector del cuello. Por debajo de W_crit, el cuello espera piezas (starvation) y se pierde capacidad irreemplazable de toda la planta.'
         }
       ],
 
@@ -1487,19 +1465,6 @@
         }
       ],
     });
-
-    /* ---------- Delegación para botones PUSH/PULL en extraHTML ---------- */
-    const extraContainer = document.getElementById('lab-extra');
-    if (extraContainer) {
-      extraContainer.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-mode]');
-        if (!btn || !ui) return;
-        const nextMode = btn.dataset.mode;
-        if (nextMode !== 'push' && nextMode !== 'pull') return;
-        setLineMode(ui.st, nextMode, ui);
-        ui.render();
-      });
-    }
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
     const sceneWithXR = xrWrap(makeLineScene, {
@@ -1570,10 +1535,6 @@
           onClick: (st, uiRef) => setLineMode(st, 'pull', uiRef)
         },
         {
-          label: 'Elevar cuello E3 (+10 u/h)',
-          onClick: (st, uiRef) => elevateE3(st, uiRef)
-        },
-        {
           label: 'Reiniciar línea',
           onClick: (st, uiRef) => resetLine(st, uiRef)
         }
@@ -1591,7 +1552,10 @@
           const m = computeLine(st);
           uiRef.flash(`E2 Mecanizado: ${m.r2} u/h (fijo) · saturación ${(m.sats[1]*100).toFixed(0)}%`);
         },
-        e3: (st, _el, uiRef) => elevateE3(st, uiRef),
+        e3: (st, _el, uiRef) => {
+          const m = computeLine(st);
+          uiRef.flash(`E3 Horno: ${m.r3} u/h · cuello actual: ${m.bnId} (${m.TH_max} u/h) · saturación ${(m.sats[2]*100).toFixed(0)}%`);
+        },
         e4: (st, _el, uiRef) => {
           const m = computeLine(st);
           uiRef.flash(`E4 Empaque: ${m.r4} u/h (fijo) · saturación ${(m.sats[3]*100).toFixed(0)}%`);
