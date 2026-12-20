@@ -1,10 +1,10 @@
-# Learn Ingeniería Industrial
+# IND·LAB — Ingeniería Industrial Interactiva 3D
 
-Plataforma interactiva tridimensional para aprender conceptos clave de **Ingeniería Industrial** semestre por semestre, causa por efecto y lámina por lámina.
+Plataforma interactiva tridimensional de identidad propia (**Taller Técnico Suizo**: Marfil, Grafito y Verde Esmeralda Industrial `#0d6e52`) para aprender conceptos clave de **Ingeniería Industrial** semestre por semestre, causa por efecto y lámina por lámina.
 
-Cada laboratorio combina una máquina o estación física isométrica manipulable en 360° con corte **Rayos X**, etiquetas estructurales, barra lateral curricular con buscador, modo claro/oscuro, guía visual con la mascota **Inge**, diagramas técnicos SVG sincronizados, fórmulas interactivas, **4 retos verificables** y **cuestionario (`Pruébate`)**.
+Cada laboratorio combina una máquina o estación física isométrica manipulable en 360° con corte **Rayos X**, etiquetas estructurales, barra lateral curricular (`IND·LAB`) con buscador, modo claro/oscuro, guía visual con el autómata técnico **Inge**, diagramas técnicos SVG sincronizados, fórmulas interactivas, **4 retos verificables** y **cuestionario (`Pruébate`)**.
 
-La portada incluye además una vista hero interactiva, accesos de estudio rápido y un **carrusel interactivo de fórmulas clave** con diagramas vectoriales y preguntas rápidas por semestre.
+La portada incluye además una **Lámina Maestra** isométrica, accesos de inicio rápido, un método de estudio en 4 pasos y un **Atlas interactivo de fórmulas clave** en tablero grafito con diagramas vectoriales y preguntas rápidas por semestre.
 
 Funciona de forma directa abriendo los archivos localmente con `file://` (sin servidor web, sin `fetch`, sin módulos ES externos) y también puede publicarse directamente con **GitHub Pages** desde la raíz del repositorio (`index.html`).
 
@@ -93,14 +93,14 @@ Pregunta guía: *¿Es financieramente rentable, operacionalmente confiable y seg
 
 ```text
 .
-├── index.html                           # Portada interactiva, carrusel de fórmulas y temario
+├── index.html                           # Portada IND·LAB, lámina maestra y atlas de fórmulas
 ├── assets/
-│   ├── mascot-inge.png                  # Mascota guía Inge generada con Nano Banana
-│   ├── hero-industrial.jpg              # Ilustración isométrica principal de portada
+│   ├── mascot-inge.png                  # Guía técnico Inge en paleta grafito y verde esmeralda
+│   ├── hero-industrial.jpg              # Escena isométrica de portada (Taller Técnico Suizo)
 │   └── sem-01.jpg .. sem-07.jpg         # Ilustraciones técnicas por bloque semestral
 ├── shared/
 │   ├── iso-core.js                      # Motor SVG isométrico 3D, zoom, Rayos X y render 60 FPS
-│   ├── lab-shell.css                    # Tokens Claro/Oscuro, barra lateral y diseño responsivo
+│   ├── lab-shell.css                    # Sistema visual IND·LAB (Marfil/Grafito/Esmeralda + Dark)
 │   └── lab-shell.js                     # Temario lateral con buscador, stepper paso a paso y quiz
 ├── semestre-01-02/
 │   ├── 01-dop-cursograma.html
