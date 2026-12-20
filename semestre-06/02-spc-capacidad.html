@@ -231,8 +231,15 @@
         };
       });
 
+      const PART_Z = [-1.45, 0.35, 1.65, -0.55, 0.95];
+      const partDiams = PART_Z.map((z, k) => {
+        const spBias = (specialOn && k >= 2) ? 3.2 * SE : 0;
+        return T_NOM + shift + z * procSig + spBias;
+      });
+      const partBad = partDiams.map(d => d > USL + 1e-9 || d < LSL - 1e-9);
+
       const oocCount = subgroups.filter(g => g.outOfControl).length;
-      const rejectMode = ppm > 2000 || specialOn;
+      const rejectMode = specialOn || partBad.some(Boolean);
       const capable = !specialOn && Cpk >= 1.33 - 1e-6;
 
       let statusText = 'CONTROL';
@@ -253,6 +260,8 @@
         procSig,
         tol,
         specialOn,
+        partDiams,
+        partBad,
         mu,
         LSL,
         USL,
@@ -378,13 +387,19 @@
       const yLsl = mapSpecY(spc.LSL);
       const yUsl = mapSpecY(spc.USL);
       const yMu  = mapSpecY(spc.mu);
+      const yDisp0 = mapSpecY(spc.mu - 3 * spc.procSig);
+      const yDisp1 = mapSpecY(spc.mu + 3 * spc.procSig);
       const inSpec = Math.abs(spc.shift) <= spc.tol + 1e-6;
+      const sigmaInSpec = (spc.mu - 3 * spc.procSig >= spc.LSL - 1e-6) && (spc.mu + 3 * spc.procSig <= spc.USL + 1e-6);
 
       let s = '';
       // Cuerpo de la regla graduada
       s += box(xCenter - 1.4, y0, z0, xCenter + 1.4, y1, z1, CERAMIC, toneI, 0.75);
       // Zona verde aceptable [LSL, USL] en la cara superior y delantera
       s += box(xCenter - 1.48, Math.min(yLsl, yUsl), z0 + 0.6, xCenter + 1.48, Math.max(yLsl, yUsl), z1 + 0.12, M_PCB, toneI, 0.5);
+      // Barra móvil de dispersión del proceso (μ ± 3σ)
+      const dispMat = sigmaInSpec ? M_AMBER : M_REJECT;
+      s += box(xCenter - 1.15, Math.min(yDisp0, yDisp1), z0 + 0.85, xCenter + 1.15, Math.max(yDisp0, yDisp1), z1 + 0.35, dispMat, toneI, 0.55);
       // Tope rojo LSL y tope rojo USL
       s += box(xCenter - 1.75, yLsl - 0.75, z0 - 0.3, xCenter + 1.75, yLsl + 0.75, z1 + 0.6, M_REJECT, toneI, 0.7);
       s += box(xCenter - 1.75, yUsl - 0.75, z0 - 0.3, xCenter + 1.75, yUsl + 0.75, z1 + 0.6, M_REJECT, toneI, 0.7);
@@ -726,7 +741,7 @@
       const k = ease(st.xr || 0);
       const spc = computeSPC(st);
       const pt = st.pulseT || 0;
-      const slideX = pt > 0 ? Math.sin(pt * Math.PI) * 2.2 : 0;
+      const slideX = pt > 0 ? ease(pt) * 2.6 : 0;
 
       let s = '';
       // 1. Plataforma de madera
@@ -793,7 +808,7 @@
       });
 
       // Doble haz láser dentro del arco (dividido para no traslapar con la pieza #3 bajo medición)
-      const beamCol = spc.rejectMode ? '#e2483d' : '#43c25c';
+      const beamCol = (spc.partBad[2] || spc.rejectMode) ? '#e2483d' : '#43c25c';
       const beamAlpha = 0.35 + 0.55 * k;
       const beamStroke = 1.2 + 0.9 * k;
       parts.push({
@@ -809,28 +824,28 @@
         svg: `<g opacity="${f(beamAlpha)}"><path d="${pd([[47, 32, 35.8], [47, 32, 23.4]], false)}" stroke="${beamCol}" stroke-width="${f(beamStroke)}" stroke-linecap="round"/></g>`
       });
 
-      // Cilindros mecanizados n=5 en tránsito (tamaño refleja levemente shift)
-      const cylR = clampVal(2.85 + spc.shift * 1.4, 2.5, 3.2);
-      const cylRing = spc.rejectMode ? '#e2483d' : '#43c25c';
+      // Cilindros mecanizados n=5 en tránsito (diámetro individual real = μ + z_k·σ)
+      const radOf = k => clampVal(2.85 + (spc.partDiams[k] - T_NOM) * 2.1, 2.25, 3.45);
+      const ringOf = k => spc.partBad[k] ? '#e2483d' : '#43c25c';
 
       // Pieza #1 entrando por izquierda
       const c1x = 16 + slideX;
       parts.push({
-        box: [[c1x - 3.2, 28.6, 14], [c1x + 3.2, 35.4, 22]],
-        svg: renderPartCyl(c1x, 32, 14, cylR, 7.2, M_STEEL)
+        box: [[c1x - 3.6, 28.4, 14], [c1x + 3.6, 35.6, 22]],
+        svg: renderPartCyl(c1x, 32, 14, radOf(0), 7.2, M_STEEL, ringOf(0))
       });
 
       // Pieza #2 aproximándose al arco
       const c2x = 30 + slideX;
       parts.push({
-        box: [[c2x - 3.2, 28.6, 14], [c2x + 3.2, 35.4, 22]],
-        svg: renderPartCyl(c2x, 32, 14, cylR, 7.2, M_STEEL)
+        box: [[c2x - 3.6, 28.4, 14], [c2x + 3.6, 35.6, 22]],
+        svg: renderPartCyl(c2x, 32, 14, radOf(1), 7.2, M_STEEL, ringOf(1))
       });
 
-      // Pieza #3 justo bajo el Arco Micrómetro Láser (medida 50 + shift)
+      // Pieza #3 justo bajo el Arco Micrómetro Láser
       parts.push({
-        box: [[43.6, 28.6, 14], [50.4, 35.4, 22.8]],
-        svg: renderPartCyl(47, 32, 14, cylR, 7.8, M_BRASS, cylRing)
+        box: [[43.4, 28.4, 14], [50.6, 35.6, 22.8]],
+        svg: renderPartCyl(47, 32, 14, radOf(2), 7.8, M_BRASS, (spc.partBad[2] || spc.rejectMode) ? '#e2483d' : '#43c25c')
       });
 
       // Actuador neumático detrás de la banda (x=60..73, y=15..24)
@@ -848,27 +863,27 @@
       // Pieza #4 después del desviador (disjunta de la pala en ambos modos)
       if (spc.rejectMode) {
         parts.push({
-          box: [[69.6, 34.4, 14], [75.8, 39.8, 22]],
-          svg: renderPartCyl(72.7, 37.1, 14, cylR, 7.2, M_BRASS, '#e2483d')
+          box: [[69.4, 34.4, 14], [76.0, 40.0, 22]],
+          svg: renderPartCyl(72.7, 37.1, 14, radOf(3), 7.2, M_BRASS, '#e2483d')
         });
       } else {
         const c4x = 72 + slideX * 0.6;
         parts.push({
-          box: [[c4x - 3.2, 28.6, 14], [c4x + 3.2, 35.4, 22]],
-          svg: renderPartCyl(c4x, 32, 14, cylR, 7.2, M_STEEL, '#43c25c')
+          box: [[c4x - 3.6, 28.4, 14], [c4x + 3.6, 35.6, 22]],
+          svg: renderPartCyl(c4x, 32, 14, radOf(3), 7.2, M_STEEL, ringOf(3))
         });
       }
 
       // Pieza #5 saliendo hacia lote aprobado o cayendo por la rampa de rechazo
       if (spc.rejectMode) {
         parts.push({
-          box: [[68, 40.3, 13.0], [74.2, 46.5, 20.6]],
-          svg: renderPartCyl(71.1, 43.4, 13.0, cylR * 0.92, 6.8, M_BRASS, '#e2483d')
+          box: [[67.8, 40.3, 13.0], [74.4, 46.5, 20.6]],
+          svg: renderPartCyl(71.1, 43.4, 13.0, radOf(4) * 0.92, 6.8, M_BRASS, '#e2483d')
         });
       } else {
         parts.push({
-          box: [[78.5, 28.6, 14], [85.2, 35.4, 22]],
-          svg: renderPartCyl(81.8, 32, 14, cylR, 7.2, M_STEEL, '#43c25c')
+          box: [[78.3, 28.4, 14], [85.4, 35.6, 22]],
+          svg: renderPartCyl(81.8, 32, 14, radOf(4), 7.2, M_STEEL, ringOf(4))
         });
       }
 
@@ -923,13 +938,19 @@
         SE, CL, UCL, LCL, subgroups, oocCount
       } = spc;
 
-      /* ----- Panel Izquierdo (x: 12..366): Carta de Control X̄ ----- */
+      /* ----- Panel Izquierdo (x: 12..366): Carta de Control X̄ (anclada a T = 50.00) ----- */
       const lx0 = 54, lx1 = 310, lyTop = 58, lyBot = 204;
       const lyMid = (lyTop + lyBot) / 2; // 131
-      const yHalfSpan = Math.max(4.8 * SE, ...subgroups.map(g => Math.abs(g.mean - CL) + 0.45 * SE));
-      const mapYL = val => lyMid - ((val - CL) / yHalfSpan) * ((lyBot - lyTop) / 2);
+      const maxDev = Math.max(
+        0.30,
+        ...subgroups.map(g => Math.abs(g.mean - T_NOM) + 0.03),
+        Math.abs(UCL - T_NOM) + 0.025,
+        Math.abs(LCL - T_NOM) + 0.025
+      );
+      const mapYL = val => lyMid - ((val - T_NOM) / maxDev) * ((lyBot - lyTop) / 2);
       const mapXL = i0 => lx0 + 8 + (i0 / 19) * (lx1 - lx0 - 16);
 
+      const yT50L = mapYL(T_NOM);
       const yUCL = mapYL(UCL);
       const yCL  = mapYL(CL);
       const yLCL = mapYL(LCL);
@@ -1023,8 +1044,9 @@
           <!-- Banda de control [LCL, UCL] -->
           <rect x="${lx0}" y="${yUCL.toFixed(1)}" width="${lx1 - lx0}" height="${Math.max(1, yLCL - yUCL).toFixed(1)}" fill="#24573e" fill-opacity="0.06"/>
 
-          <!-- Eje Y izquierdo y líneas horizontales UCL / CL / LCL -->
+          <!-- Eje Y izquierdo y líneas horizontales UCL / CL / LCL / T=50 -->
           <line x1="${lx0}" y1="${lyTop}" x2="${lx0}" y2="${lyBot}" stroke="#231e16" stroke-width="1"/>
+          <line x1="${lx0}" y1="${yT50L.toFixed(1)}" x2="${lx1}" y2="${yT50L.toFixed(1)}" stroke="#857d6e" stroke-width="0.9" stroke-dasharray="2 3"/>
           <line x1="${lx0}" y1="${yUCL.toFixed(1)}" x2="${lx1}" y2="${yUCL.toFixed(1)}" stroke="#c23b2b" stroke-width="1.3" stroke-dasharray="5 3"/>
           <line x1="${lx0}" y1="${yCL.toFixed(1)}" x2="${lx1}" y2="${yCL.toFixed(1)}" stroke="#231e16" stroke-width="1.15"/>
           <line x1="${lx0}" y1="${yLCL.toFixed(1)}" x2="${lx1}" y2="${yLCL.toFixed(1)}" stroke="#c23b2b" stroke-width="1.3" stroke-dasharray="5 3"/>
@@ -1166,7 +1188,7 @@
             triggerInspectPulse(st, uiRef);
           },
           challengeTitle: 'Reto 1 · Centra el proceso',
-          challengeText: 'Elimina el descentrado llevando el desplazamiento a <code>|μ − 50| ≤ 0.02 mm</code> (puedes usar el deslizador o el botón <strong>Centrar proceso</strong>) hasta alcanzar <strong><code>Cpk ≥ 1.33</code></strong>.',
+          challengeText: 'Elimina el descentrado llevando el deslizador <strong>Desplazamiento de la media</strong> a <code>|μ − 50| ≤ 0.02 mm</code> hasta alcanzar <strong><code>Cpk ≥ 1.33</code></strong>.',
           check: st => {
             const spc = computeSPC(st);
             return Math.abs(spc.shift) <= 0.0205 && spc.Cpk >= 1.33 - 1e-6;
@@ -1181,7 +1203,7 @@
           title: 'Detectar causa especial en Carta X̄',
           summary: 'Cuando un factor externo irrumpe, la carta X̄ rompe UCL antes de inundar de chatarra el lote.',
           body: `
-            <p>Las <strong>causas comunes</strong> forman el ruido aleatorio estable dentro de <code>[LCL, UCL]</code>. Una <strong>causa especial</strong> (desgaste súbito, lote de material distinto, desajuste térmico) desplaza los promedios de subgrupo fuera de los límites de control.</p>
+            <p>Las <strong>causas comunes</strong> forman el ruido aleatorio estable dentro de <code>[LCL, UCL]</code>, donde <code>SE = σ / √n</code> es el error estándar de cada subgrupo de tamaño <code>n = 5</code> (<code>SE = σ / √5</code>). Una <strong>causa especial</strong> (desgaste súbito, lote de material distinto, desajuste térmico) desplaza los promedios de subgrupo fuera de los límites de control.</p>
             <p>Al activarse una causa especial, los subgrupos <code>#17..#20</code> escalan hasta <code>+4.3·SE</code> rompiendo <code>UCL</code>, el semáforo vira a rojo y el desviador neumático separa las piezas sospechosas.</p>
           `,
           buttonLabel: 'Restaurar carta limpia antes de inyectar falla',
@@ -1195,11 +1217,11 @@
           },
           challengeTitle: 'Reto 2 · Inyecta la causa especial e inspecciona por Rayos X',
           challengeText: 'Pulsa <strong>Inyectar / Quitar causa especial</strong> para ver los subgrupos <code>#17..#20</code> romper <code>UCL</code> y activa <strong>Rayos X</strong> para inspeccionar el doble haz láser, el solenoide del desviador y el sensor <code>n=5</code>.',
-          check: st => !!st.special_on && (st.xr || 0) >= 0.6,
+          check: st => !!st.special_on && ((st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5),
           feedback: st => {
             const spc = computeSPC(st);
-            const xrPct = Math.round((st.xr || 0) * 100);
-            return `Causa especial: ${spc.specialOn ? `Activa (${spc.oocCount} pts > UCL)` : 'Inactiva'} · Rayos X: ${xrPct}% (req. ≥ 60%)`;
+            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
+            return `Causa especial: ${spc.specialOn ? `Activa (${spc.oocCount} pts > UCL)` : 'Inactiva'} · Rayos X: ${xrOn ? 'activo ✓' : 'apagado'}`;
           }
         },
         {
@@ -1350,14 +1372,14 @@
         },
         {
           id: 'q3_causas',
-          q: 'Un operario observa un punto dentro de [LCL, UCL] ligeramente por encima de CL y reajusta el cero de la máquina en cada subgrupo. ¿Qué logra según Deming y el SPC?',
+          q: 'Un eje tiene especificación T = 50.00 ± 0.25 mm. Tras centrar la media en μ = 50.00 mm y calibrar la máquina a σ = 0.05 mm (sin causas especiales), ¿cuál es su índice real Cpk?',
           options: [
-            'Reduce el error estándar SE a la mitad inmediatamente.',
-            'Sobrecontrola ("tampering") ruido de causa común, aumentando en realidad la variabilidad total del proceso.',
-            'Elimina automáticamente cualquier causa especial futura.'
+            'Cpk = 0.83: el proceso es incapaz y generará ~1.2% de chatarra.',
+            'Cpk = 1.67: supera la exigencia estricta Cpk ≥ 1.50 sin requerir ajustes adicionales.',
+            'Cpk = 1.00: la banda 6σ coincide exactamente con la mitad de la tolerancia.'
           ],
           answer: 1,
-          explain: 'Ajustar el proceso ante variaciones aleatorias dentro de control (causas comunes) introduce un nuevo desplazamiento aleatorio y duplica la varianza efectiva (sobrecontrol o "tampering").'
+          explain: 'Cuando la media coincide con el nominal (μ = T = 50.00 mm), Cpk = Cp = 0.25 / (3 × 0.05) = 0.25 / 0.15 = 1.67 ≥ 1.50.'
         }
       ],
 
@@ -1470,12 +1492,12 @@
 
       buttons: [
         {
-          label: 'Centrar proceso (μ = 50.00)',
+          label: 'Ejecutar ciclo de inspección n=5',
           onClick: (st, uiRef) => {
-            st.shift = 0;
             triggerInspectPulse(st, uiRef);
             const spc = computeSPC(st);
-            uiRef.flash(`Proceso centrado en μ = 50.00 mm (Cpk = Cp = ${spc.Cpk.toFixed(2)})`);
+            const badCnt = spc.partBad.filter(Boolean).length;
+            uiRef.flash(`Muestra n=5 medida: Ø máx=${Math.max(...spc.partDiams).toFixed(2)} mm · ${badCnt} fuera de [LSL, USL]`);
           }
         },
         {
