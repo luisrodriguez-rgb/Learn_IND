@@ -187,7 +187,7 @@
 
       const vpnAt = (ratePct) => {
         const base = 1 + ratePct / 100;
-        if (!(base > 0.05)) return NaN;
+        if (!(base > 0.01)) return NaN;
         let total = -I0_k;
         for (let t = 1; t <= N_YEARS; t++) {
           total += fcK / Math.pow(base, t);
@@ -208,7 +208,7 @@
 
       let tirPct = null;
       if (fcK > 0) {
-        const lo = -45;
+        const lo = -95;
         const hi = 250;
         const fLo = vpnAt(lo);
         const fHi = vpnAt(hi);
@@ -412,11 +412,11 @@
         }
         if (vis([1, 0, 0])) {
           det += shape([[x1 + 0.14, 54, 5.2], [x1 + 0.14, 72, 5.2], [x1 + 0.14, 72, 8.9], [x1 + 0.14, 54, 8.9]], '#1d2a26', 0.8);
-          det += tx(x1 + 0.28, 63, 6.3, `CF $${fin.cfK.toFixed(0)}k`, 1.9, '#8af0ae', 800);
+          det += tx(x1 + 0.28, 63, 6.3, 'AÑO 0', 1.9, '#8af0ae', 800);
         }
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.14, 54, 5.2], [x0 - 0.14, 72, 5.2], [x0 - 0.14, 72, 8.9], [x0 - 0.14, 54, 8.9]], '#1d2a26', 0.8);
-          det += txNegX(x0 - 0.28, 63, 6.3, `CF $${fin.cfK.toFixed(0)}k`, 1.9, '#8af0ae', 800);
+          det += txNegX(x0 - 0.28, 63, 6.3, 'AÑO 0', 1.9, '#8af0ae', 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -439,47 +439,32 @@
       const bx0 = 14, bx1 = 38, by0 = 52, by1 = 74;
       const bodyPts = ptsOfBox(bx0, by0, zPedTop, bx1, by1, zBodyTop);
 
-      // Núcleo interno de costos (CF fijo $60k + CV variable cv_u*Q_u)
+      // Núcleo interno de activos de capital inicial (obra civil + maquinaria + montaje I₀)
       const innerSpan = zBodyTop - zPedTop - 1.4;
-      const cfShare = clampNum(fin.cfK / (fin.cfK + fin.cvTotK), 0.16, 0.55);
-      const cfH = clampNum(innerSpan * cfShare * 0.84, 2.8, innerSpan * 0.48);
-      const cvShare = clampNum(fin.cvTotK / 360, 0.16, 1.0);
-      const cvH = clampNum((innerSpan - cfH - 1.2) * (0.28 + 0.72 * cvShare), 2.8, innerSpan - cfH - 0.8);
-      const zCF0 = zPedTop + 0.5;
-      const zCF1 = zCF0 + cfH;
-      const zCV0 = zCF1 + 0.5;
-      const zCV1 = Math.min(zBodyTop - 0.6, zCV0 + cvH);
+      const baseH = clampNum(innerSpan * 0.36, 2.4, innerSpan * 0.44);
+      const machH = clampNum(innerSpan - baseH - 0.8, 2.6, innerSpan * 0.56);
+      const zCivil1 = zPedTop + 0.5 + baseH;
+      const zMach0 = zCivil1 + 0.5;
+      const zMach1 = Math.min(zBodyTop - 0.6, zMach0 + machH);
 
-      const renderInsideCosts = () => {
+      const renderInsideCapexAssets = () => {
         let ins = '';
-        // Bloque Costos Fijos ($60k/año) en ámbar
-        ins += box(17.5, 55.5, zCF0, 34.5, 70.5, zCF1, M_AMBER, toneI, 0.85);
-        if (vis([0, 1, 0]) && zCF1 - zCF0 >= 2.6) {
-          ins += txY(26, 70.64, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
+        // Bloque inferior: Obra civil / Nave ($40% de I₀)
+        ins += box(17.5, 55.5, zPedTop + 0.5, 34.5, 70.5, zCivil1, M_STEEL, toneI, 0.85);
+        if (vis([0, 1, 0]) && baseH >= 2.4) {
+          ins += txY(26, 70.64, zPedTop + 0.5 + baseH * 0.35, `NAVE 40%`, 1.75, INK, 800);
         }
-        if (vis([1, 0, 0]) && zCF1 - zCF0 >= 2.6) {
-          ins += tx(34.64, 63, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
+        if (vis([1, 0, 0]) && baseH >= 2.4) {
+          ins += tx(34.64, 63, zPedTop + 0.5 + baseH * 0.35, `NAVE 40%`, 1.75, INK, 800);
         }
-        if (vis([0, -1, 0]) && zCF1 - zCF0 >= 2.6) {
-          ins += txNegY(26, 55.36, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
-        }
-        if (vis([-1, 0, 0]) && zCF1 - zCF0 >= 2.6) {
-          ins += txNegX(17.36, 63, zCF0 + (zCF1 - zCF0) * 0.3, `CF $${fin.cfK.toFixed(0)}k`, 1.85, INK, 800);
-        }
-        // Bloque Costos Variables (cv_u * Q_u) en tomate
-        if (zCV1 > zCV0 + 0.6) {
-          ins += box(18.5, 56.5, zCV0, 33.5, 69.5, zCV1, M_TOMATO, toneI, 0.85);
-          if (vis([0, 1, 0]) && zCV1 - zCV0 >= 2.6) {
-            ins += txY(26, 69.64, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
+        // Bloque superior: Maquinaria & Montaje ($60% de I₀)
+        if (zMach1 > zMach0 + 0.6) {
+          ins += box(18.5, 56.5, zMach0, 33.5, 69.5, zMach1, M_AMBER, toneI, 0.85);
+          if (vis([0, 1, 0]) && zMach1 - zMach0 >= 2.4) {
+            ins += txY(26, 69.64, zMach0 + (zMach1 - zMach0) * 0.35, `CAPEX $${fin.I0_k}k`, 1.8, INK, 800);
           }
-          if (vis([1, 0, 0]) && zCV1 - zCV0 >= 2.6) {
-            ins += tx(33.64, 63, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
-          }
-          if (vis([0, -1, 0]) && zCV1 - zCV0 >= 2.6) {
-            ins += txNegY(26, 56.36, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
-          }
-          if (vis([-1, 0, 0]) && zCV1 - zCV0 >= 2.6) {
-            ins += txNegX(18.36, 63, zCV0 + (zCV1 - zCV0) * 0.3, `CV $${fin.cvTotK.toFixed(0)}k`, 1.8, '#fbfaf3', 800);
+          if (vis([1, 0, 0]) && zMach1 - zMach0 >= 2.4) {
+            ins += tx(33.64, 63, zMach0 + (zMach1 - zMach0) * 0.35, `I₀ $${fin.I0_k}k`, 1.8, INK, 800);
           }
         }
         return ins;
@@ -516,7 +501,7 @@
       } else {
         const nearA = 1 - 0.78 * k;
         out += boxFarFaces(bx0, by0, zPedTop, bx1, by1, zBodyTop, CERAMIC, 0.42 * k);
-        out += `<g opacity="${f(k)}">${renderInsideCosts()}</g>`;
+        out += `<g opacity="${f(k)}">${renderInsideCapexAssets()}</g>`;
         out += `<g opacity="${f(nearA)}">${box(bx0, by0, zPedTop, bx1, by1, zBodyTop, CERAMIC, tone, 0.9)}</g>`;
         out += renderExteriorDecals(nearA);
         out += hullInk(bodyPts, 1.7);
@@ -659,9 +644,14 @@
           out += `<g opacity="${f(cOp)}">`;
           out += box(cx - 2.9, cy - 2.9, zZero, cx + 2.9, cy + 2.9, zPV, coreMat, toneI, 0.85);
           out += `</g>`;
-          // Tapa superior del núcleo VP + lectura en Rayos X o normal
-          if (k > 0.06 && vis([0, 0, 1])) {
-            out += txTop(cx, cy, zPV + 0.25, `${Math.round(discFactor * 100)}%`, 1.8, INK, 800);
+          // Tapa superior del núcleo VP en Rayos X (o en cara frontal si zPV queda pegado a tapa Yt)
+          if (k > 0.06) {
+            const pctStr = `${Math.round(discFactor * 100)}%`;
+            if (zNom - zPV >= 3.2 && vis([0, 0, 1])) {
+              out += txTop(cx, cy, zPV + 0.25, pctStr, 1.8, INK, 800);
+            } else if (vis([0, 1, 0]) && hPV >= 3.0) {
+              out += txY(cx, cy + 3.02, zZero + hPV * 0.45, pctStr, 1.65, '#fbfaf3', 800);
+            }
           }
         }
 
@@ -1015,7 +1005,7 @@
       const zY4PV = fin.fcK > 0 ? 16.6 + hNom / Math.pow(1 + fin.wacc / 100, 4) : 13.0;
 
       const items = k > 0.6 ? [
-        { at: [26, 63, (10 + zCapTop) * 0.5], text: 'COSTOS CF + CV', on: fin.cv_u <= 60 },
+        { at: [26, 63, (10 + zCapTop) * 0.5], text: 'ACTIVOS CAPEX I0', on: fin.I0_k <= 200 },
         { at: [16, 28, zY1PV], text: 'DESCUENTO (1+R)^-T', on: fin.wacc >= 20 },
         { at: [74, 16, zY4PV], text: 'VALOR PRESENTE VP', on: fin.approved },
         { at: [91, 60, 10], text: 'TIR VS WACC', on: fin.tirPct !== null && fin.tirPct > fin.wacc },
@@ -1223,17 +1213,6 @@
           <text x="510" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">Costo Total</text>
           <text x="720" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="${opColor}">MC = $${fin.mc}/u</text>
         </svg>
-
-        <div class="vpn-check-strip">
-          <div class="vpn-check-pill ${fin.approved ? 'ok' : 'warn'}">
-            <strong>Criterio <span class="sym">VPN</span> y <span class="sym">TIR vs WACC</span></strong>
-            Σ VP = $${fin.sumPv.toFixed(1)}k vs CAPEX $${fin.I0_k}k → VPN = ${fmtSignedK(fin.vpn)} · TIR = ${fmtRate(fin.tirPct)} (${fin.tirPct !== null && fin.tirPct > fin.wacc ? '>' : '≤'} ${fin.wacc}% WACC)
-          </div>
-          <div class="vpn-check-pill">
-            <strong>Payback y Margen de Seguridad (<span class="sym">Q vs Q_pe</span>)</strong>
-            Q=${fmtInt(fin.Q_u)} u (${fin.peMarginPct >= 0 ? '+' : ''}${fin.peMarginPct.toFixed(0)}% vs Q_pe ${fin.qPe.toFixed(0)}u) · Simple: ${fin.simplePayback === null ? 'N/A' : fin.simplePayback.toFixed(2) + ' a'} · Desc.: ${fin.discPayback === null ? '> 5 a' : fin.discPayback.toFixed(2) + ' a'}
-          </div>
-        </div>
       `;
     }
 
@@ -1321,23 +1300,23 @@
           title: 'Margen de contribución y apalancamiento operativo',
           summary: 'Reducir el costo variable unitario eleva MC = P − CV, baja Q_pe y multiplica cada unidad vendida.',
           body: `
-            <p>Cuando <code>CV = $75/u</code>, el margen unitario es <code>MC = $45/u</code> y necesitas <strong><code>1,333 u/año</code></strong> solo para cubrir los costos fijos de <code>$60k</code>. Cada peso que ahorras en costo variable por unidad baja el punto de equilibrio y amplifica el flujo de caja anual.</p>
-            <p>Activa <strong>Rayos X</strong> y mira la Nave CAPEX: al bajar <code>CV</code>, el bloque rojo de costos variables se comprime respecto al costo fijo y las 5 torres crecen simultáneamente.</p>
+            <p>Cuando <code>CV = $75/u</code>, el margen unitario es <code>MC = $45/u</code> y necesitas <strong><code>1,333 u/año</code></strong> solo para cubrir los costos fijos de <code>$60k</code>. Cada peso que ahorras en costo variable baja el punto de equilibrio y multiplica el flujo libre anual.</p>
+            <p>Observa las torres <code>Año 1–5</code> y la gráfica derecha de Equilibrio: al bajar <code>CV</code>, el margen de contribución empuja todas las torres hacia arriba.</p>
           `,
           buttonLabel: 'Cargar costo variable alto (CV = $75/u, Q = 2,200)',
           apply: (st, uiRef) => {
             st.I0_k = 200; st.Q_u = 2200; st.cv_u = 75; st.wacc = 14; st.simPhase = null;
-            if (uiRef) uiRef.flash('CV=$75/u: Q_pe=1,333 u y VPN=-$66.1k. Reduce CV ≤ $60/u');
+            if (uiRef) uiRef.flash('CV=$75/u: Q_pe=1,333 u y VPN=-$66.1k. Baja CV a ≤ $55/u');
           },
           challengeTitle: 'Reto 2 · Apalanca el margen de contribución',
-          challengeText: 'Reduce el costo variable a <strong><code>CV ≤ $60/u</code></strong> para bajar el Punto de Equilibrio a <strong><code>Q_pe ≤ 1,050 u/año</code></strong> y alcanzar <strong><code>VPN ≥ $40k</code></strong>.',
+          challengeText: 'Reduce el costo variable a <strong><code>CV ≤ $55/u</code></strong> para bajar el Punto de Equilibrio a <strong><code>Q_pe ≤ 925 u/año</code></strong> y alcanzar <strong><code>VPN ≥ $60k</code></strong>.',
           check: st => {
             const fin = computeFinance(st);
-            return fin.cv_u <= 60 && fin.qPe <= 1050 && fin.vpn >= 40;
+            return fin.cv_u <= 55 && fin.qPe <= 925 && fin.vpn >= 60;
           },
           feedback: st => {
             const fin = computeFinance(st);
-            return `CV = $${fin.cv_u}/u (≤$60) · Q_pe = ${fin.qPe.toFixed(0)} u (≤1,050) · VPN = ${fmtSignedK(fin.vpn)} (≥+$40k)`;
+            return `CV = $${fin.cv_u}/u (≤$55) · Q_pe = ${fin.qPe.toFixed(0)} u (≤925) · VPN = ${fmtSignedK(fin.vpn)} (≥+$60k)`;
           },
         },
         {
@@ -1413,7 +1392,7 @@
             </div>
             <div class="formula-var">
               <strong>3. Tasa Interna de Retorno (TIR) donde VPN(TIR) = 0:</strong><br>
-              <code>TIR = ${fmtRate(fin.tirPct)}</code> vs. <code>WACC = ${fin.wacc}%</code> → <strong>${fin.approved ? 'APROBAR (TIR > WACC)' : 'RECHAZAR (TIR ≤ WACC)'}</strong>
+              <code>TIR = ${fin.fcK <= 0 ? 'FC ≤ 0 (sin retorno)' : fmtRate(fin.tirPct)}</code> vs. <code>WACC = ${fin.wacc}%</code> → <strong>${fin.approved ? 'APROBAR (TIR > WACC)' : 'RECHAZAR (TIR ≤ WACC)'}</strong>
             </div>
             <div class="formula-var">
               <strong>4. Brecha Nominal vs. Descontado:</strong><br>
@@ -1461,11 +1440,11 @@
       quiz: [
         {
           id: 'q1_pe_vs_vpn',
-          q: '¿Por qué un proyecto con ventas muy superiores al punto de equilibrio (Q > Q_pe) y flujos nominales acumulados mayores que la inversión puede resultar con VPN < 0?',
+          q: '¿Por qué un proyecto con ventas superiores al punto de equilibrio (Q > Q_pe) y suma nominal mayor a la inversión puede tener VPN < 0?',
           options: [
-            'Porque al descontar los flujos futuros al WACC (1 + r)⁻ᵗ, el valor presente de los años lejanos cae por debajo de la inversión inicial (TIR < WACC).',
-            'Porque el punto de equilibrio siempre ignora el precio unitario de venta.',
-            'Porque el VPN resta los costos fijos dos veces al final del quinto año.'
+            'Porque al descontar flujos al WACC (1 + r)⁻ᵗ el valor presente total cae por debajo de la inversión inicial I₀.',
+            'Porque el punto de equilibrio contable asume ventas crecientes al WACC en lugar de flujo constante.',
+            'Porque el cálculo del VPN descuenta el CAPEX inicial I₀ al quinto año de operación.'
           ],
           answer: 0,
           explain: 'El punto de equilibrio mide utilidad contable anual sin costo del capital. Cuando TIR < WACC, el descuento temporal reduce la suma de flujos futuros por debajo de I₀ y resulta VPN < 0.',
@@ -1483,11 +1462,11 @@
         },
         {
           id: 'q3_tir_crossing',
-          q: 'En la curva VPN(r), ¿qué representa exactamente la tasa donde la curva cruza el eje horizontal (VPN = 0) y cuál es la regla de decisión frente al WACC?',
+          q: 'En la curva VPN(r), ¿qué representa la tasa donde la curva cruza el eje horizontal (VPN = 0) y cuál es la regla frente al WACC?',
           options: [
-            'Representa el Payback simple; se aprueba cuando Payback > WACC.',
-            'Representa el costo fijo anual; se aprueba cuando Q_pe = 0.',
-            'Representa la TIR; para flujos convencionales se aprueba si TIR > WACC (lo cual garantiza VPN > 0).'
+            'Es el período de recuperación descontado; se aprueba cuando el WACC supera dicha tasa crítica.',
+            'Es el punto de equilibrio operativo anual; se aprueba siempre que el flujo nominal sea positivo.',
+            'Es la Tasa Interna de Retorno (TIR); para flujos convencionales se aprueba si TIR > WACC.'
           ],
           answer: 2,
           explain: 'Por definición, la TIR es la tasa de descuento r* donde VPN(r*) = 0. Como VPN(r) es decreciente para flujos convencionales (−I₀ seguido de FC > 0), exigir TIR > WACC equivale exactamente a VPN(WACC) > 0.',
@@ -1497,12 +1476,12 @@
       parts: [
         {
           badge: '01',
-          name: 'Nave CAPEX Año 0 (Inversión I₀ y Costos)',
-          role: 'Su altura escala con la inversión inicial CAPEX; en Rayos X expone el bloque fijo ($60k) y variable (CV·Q).',
+          name: 'Nave CAPEX Año 0 (Inversión I₀)',
+          role: 'Su altura escala únicamente con la inversión inicial I₀; en Rayos X expone la nave civil y maquinaria de capital.',
           focus: (st, uiRef) => {
             const fin = computeFinance(st);
             uiRef.camTo(58, 34);
-            uiRef.flash(`CAPEX Año 0: I₀ = -$${fin.I0_k}k · CF = $${fin.cfK.toFixed(0)}k + CV = $${fin.cvTotK.toFixed(0)}k/año`);
+            uiRef.flash(`CAPEX Año 0: inversión inicial I₀ = -$${fin.I0_k}k (desembolso único t = 0)`);
           },
         },
         {
@@ -1588,14 +1567,6 @@
           },
         },
         {
-          label: 'Escenario rentable (Q=2600, CV=$60)',
-          onClick: (st, uiRef) => {
-            st.I0_k = 200; st.Q_u = 2600; st.cv_u = 60; st.wacc = 14; st.simPhase = null;
-            const fin = computeFinance(st);
-            uiRef.flash(`Escenario rentable: VPN=${fmtSignedK(fin.vpn)} · TIR=${fmtRate(fin.tirPct)} (APROBAR)`);
-          },
-        },
-        {
           label: 'Estrés financiero (WACC 20%)',
           onClick: (st, uiRef) => {
             st.wacc = 20; st.simPhase = null;
@@ -1616,7 +1587,7 @@
       acts: {
         capex: (st, _el, uiRef) => {
           const fin = computeFinance(st);
-          uiRef.flash(`CAPEX Año 0: -$${fin.I0_k}k · CF=$${fin.cfK.toFixed(0)}k + CV=$${fin.cvTotK.toFixed(0)}k/año`);
+          uiRef.flash(`CAPEX Año 0: inversión inicial I₀ = -$${fin.I0_k}k (desembolso t = 0)`);
         },
         torres: (st, _el, uiRef) => {
           const fin = computeFinance(st);
@@ -1646,7 +1617,7 @@
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
       const fin = computeFinance(st);
-      return `Rayos X activo: Nave CAPEX ($${fin.cfK.toFixed(0)}k fijo + $${fin.cvTotK.toFixed(0)}k variable), bandas de descuento (1+${fin.wacc}%)⁻ᵗ en Año 1–5 y comparador interno TIR (${fmtRate(fin.tirPct)}) vs WACC (${fin.wacc}%).`;
+      return `Rayos X activo: Nave CAPEX Año 0 (I₀ = $${fin.I0_k}k), bandas de descuento (1+${fin.wacc}%)⁻ᵗ en Año 1–5 y comparador interno TIR (${fmtRate(fin.tirPct)}) vs WACC (${fin.wacc}%).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
 
     if (window.__lab) window.__lab.sync();
