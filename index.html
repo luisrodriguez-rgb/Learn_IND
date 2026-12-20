@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Aprende Ingeniería Industrial — Curso Interactivo 3D</title>
+  <title>IND·LAB — Ingeniería Industrial Interactiva 3D</title>
   <link rel="stylesheet" href="shared/lab-shell.css">
   <script>
     (function () {
@@ -22,7 +22,7 @@
       padding: 16px 26px 52px;
     }
 
-    /* ---------- Top Utility Bar ---------- */
+    /* ---------- Barra Superior ---------- */
     .home-topbar {
       display: flex;
       justify-content: space-between;
@@ -58,13 +58,13 @@
       background: var(--ui-surface-2);
     }
 
-    /* ---------- Hero Split (aprenderust.dev style) ---------- */
+    /* ---------- Hero Split (Taller Técnico Suizo) ---------- */
     .hero-split {
       display: grid;
-      grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
       gap: 32px;
       align-items: center;
-      margin-bottom: 36px;
+      margin-bottom: 38px;
     }
 
     .hero-badge {
@@ -88,19 +88,20 @@
       height: 22px;
       border-radius: 50%;
       object-fit: cover;
-      background: #fcfbf8;
+      background: #f6f5f0;
+      border: 1px solid var(--ui-brand-ring);
     }
 
     .hero-title {
       margin: 0 0 14px;
-      font-size: clamp(32px, 4.2vw, 50px);
+      font-size: clamp(32px, 4.1vw, 48px);
       font-weight: 900;
-      line-height: 1.03;
+      line-height: 1.04;
       letter-spacing: -.035em;
       color: var(--ui-ink);
     }
 
-    .hero-title .hl-rust {
+    .hero-title .hl-brand {
       color: var(--ui-brand);
     }
 
@@ -154,18 +155,18 @@
       gap: 8px;
       padding: 12px 18px;
       border-radius: 8px;
-      background: var(--ui-brand);
-      border: 1px solid var(--ui-brand-hover);
-      color: #fff;
+      background: var(--ui-brand-btn);
+      border: 1px solid var(--ui-brand-btn-hover);
+      color: #ffffff;
       text-decoration: none;
       font-weight: 800;
       font-size: 13.5px;
-      box-shadow: 0 4px 12px rgba(228, 77, 25, 0.25);
+      box-shadow: 0 4px 12px rgba(13, 110, 82, 0.22);
       transition: background .12s, transform .1s;
     }
 
     .cta-primary:hover {
-      background: var(--ui-brand-hover);
+      background: var(--ui-brand-btn-hover);
       transform: translateY(-1px);
     }
 
@@ -185,88 +186,125 @@
     }
 
     .cta-secondary:hover {
-      border-color: var(--ui-cobalt);
-      color: var(--ui-cobalt);
+      border-color: var(--ui-brand);
+      color: var(--ui-brand);
     }
 
-    /* Dark terminal preview frame (aprenderust.dev signature right side) */
-    .hero-terminal-wrap {
-      position: relative;
-      padding-top: 22px;
-    }
-
-    .hero-mascot-peek {
-      position: absolute;
-      right: 18px;
-      top: -8px;
-      width: 72px;
-      height: 72px;
-      object-fit: cover;
-      border-radius: 14px;
-      background: #fcfbf8;
-      border: 2px solid var(--ui-brand);
-      box-shadow: var(--ui-shadow-md);
-      z-index: 3;
-    }
-
-    .hero-terminal {
-      background: #161412;
-      border: 1px solid #2e2a25;
+    /* ---------- Lámina Maestra de Ingeniería ---------- */
+    .hero-plate-card {
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border-strong);
       border-radius: 12px;
       overflow: hidden;
       box-shadow: var(--ui-shadow-md);
     }
 
-    .hero-term-bar {
+    .hero-plate-bar {
       display: flex;
       align-items: center;
-      gap: 7px;
+      justify-content: space-between;
+      gap: 10px;
       padding: 10px 14px;
-      background: #201d1a;
-      border-bottom: 1px solid #2e2a25;
-    }
-
-    .hero-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-    }
-    .hero-dot.r { background: #ef4444; }
-    .hero-dot.y { background: #f59e0b; }
-    .hero-dot.g { background: #22c55e; }
-
-    .hero-term-title {
-      margin-left: 6px;
+      background: var(--ui-surface-2);
+      border-bottom: 1px solid var(--ui-border);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 11px;
-      color: #a8a29e;
+      font-weight: 800;
+      letter-spacing: .05em;
+      text-transform: uppercase;
     }
 
-    .hero-term-img-box {
-      background: #fcfbf8;
-      border-bottom: 1px solid #2e2a25;
+    .hero-plate-kicker {
+      color: var(--ui-ink);
     }
 
-    .hero-term-img {
+    .hero-plate-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--ui-brand-ink);
+      background: var(--ui-brand-soft);
+      border: 1px solid var(--ui-brand-ring);
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 10px;
+    }
+
+    .hero-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ui-brand);
+    }
+
+    .hero-plate-img-box {
+      background: #f6f5f0;
+      border-bottom: 1px solid var(--ui-console-border);
+    }
+
+    .hero-plate-img {
       width: 100%;
       aspect-ratio: 16 / 9;
       object-fit: cover;
       display: block;
     }
 
-    .hero-term-log {
-      padding: 12px 15px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11.5px;
-      line-height: 1.55;
-      color: #e7e5e4;
+    .hero-plate-foot {
+      background: var(--ui-console-bg);
+      color: var(--ui-console-ink);
+      padding: 11px 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
     }
 
-    .hero-term-log .cmd { color: #fb923c; font-weight: 700; }
-    .hero-term-log .ok { color: #4ade80; font-weight: 700; }
-    .hero-term-log .dim { color: #a8a29e; }
+    .hero-plate-specs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: var(--ui-console-ink);
+    }
 
-    /* ---------- Quick Actions ("Tu estudio, a tu ritmo") ---------- */
+    .hero-plate-specs span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hero-plate-specs strong {
+      color: var(--ui-console-accent);
+      font-weight: 800;
+    }
+
+    .hero-guide-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px 4px 4px;
+      border-radius: 8px;
+      background: var(--ui-console-bg-2);
+      border: 1px solid var(--ui-console-border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ui-console-ink);
+    }
+
+    .hero-guide-chip img {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: #f6f5f0;
+      border: 1px solid var(--ui-console-accent);
+    }
+
+    /* ---------- Accesos Rápidos ---------- */
     .quick-sec {
       margin-bottom: 40px;
     }
@@ -277,7 +315,7 @@
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: .09em;
-      color: var(--ui-cobalt);
+      color: var(--ui-brand-ink);
       margin-bottom: 4px;
     }
 
@@ -287,14 +325,6 @@
       font-weight: 900;
       letter-spacing: -.025em;
       color: var(--ui-ink);
-    }
-
-    .sec-heading .hl-blue {
-      color: var(--ui-cobalt);
-      text-decoration: underline;
-      text-decoration-color: var(--ui-brand);
-      text-decoration-thickness: 3px;
-      text-underline-offset: 4px;
     }
 
     .quick-grid {
@@ -334,17 +364,24 @@
     .quick-ico {
       width: 38px;
       height: 38px;
-      border-radius: 50%;
+      border-radius: 9px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
     }
 
-    .quick-ico.rust { background: var(--ui-brand-soft); color: var(--ui-brand); }
-    .quick-ico.blue { background: var(--ui-cobalt-soft); color: var(--ui-cobalt); }
-    .quick-ico.mint { background: var(--ui-ok-bg); color: var(--ui-ok); }
-    .quick-ico.dark { background: var(--ui-surface-3); color: var(--ui-ink); }
+    .quick-ico.brand {
+      background: var(--ui-brand-soft);
+      color: var(--ui-brand-ink);
+      border: 1px solid var(--ui-brand-ring);
+    }
+
+    .quick-ico.slate {
+      background: var(--ui-surface-2);
+      color: var(--ui-ink);
+      border: 1px solid var(--ui-border-strong);
+    }
 
     .quick-title {
       font-weight: 800;
@@ -362,11 +399,11 @@
     .quick-arrow {
       font-family: ui-monospace, Menlo, monospace;
       font-weight: 800;
-      color: var(--ui-cobalt);
+      color: var(--ui-brand);
       flex-shrink: 0;
     }
 
-    /* ---------- Formula Carousel (Prepuntaje Blueprint Style) ---------- */
+    /* ---------- Atlas de Fórmulas Clave (Tablero Grafito Técnico) ---------- */
     .formula-showcase {
       margin-bottom: 42px;
     }
@@ -397,20 +434,22 @@
     }
 
     .fc-arrow-btn:hover {
-      border-color: var(--ui-cobalt);
-      color: var(--ui-cobalt);
+      border-color: var(--ui-brand);
+      color: var(--ui-brand);
       transform: scale(1.06);
     }
 
-    .blueprint-card {
-      background: linear-gradient(135deg, #1652d8 0%, #0d3ba8 100%);
+    .formula-board {
+      background: linear-gradient(145deg, #14191f 0%, #1c242d 100%);
       background-image:
-        radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px),
-        linear-gradient(135deg, #1652d8 0%, #0d3ba8 100%);
-      background-size: 18px 18px, 100% 100%;
-      border-radius: 16px;
+        linear-gradient(to right, rgba(52, 211, 153, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(52, 211, 153, 0.06) 1px, transparent 1px),
+        linear-gradient(145deg, #14191f 0%, #1c242d 100%);
+      background-size: 20px 20px, 20px 20px, 100% 100%;
+      border: 1px solid #2b3642;
+      border-radius: 14px;
       padding: 26px 28px;
-      color: #ffffff;
+      color: #f1f3f5;
       display: grid;
       grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
       gap: 24px;
@@ -429,14 +468,15 @@
     }
 
     .bp-cat {
-      background: rgba(255, 255, 255, 0.15);
+      background: rgba(52, 211, 153, 0.14);
+      color: #a7f3d0;
       padding: 4px 10px;
-      border-radius: 99px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 6px;
+      border: 1px solid rgba(52, 211, 153, 0.3);
     }
 
     .bp-count {
-      opacity: .8;
+      color: #9aa5b4;
     }
 
     .bp-title {
@@ -444,12 +484,13 @@
       font-size: 22px;
       font-weight: 900;
       letter-spacing: -.02em;
+      color: #ffffff;
     }
 
     .bp-eq {
       font-family: Georgia, "Times New Roman", serif;
       font-style: italic;
-      font-size: 30px;
+      font-size: 29px;
       font-weight: 700;
       margin: 8px 0 16px;
       color: #ffffff;
@@ -466,49 +507,36 @@
       align-items: center;
       gap: 10px;
       font-size: 13px;
-      color: rgba(255, 255, 255, 0.92);
+      color: #d7e0e8;
     }
 
     .bp-var-sym {
       min-width: 34px;
       height: 24px;
-      padding: 0 6px;
-      border-radius: 99px;
-      background: rgba(12, 31, 90, 0.55);
-      border: 1px solid rgba(255, 255, 255, 0.26);
+      padding: 0 7px;
+      border-radius: 6px;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.28);
       font-family: ui-monospace, Menlo, monospace;
       font-weight: 800;
       font-size: 11.5px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: #fde68a;
+      color: #6ee7b7;
     }
 
     .bp-sketch-wrap {
-      position: relative;
-      background: #fcfbf9;
+      background: #f8f7f2;
       background-image:
-        linear-gradient(to right, rgba(22, 82, 216, 0.08) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(22, 82, 216, 0.08) 1px, transparent 1px);
+        linear-gradient(to right, rgba(13, 110, 82, 0.07) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(13, 110, 82, 0.07) 1px, transparent 1px);
       background-size: 16px 16px;
-      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
       padding: 14px;
-      color: #181614;
-      box-shadow: 0 10px 24px rgba(10, 22, 70, 0.35);
-      transform: rotate(-0.5deg);
-    }
-
-    .bp-tape {
-      position: absolute;
-      top: -8px;
-      left: 50%;
-      transform: translateX(-50%) rotate(-2deg);
-      width: 68px;
-      height: 16px;
-      background: rgba(244, 184, 41, 0.72);
-      border-radius: 2px;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+      color: #14191f;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
     }
 
     .bp-sketch-svg {
@@ -537,12 +565,12 @@
     }
 
     .bp-dot.active {
-      background: var(--ui-cobalt);
-      border-color: var(--ui-cobalt);
+      background: var(--ui-brand-btn);
+      border-color: var(--ui-brand-btn);
       color: #fff;
     }
 
-    /* Micro-check debajo de la tarjeta Blueprint */
+    /* Micro-check debajo del tablero de fórmulas */
     .bp-quiz-bar {
       margin-top: 16px;
       display: flex;
@@ -565,7 +593,8 @@
       width: 28px;
       height: 28px;
       border-radius: 50%;
-      background: #fcfbf8;
+      object-fit: cover;
+      background: #f6f5f0;
       border: 1.5px solid var(--ui-brand);
     }
 
@@ -590,7 +619,7 @@
     }
 
     .bp-opt-btn:hover {
-      border-color: var(--ui-cobalt);
+      border-color: var(--ui-brand);
       transform: translateY(-1px);
     }
 
@@ -612,18 +641,19 @@
       min-height: 20px;
     }
 
-    /* ---------- Banda 4 Pasos (Prepuntaje Blue Week Strip) ---------- */
-    .steps-banner {
-      background: linear-gradient(135deg, #161412 0%, #24201c 100%);
-      color: #f8f6f2;
-      border-radius: 16px;
+    /* ---------- Banda de 4 Pasos (Taller Técnico Suizo) ---------- */
+    .steps-band {
+      background: var(--ui-surface);
+      color: var(--ui-ink);
+      border: 1px solid var(--ui-border);
+      border-top: 3px solid var(--ui-brand);
+      border-radius: 14px;
       padding: 24px 26px;
       margin-bottom: 42px;
-      border: 1px solid #312c26;
-      box-shadow: var(--ui-shadow-md);
+      box-shadow: var(--ui-shadow-sm);
     }
 
-    .steps-banner-head {
+    .steps-band-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -631,71 +661,80 @@
       gap: 10px;
       margin-bottom: 18px;
       padding-bottom: 12px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      border-bottom: 1px solid var(--ui-border);
     }
 
-    .steps-banner-head h2 {
+    .steps-band-head h2 {
       margin: 0;
       font-size: 19px;
       font-weight: 900;
       letter-spacing: -.015em;
+      color: var(--ui-ink);
     }
 
-    .steps-banner-head span {
+    .steps-band-head span {
       font-family: ui-monospace, Menlo, monospace;
       font-size: 11px;
-      color: #fdba74;
-      font-weight: 700;
+      color: var(--ui-brand-ink);
+      font-weight: 800;
+      letter-spacing: .04em;
     }
 
     .steps-4grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 18px;
+      gap: 14px;
     }
 
     .step-col {
-      position: relative;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 8px;
-      padding: 12px 14px;
+      gap: 7px;
+      padding: 15px 16px;
       border-radius: 10px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: var(--ui-surface-2);
+      border: 1px solid var(--ui-border);
     }
 
-    .step-pill {
+    .step-head-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .step-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 20px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--ui-brand);
+    }
+
+    .step-tag {
       font-family: ui-monospace, Menlo, monospace;
       font-size: 10px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: .07em;
-      padding: 3px 8px;
-      border-radius: 99px;
+      color: var(--ui-muted);
     }
-
-    .step-pill.p1 { background: #e44d19; color: #fff; }
-    .step-pill.p2 { background: #3b82f6; color: #fff; }
-    .step-pill.p3 { background: #22c55e; color: #0b2414; }
-    .step-pill.p4 { background: #f59e0b; color: #241803; }
 
     .step-col h3 {
       margin: 0;
       font-size: 14.5px;
       font-weight: 800;
-      color: #fff;
+      color: var(--ui-ink);
     }
 
     .step-col p {
       margin: 0;
       font-size: 12.4px;
       line-height: 1.48;
-      color: #d6d3ce;
+      color: var(--ui-ink-soft);
     }
 
-    /* ---------- Semester Blocks with Nano Banana Artwork ---------- */
+    /* ---------- Bloques Semestrales ---------- */
     .sem-section {
       margin-bottom: 36px;
       border: 1px solid var(--ui-border);
@@ -724,7 +763,7 @@
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: .07em;
-      color: var(--ui-brand);
+      color: var(--ui-brand-ink);
       margin-bottom: 5px;
     }
 
@@ -771,7 +810,7 @@
       border-radius: 10px;
       overflow: hidden;
       border: 1px solid var(--ui-border-strong);
-      background: #fcfbf8;
+      background: #f6f5f0;
       box-shadow: var(--ui-shadow-sm);
     }
 
@@ -780,6 +819,7 @@
       aspect-ratio: 16 / 9;
       object-fit: cover;
       display: block;
+      filter: saturate(0.84) contrast(1.03);
     }
 
     .plates-grid {
@@ -827,8 +867,8 @@
       height: 28px;
       border-radius: 7px;
       background: var(--ui-brand-soft);
-      color: var(--ui-brand);
-      border: 1px solid rgba(228, 77, 25, 0.22);
+      color: var(--ui-brand-ink);
+      border: 1px solid var(--ui-brand-ring);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -857,7 +897,7 @@
 
     .plate-prog.done {
       background: var(--ui-ok-bg);
-      border-color: rgba(21, 128, 61, 0.35);
+      border-color: var(--ui-brand-ring);
       color: var(--ui-ok);
     }
 
@@ -909,7 +949,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px;
       font-weight: 800;
-      color: var(--ui-brand);
+      color: var(--ui-brand-ink);
     }
 
     .plate:hover .plate-cta span:first-child {
@@ -943,7 +983,7 @@
     @media (max-width: 1060px) {
       .hero-split { grid-template-columns: 1fr; gap: 22px; }
       .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .blueprint-card { grid-template-columns: 1fr; }
+      .formula-board { grid-template-columns: 1fr; }
       .steps-4grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sem-banner-head { grid-template-columns: 1fr; }
       .plates-grid { grid-template-columns: 1fr; }
@@ -957,7 +997,6 @@
       .steps-4grid { grid-template-columns: 1fr; }
       .formula-carousel-row { grid-template-columns: 1fr; }
       .fc-arrow-btn { display: none; }
-      .hero-mascot-peek { width: 54px; height: 54px; right: 10px; }
     }
   </style>
 </head>
@@ -991,23 +1030,23 @@
           explain: '18 s / 90 s = 0.20 → 20% de Valor Agregado; el 80% restante es desperdicio en colas y traslados.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Diagrama flujo ASME">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">FLUJO FÍSICO ASME</text>
-              <circle cx="42" cy="70" r="18" fill="#fdece6" stroke="#e44d19" stroke-width="2.2"/>
-              <text x="42" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#e44d19">○ VA</text>
-              <line x1="62" y1="70" x2="96" y2="70" stroke="#181614" stroke-width="1.8"/>
-              <polygon points="96,70 89,66 89,74" fill="#181614"/>
-              <rect x="98" y="54" width="36" height="32" rx="4" fill="#edf3ff" stroke="#1652d8" stroke-width="1.8"/>
-              <text x="116" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">D</text>
-              <line x1="136" y1="70" x2="170" y2="70" stroke="#181614" stroke-width="1.8"/>
-              <polygon points="170,70 163,66 163,74" fill="#181614"/>
-              <rect x="172" y="54" width="32" height="32" fill="#eaf6ee" stroke="#15803d" stroke-width="1.8"/>
-              <text x="188" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#15803d">□</text>
-              <line x1="206" y1="70" x2="234" y2="70" stroke="#181614" stroke-width="1.8"/>
-              <polygon points="234,70 227,66 227,74" fill="#181614"/>
-              <polygon points="238,56 266,56 252,84" fill="#f3f1ec" stroke="#181614" stroke-width="1.8"/>
-              <rect x="24" y="112" width="234" height="16" rx="3" fill="#e5e1d8"/>
-              <rect x="24" y="112" width="52" height="16" rx="3" fill="#e44d19"/>
-              <text x="141" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#181614">VA real (naranja) vs. Demoras y traslados (gris)</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">FLUJO FÍSICO ASME</text>
+              <circle cx="42" cy="70" r="18" fill="#e6f4ef" stroke="#0d6e52" stroke-width="2.2"/>
+              <text x="42" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#0d6e52">○ VA</text>
+              <line x1="62" y1="70" x2="96" y2="70" stroke="#14191f" stroke-width="1.8"/>
+              <polygon points="96,70 89,66 89,74" fill="#14191f"/>
+              <rect x="98" y="54" width="36" height="32" rx="4" fill="#fceeed" stroke="#b43c2f" stroke-width="1.8"/>
+              <text x="116" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#b43c2f">D</text>
+              <line x1="136" y1="70" x2="170" y2="70" stroke="#14191f" stroke-width="1.8"/>
+              <polygon points="170,70 163,66 163,74" fill="#14191f"/>
+              <rect x="172" y="54" width="32" height="32" fill="#efede6" stroke="#14191f" stroke-width="1.8"/>
+              <text x="188" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">□</text>
+              <line x1="206" y1="70" x2="234" y2="70" stroke="#14191f" stroke-width="1.8"/>
+              <polygon points="234,70 227,66 227,74" fill="#14191f"/>
+              <polygon points="238,56 266,56 252,84" fill="#efede6" stroke="#5e6875" stroke-width="1.8"/>
+              <rect x="24" y="112" width="234" height="16" rx="3" fill="#dcd9cf"/>
+              <rect x="24" y="112" width="52" height="16" rx="3" fill="#0d6e52"/>
+              <text x="141" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#14191f">VA real (esmeralda) vs. Demoras y traslados (gris)</text>
             </svg>`
         },
         {
@@ -1026,12 +1065,12 @@
           explain: 'Como √16 = 4 frente a √4 = 2, dividir por 4 en lugar de 2 reduce σ/√n exactamente a la mitad.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Curvas Normal n=1 vs n=16">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">CONTRACCIÓN σ/√n</text>
-              <line x1="20" y1="122" x2="260" y2="122" stroke="#181614" stroke-width="1.5"/>
-              <path d="M24,121 C68,120 96,76 140,76 C184,76 212,120 256,121" fill="none" stroke="#9ca3b2" stroke-width="2" stroke-dasharray="4 3"/>
-              <path d="M78,121 C112,120 120,30 140,30 C160,30 168,120 202,121" fill="rgba(228,77,25,0.14)" stroke="#e44d19" stroke-width="2.4"/>
-              <line x1="140" y1="26" x2="140" y2="126" stroke="#1652d8" stroke-width="1.3" stroke-dasharray="3 2"/>
-              <text x="140" y="139" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#181614">μ (centro común) · rojo: n grande (σ/√n estrecho)</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">CONTRACCIÓN σ/√n</text>
+              <line x1="20" y1="122" x2="260" y2="122" stroke="#14191f" stroke-width="1.5"/>
+              <path d="M24,121 C68,120 96,76 140,76 C184,76 212,120 256,121" fill="none" stroke="#5e6875" stroke-width="2" stroke-dasharray="4 3"/>
+              <path d="M78,121 C112,120 120,30 140,30 C160,30 168,120 202,121" fill="rgba(13,110,82,0.14)" stroke="#0d6e52" stroke-width="2.4"/>
+              <line x1="140" y1="26" x2="140" y2="126" stroke="#14191f" stroke-width="1.3" stroke-dasharray="3 2"/>
+              <text x="140" y="139" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#14191f">μ común · esmeralda: n grande (σ/√n estrecho)</text>
             </svg>`
         },
         {
@@ -1050,14 +1089,14 @@
           explain: 'Por holgura complementaria, si sobra capacidad (holgura > 0), su precio sombra es cero.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Poligono factible">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">POLÍGONO FACTIBLE PL</text>
-              <line x1="36" y1="126" x2="246" y2="126" stroke="#181614" stroke-width="1.5"/>
-              <line x1="36" y1="30" x2="36" y2="126" stroke="#181614" stroke-width="1.5"/>
-              <polygon points="36,126 36,56 122,42 192,84 192,126" fill="rgba(22,82,216,0.16)" stroke="#1652d8" stroke-width="2"/>
-              <line x1="86" y1="26" x2="228" y2="112" stroke="#e44d19" stroke-width="1.8" stroke-dasharray="4 3"/>
-              <circle cx="122" cy="42" r="5" fill="#e44d19" stroke="#181614" stroke-width="1.5"/>
-              <text x="134" y="42" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#e44d19">Vértice Z*</text>
-              <text x="140" y="143" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#181614">El óptimo vive siempre en un vértice</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">POLÍGONO FACTIBLE PL</text>
+              <line x1="36" y1="126" x2="246" y2="126" stroke="#14191f" stroke-width="1.5"/>
+              <line x1="36" y1="30" x2="36" y2="126" stroke="#14191f" stroke-width="1.5"/>
+              <polygon points="36,126 36,56 122,42 192,84 192,126" fill="rgba(13,110,82,0.14)" stroke="#0d6e52" stroke-width="2"/>
+              <line x1="86" y1="26" x2="228" y2="112" stroke="#5e6875" stroke-width="1.8" stroke-dasharray="4 3"/>
+              <circle cx="122" cy="42" r="5" fill="#0d6e52" stroke="#14191f" stroke-width="1.5"/>
+              <text x="134" y="42" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#0d6e52">Vértice Z*</text>
+              <text x="140" y="143" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#14191f">El óptimo vive siempre en un vértice</text>
             </svg>`
         },
         {
@@ -1076,14 +1115,14 @@
           explain: 'Un Cp alto demuestra poca dispersión σ; ajustar el centrado μ acerca Cpk a 1.60.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Cp vs Cpk descentrado">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">ESPECIFICACIÓN vs. CENTRADO</text>
-              <line x1="48" y1="34" x2="48" y2="124" stroke="#181614" stroke-width="2"/>
-              <line x1="232" y1="34" x2="232" y2="124" stroke="#181614" stroke-width="2"/>
-              <text x="48" y="30" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#181614">LSL</text>
-              <text x="232" y="30" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#181614">USL</text>
-              <path d="M120,122 C146,120 158,40 184,40 C210,40 222,120 248,122" fill="rgba(228,77,25,0.16)" stroke="#e44d19" stroke-width="2.2"/>
-              <line x1="24" y1="122" x2="260" y2="122" stroke="#181614" stroke-width="1.4"/>
-              <text x="184" y="139" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#e44d19">Descentrado → Cpk bajo aunque Cp sea alto</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">ESPECIFICACIÓN vs. CENTRADO</text>
+              <line x1="48" y1="34" x2="48" y2="124" stroke="#14191f" stroke-width="2"/>
+              <line x1="232" y1="34" x2="232" y2="124" stroke="#14191f" stroke-width="2"/>
+              <text x="48" y="30" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#14191f">LSL</text>
+              <text x="232" y="30" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#14191f">USL</text>
+              <path d="M120,122 C146,120 158,40 184,40 C210,40 222,120 248,122" fill="rgba(180,60,47,0.14)" stroke="#b43c2f" stroke-width="2.2"/>
+              <line x1="24" y1="122" x2="260" y2="122" stroke="#14191f" stroke-width="1.4"/>
+              <text x="184" y="139" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#b43c2f">Descentrado → Cpk bajo aunque Cp sea alto</text>
             </svg>`
         },
         {
@@ -1102,14 +1141,14 @@
           explain: 'CT = WIP / TH: si TH no puede subir porque el cuello está al 100%, más WIP solo infla el tiempo de espera.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Cuello de botella TOC">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">TEORÍA DE RESTRICCIONES (DBR)</text>
-              <rect x="26" y="54" width="46" height="44" rx="5" fill="#edf3ff" stroke="#1652d8" stroke-width="1.8"/>
-              <rect x="86" y="64" width="18" height="24" rx="3" fill="#fdece6" stroke="#e44d19" stroke-width="1.8"/>
-              <rect x="118" y="46" width="52" height="58" rx="6" fill="#fdece6" stroke="#e44d19" stroke-width="2.4"/>
-              <text x="144" y="79" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#e44d19">CUELLO</text>
-              <rect x="194" y="54" width="52" height="44" rx="5" fill="#eaf6ee" stroke="#15803d" stroke-width="1.8"/>
-              <path d="M144,44 C100,26 60,26 49,52" fill="none" stroke="#15803d" stroke-width="1.8" stroke-dasharray="4 2"/>
-              <text x="140" y="136" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="700" fill="#181614">Cuerda DBR ata liberación al ritmo del cuello</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">TEORÍA DE RESTRICCIONES (DBR)</text>
+              <rect x="26" y="54" width="46" height="44" rx="5" fill="#efede6" stroke="#14191f" stroke-width="1.8"/>
+              <rect x="86" y="64" width="18" height="24" rx="3" fill="#fceeed" stroke="#b43c2f" stroke-width="1.8"/>
+              <rect x="118" y="46" width="52" height="58" rx="6" fill="#fceeed" stroke="#b43c2f" stroke-width="2.4"/>
+              <text x="144" y="79" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#b43c2f">CUELLO</text>
+              <rect x="194" y="54" width="52" height="44" rx="5" fill="#e6f4ef" stroke="#0d6e52" stroke-width="1.8"/>
+              <path d="M144,44 C100,26 60,26 49,52" fill="none" stroke="#0d6e52" stroke-width="1.8" stroke-dasharray="4 2"/>
+              <text x="140" y="136" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.2" font-weight="700" fill="#14191f">Cuerda DBR ata liberación al ritmo del cuello</text>
             </svg>`
         },
         {
@@ -1128,15 +1167,15 @@
           explain: 'Porque D está dentro de la raíz cuadrada: √4 = 2. El EOQ crece por economías de escala cuadráticas.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Curvas EOQ">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">BALANZA ORDENAR vs. MANTENER</text>
-              <line x1="34" y1="122" x2="254" y2="122" stroke="#181614" stroke-width="1.5"/>
-              <line x1="34" y1="30" x2="34" y2="122" stroke="#181614" stroke-width="1.5"/>
-              <path d="M48,36 Q94,92 246,114" fill="none" stroke="#e44d19" stroke-width="2"/>
-              <line x1="34" y1="122" x2="244" y2="44" stroke="#1652d8" stroke-width="2"/>
-              <path d="M56,34 Q134,92 244,36" fill="none" stroke="#181614" stroke-width="2.2"/>
-              <circle cx="136" cy="83" r="4.5" fill="#15803d" stroke="#181614" stroke-width="1.4"/>
-              <line x1="136" y1="32" x2="136" y2="124" stroke="#15803d" stroke-width="1.2" stroke-dasharray="3 2"/>
-              <text x="136" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#15803d">EOQ*: Ordenar = Mantener</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">BALANZA ORDENAR vs. MANTENER</text>
+              <line x1="34" y1="122" x2="254" y2="122" stroke="#14191f" stroke-width="1.5"/>
+              <line x1="34" y1="30" x2="34" y2="122" stroke="#14191f" stroke-width="1.5"/>
+              <path d="M48,36 Q94,92 246,114" fill="none" stroke="#5e6875" stroke-width="2" stroke-dasharray="4 3"/>
+              <line x1="34" y1="122" x2="244" y2="44" stroke="#0d6e52" stroke-width="2"/>
+              <path d="M56,34 Q134,92 244,36" fill="none" stroke="#14191f" stroke-width="2.2"/>
+              <circle cx="136" cy="83" r="4.5" fill="#0d6e52" stroke="#14191f" stroke-width="1.4"/>
+              <line x1="136" y1="32" x2="136" y2="124" stroke="#0d6e52" stroke-width="1.2" stroke-dasharray="3 2"/>
+              <text x="136" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#0d6e52">EOQ*: Ordenar = Mantener</text>
             </svg>`
         },
         {
@@ -1155,20 +1194,20 @@
           explain: 'Cuando TIR < WACC, descontar los flujos al costo de capital arroja VPN negativo y destruye valor.',
           svg: `
             <svg class="bp-sketch-svg" viewBox="0 0 280 155" role="img" aria-label="Perfil VPN vs WACC">
-              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#1652d8">PERFIL VPN(r) Y CRUCE TIR</text>
-              <line x1="28" y1="78" x2="256" y2="78" stroke="#181614" stroke-width="1.3" stroke-dasharray="3 2"/>
-              <line x1="36" y1="28" x2="36" y2="128" stroke="#181614" stroke-width="1.5"/>
-              <path d="M36,34 Q120,76 248,116" fill="none" stroke="#181614" stroke-width="2.4"/>
-              <circle cx="118" cy="78" r="4.5" fill="#f59e0b" stroke="#181614" stroke-width="1.4"/>
-              <circle cx="168" cy="94" r="4.5" fill="#e44d19" stroke="#181614" stroke-width="1.4"/>
-              <text x="118" y="69" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#15803d">TIR</text>
-              <text x="176" y="108" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#e44d19">WACC &gt; TIR</text>
-              <text x="140" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#181614">Valor económico real = VPN &gt; 0</text>
+              <text x="14" y="20" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#14191f">PERFIL VPN(r) Y CRUCE TIR</text>
+              <line x1="28" y1="78" x2="256" y2="78" stroke="#14191f" stroke-width="1.3" stroke-dasharray="3 2"/>
+              <line x1="36" y1="28" x2="36" y2="128" stroke="#14191f" stroke-width="1.5"/>
+              <path d="M36,34 Q120,76 248,116" fill="none" stroke="#14191f" stroke-width="2.4"/>
+              <circle cx="118" cy="78" r="4.5" fill="#0d6e52" stroke="#14191f" stroke-width="1.4"/>
+              <circle cx="168" cy="94" r="4.5" fill="#b43c2f" stroke="#14191f" stroke-width="1.4"/>
+              <text x="118" y="69" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#0d6e52">TIR</text>
+              <text x="176" y="108" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="800" fill="#b43c2f">WACC &gt; TIR</text>
+              <text x="140" y="142" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#14191f">Valor económico real = VPN &gt; 0</text>
             </svg>`
         }
       ];
 
-      let formulaIdx = 5; // Empieza en EOQ* o el semestre actual
+      let formulaIdx = 5;
       let quizAnswered = {};
 
       const shell = document.getElementById('home-shell');
@@ -1192,9 +1231,9 @@
               <div>
                 <div class="hero-badge">
                   <img src="assets/mascot-inge.png" alt="Inge">
-                  <span>Plataforma interactiva · 10 Semestres · 100% local (file://)</span>
+                  <span>Taller interactivo · Semestres 1–10 · 100% local</span>
                 </div>
-                <h1 class="hero-title">Aprende <span class="hl-rust">Ingeniería</span> Industrial desde cero</h1>
+                <h1 class="hero-title">Ingeniería Industrial, <span class="hl-brand">pieza por pieza.</span></h1>
                 <p class="hero-lead">
                   Domina procesos físicos, estadística, optimización, calidad, Lean, inventarios e Industria 4.0 con
                   <strong>máquinas 3D isométricas manipulables en 360°</strong>, corte <strong>Rayos X</strong>,
@@ -1210,39 +1249,40 @@
                   <a class="cta-primary" href="${g.nextHref}">
                     <span>${g.done > 0 ? 'Continuar: ' + g.nextTitle : 'Comenzar primera lámina'} →</span>
                   </a>
-                  <a class="cta-secondary" href="#formulas-section">Fórmulas para repasar</a>
+                  <a class="cta-secondary" href="#formulas-section">Atlas de fórmulas</a>
                   <a class="cta-secondary" href="#semesters-section">Explorar temario ↓</a>
                 </div>
               </div>
 
-              <div class="hero-terminal-wrap">
-                <img class="hero-mascot-peek" src="assets/mascot-inge.png" alt="Mascota Inge">
-                <div class="hero-terminal">
-                  <div class="hero-term-bar">
-                    <span class="hero-dot r"></span>
-                    <span class="hero-dot y"></span>
-                    <span class="hero-dot g"></span>
-                    <span class="hero-term-title">laboratorio-3d · planta-industrial.iso</span>
+              <div class="hero-plate-card">
+                <div class="hero-plate-bar">
+                  <span class="hero-plate-kicker">PLANTA MAESTRA · ISOMÉTRICA 3D</span>
+                  <span class="hero-plate-status"><span class="hero-status-dot"></span>21 LÁMINAS ACTIVAS</span>
+                </div>
+                <div class="hero-plate-img-box">
+                  <img class="hero-plate-img" src="assets/hero-industrial.jpg" alt="Estación industrial interactiva IND·LAB">
+                </div>
+                <div class="hero-plate-foot">
+                  <div class="hero-plate-specs">
+                    <span><strong>360°</strong> + Zoom</span>
+                    <span><strong>Rayos X</strong> interactivo</span>
+                    <span><strong>84</strong> retos locales</span>
                   </div>
-                  <div class="hero-term-img-box">
-                    <img class="hero-term-img" src="assets/hero-industrial.jpg" alt="Escena industrial interactiva">
-                  </div>
-                  <div class="hero-term-log">
-                    <div><span class="cmd">$ simular</span> --semestres 1..10 --colorfigures 3d --rayos-x</div>
-                    <div class="dim">Cargando 7 semestres · 21 máquinas interactivas · 84 retos</div>
-                    <div class="ok">Listo en navegador: gira en 360°, activa Rayos X y experimenta ✓</div>
+                  <div class="hero-guide-chip">
+                    <img src="assets/mascot-inge.png" alt="Guía Inge">
+                    <span>Guía Inge</span>
                   </div>
                 </div>
               </div>
             </section>
 
             <section class="quick-sec">
-              <div class="sec-eyebrow">Ruta personalizada</div>
-              <h2 class="sec-heading">Tu estudio, <span class="hl-blue">a tu ritmo.</span></h2>
+              <div class="sec-eyebrow">Inicio rápido</div>
+              <h2 class="sec-heading">Elige tu punto de entrada</h2>
               <div class="quick-grid">
                 <a class="quick-card" href="${g.nextHref}">
                   <div class="quick-left">
-                    <span class="quick-ico rust">${LS.UI_ICONS.play}</span>
+                    <span class="quick-ico brand">${LS.UI_ICONS.play}</span>
                     <div>
                       <div class="quick-title">${g.done > 0 ? 'Retomar siguiente lámina' : 'Empezar desde cero'}</div>
                       <div class="quick-sub">${g.nextTitle}</div>
@@ -1252,17 +1292,17 @@
                 </a>
                 <a class="quick-card" href="#formulas-section">
                   <div class="quick-left">
-                    <span class="quick-ico blue">${LS.UI_ICONS.sigma}</span>
+                    <span class="quick-ico slate">${LS.UI_ICONS.sigma}</span>
                     <div>
-                      <div class="quick-title">Fórmulas para repasar</div>
-                      <div class="quick-sub">7 ecuaciones clave con test rápido</div>
+                      <div class="quick-title">Atlas de fórmulas clave</div>
+                      <div class="quick-sub">7 ecuaciones con test rápido</div>
                     </div>
                   </div>
                   <span class="quick-arrow">→</span>
                 </a>
                 <a class="quick-card" href="semestre-09-10/03-automatizacion-plc-scada.html">
                   <div class="quick-left">
-                    <span class="quick-ico mint">${LS.UI_ICONS.bolt}</span>
+                    <span class="quick-ico brand">${LS.UI_ICONS.bolt}</span>
                     <div>
                       <div class="quick-title">Cierre Industria 4.0</div>
                       <div class="quick-sub">Fig. 21 · PLC, Ladder y SCADA</div>
@@ -1272,7 +1312,7 @@
                 </a>
                 <a class="quick-card" href="#semesters-section">
                   <div class="quick-left">
-                    <span class="quick-ico dark">${LS.UI_ICONS.target}</span>
+                    <span class="quick-ico slate">${LS.UI_ICONS.target}</span>
                     <div>
                       <div class="quick-title">Progreso global (${pct}%)</div>
                       <div class="quick-sub">${g.done}/${g.total} retos · ${g.completedLabs}/21 láminas</div>
@@ -1284,8 +1324,8 @@
             </section>
 
             <section class="formula-showcase" id="formulas-section">
-              <div class="sec-eyebrow">Repaso visual rápido</div>
-              <h2 class="sec-heading">Fórmulas para <span class="hl-blue">repasar</span></h2>
+              <div class="sec-eyebrow">Síntesis cuantitativa</div>
+              <h2 class="sec-heading">Atlas de fórmulas clave</h2>
               <div class="formula-carousel-row">
                 <button type="button" class="fc-arrow-btn" id="fc-prev" aria-label="Fórmula anterior">‹</button>
                 <div id="fc-stage"></div>
@@ -1295,29 +1335,41 @@
               <div class="bp-quiz-bar" id="fc-quiz"></div>
             </section>
 
-            <section class="steps-banner">
-              <div class="steps-banner-head">
+            <section class="steps-band">
+              <div class="steps-band-head">
                 <h2>Cómo dominas cada lámina en 4 pasos</h2>
                 <span>MÉTODO PRÁCTICO · CERO TEORÍA MUERTA</span>
               </div>
               <div class="steps-4grid">
                 <div class="step-col">
-                  <span class="step-pill p1">Paso 1 · Intuición</span>
+                  <div class="step-head-row">
+                    <span class="step-num">01</span>
+                    <span class="step-tag">Intuición</span>
+                  </div>
                   <h3>Entiende el principio</h3>
                   <p>Inge resume en un bloque claro qué variable manda y por qué importa en una planta real.</p>
                 </div>
                 <div class="step-col">
-                  <span class="step-pill p2">Paso 2 · 3D + Rayos X</span>
+                  <div class="step-head-row">
+                    <span class="step-num">02</span>
+                    <span class="step-tag">3D + Rayos X</span>
+                  </div>
                   <h3>Abre la máquina</h3>
                   <p>Gira en 360°, haz zoom, abre el corte Rayos X y observa cómo cambian los diagramas SVG al instante.</p>
                 </div>
                 <div class="step-col">
-                  <span class="step-pill p3">Paso 3 · Retos vivos</span>
+                  <div class="step-head-row">
+                    <span class="step-num">03</span>
+                    <span class="step-tag">Retos vivos</span>
+                  </div>
                   <h3>Cumple los 4 objetivos</h3>
                   <p>Mueve los sliders del experimento hasta alcanzar las metas de ingeniería y desbloquear cada paso.</p>
                 </div>
                 <div class="step-col">
-                  <span class="step-pill p4">Paso 4 · Pruébate</span>
+                  <div class="step-head-row">
+                    <span class="step-num">04</span>
+                    <span class="step-tag">Pruébate</span>
+                  </div>
                   <h3>Valida tu criterio</h3>
                   <p>Resuelve el cuestionario conceptual de cierre y guarda tu avance automáticamente en tu navegador.</p>
                 </div>
@@ -1329,8 +1381,8 @@
             </div>
 
             <section id="semesters-section">
-              <div class="sec-eyebrow">Malla curricular completa · Figs. 01–21</div>
-              <h2 class="sec-heading">Recorre los <span class="hl-blue">7 bloques semestrales</span></h2>
+              <div class="sec-eyebrow">Plan de estudios · Figs. 01–21</div>
+              <h2 class="sec-heading">Malla curricular · Semestres 1–10</h2>
               <div id="sem-cards-root">
                 ${LS.COURSE_SECTIONS.map((sec) => {
                   let secDone = 0;
@@ -1398,8 +1450,8 @@
             </section>
 
             <footer class="site-foot">
-              <span>Aprende Ingeniería Industrial · Semestres 1–10 completos (21 láminas · 84 retos) · 100% file://</span>
-              <span>Motor visual 3D Colorfigures (April Zhu, MIT) · Ilustraciones por Inge &amp; Nano Banana</span>
+              <span>IND·LAB · Ingeniería Industrial Interactiva · Semestres 1–10 (21 láminas · 84 retos) · 100% file://</span>
+              <span>Motor visual 3D Colorfigures (April Zhu, MIT) · Ilustraciones Nano Banana &amp; Inge</span>
             </footer>
           </div>
         </main>
@@ -1410,7 +1462,7 @@
       function renderCarousel() {
         const cur = FORMULAS[formulaIdx];
         document.getElementById('fc-stage').innerHTML = `
-          <div class="blueprint-card">
+          <div class="formula-board">
             <div>
               <div class="bp-meta">
                 <span class="bp-cat">${cur.sem}</span>
@@ -1428,7 +1480,6 @@
               </div>
             </div>
             <div class="bp-sketch-wrap">
-              <div class="bp-tape"></div>
               ${cur.svg}
             </div>
           </div>
