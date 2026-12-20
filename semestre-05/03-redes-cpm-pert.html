@@ -381,12 +381,16 @@
         const px0 = x0 + 0.9, px1 = x1 - 0.9;
         // Tubería superior: Pase hacia adelante (ES -> EF)
         ins += rod([px0, ym, 17.8], [px1, ym, 17.8], 0.95, M_AMBER, toneI, 0.7, 0.95, 12);
-        // Tubería inferior: Pase de regreso (LF -> LS)
-        ins += rod([px0, ym, 12.2], [px1, ym, 12.2], 0.9, M_TEAL, toneI, 0.7, 0.9, 12);
-        // Conectores verticales internos
-        if (px1 - px0 > 2.2) {
-          ins += rod([px0 + 0.7, ym, 12.2], [px0 + 0.7, ym, 17.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
-          ins += rod([px1 - 0.7, ym, 12.2], [px1 - 0.7, ym, 17.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+        if (item.ht === 0) {
+          // Crítica: Retorno (LS -> LF) coincide exactamente con [ES, EF]
+          ins += rod([px0, ym, 12.2], [px1, ym, 12.2], 0.9, M_TEAL, toneI, 0.7, 0.9, 12);
+          if (px1 - px0 > 2.2) {
+            ins += rod([px0 + 0.7, ym, 12.2], [px0 + 0.7, ym, 17.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+            ins += rod([px1 - 0.7, ym, 12.2], [px1 - 0.7, ym, 17.8], 0.65, M_BRASS, toneI, 0.6, 0.65, 10);
+          }
+        } else {
+          // Con holgura: marcar el extremo EF en bajante hacia el conducto desplazado LS->LF
+          ins += rod([px1 - 0.5, ym, 13.8], [px1 - 0.5, ym, 17.8], 0.60, M_BRASS, toneI, 0.6, 0.60, 10);
         }
         // Núcleo central de carga
         const coreMat = item.crit ? matOf('#e84930') : M_STEEL;
@@ -735,6 +739,31 @@
         }
       }
 
+      // Tuberías RETORNO (LS -> LF) desplazadas en Rayos X para actividades con HT > 0
+      if (k > 0.02) {
+        for (const item of cpm.items) {
+          if (item.ht <= 0) continue;
+          const [ly0, ly1] = LANE_Y[item.lane];
+          const isLead = item.code === 'B' || item.code === 'C';
+          const ryPipe = (ly0 + ly1) / 2 + (isLead ? -3.8 : 3.8);
+          const rx0 = geo.dayX(item.ls) + 0.8;
+          const rx1 = geo.dayX(item.lf) - 0.8;
+          const ex0 = geo.dayX(item.es) + 0.8;
+          if (rx1 > rx0 + 0.6) {
+            const retPipeSvg = `<g opacity="${f(k)}">`
+              + line([[ex0, ryPipe, 13.8], [rx0, ryPipe, 13.8]], 1.0, 'stroke-dasharray="2 2"').replace(INK, '#478b84')
+              + rod([rx0, ryPipe, 13.8], [rx1, ryPipe, 13.8], 0.85, M_TEAL, toneI, 0.7, 0.85, 10)
+              + rod([rx0 + 0.5, ryPipe, 12.6], [rx0 + 0.5, ryPipe, 15.0], 0.55, M_BRASS, toneI, 0.6, 0.55, 8)
+              + rod([rx1 - 0.5, ryPipe, 12.6], [rx1 - 0.5, ryPipe, 15.0], 0.55, M_BRASS, toneI, 0.6, 0.55, 8)
+              + `</g>`;
+            parts.push({
+              box: [[rx0, ryPipe - 0.9, 12.5], [rx1, ryPipe + 0.9, 15.1]],
+              svg: retPipeSvg
+            });
+          }
+        }
+      }
+
       // Pórtico móvil de progreso en 3 cajas disjuntas (torre trasera, torre delantera, puente superior)
       // 1) Torre trasera (y = 13.5..17.5, z = 11.2..30.5)
       const legBack = box(gx - 1.5, 13.8, 11.2, gx + 1.5, 17.2, 30.5, palMat, tone, 0.95)
@@ -884,18 +913,23 @@
           row += `<text x="${(bxEnd + 4).toFixed(1)}" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#8c2a19">${it.d}d</text>`;
         }
 
-        // Extensión de Holgura Total [EF, LF] si HT > 0
+        // Extensión de Holgura Total [EF, LF] y Holgura Libre [EF, EF+HL] si HT > 0
         if (it.ht > 0) {
           const sxEnd = mapGX(it.lf);
           const swSlack = Math.max(2, sxEnd - bxEnd);
           row += `<rect x="${bxEnd.toFixed(1)}" y="${ry + 2}" width="${swSlack.toFixed(1)}" height="14" rx="2" fill="#6a93bd" fill-opacity="0.18" stroke="#4c749e" stroke-width="1.2" stroke-dasharray="3 2"/>`;
-          if (swSlack >= 24) {
-            row += `<text x="${((bxEnd + sxEnd) / 2).toFixed(1)}" y="${ry + 11.8}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="800" fill="#2f5b88">+${it.ht}d</text>`;
+          if (it.hl > 0) {
+            const hxEnd = mapGX(it.ef + it.hl);
+            const hwFree = Math.max(2, hxEnd - bxEnd);
+            row += `<rect x="${bxEnd.toFixed(1)}" y="${ry + 3.5}" width="${hwFree.toFixed(1)}" height="11" rx="1.5" fill="#2e7d67" fill-opacity="0.34" stroke="#24573e" stroke-width="1"/>`;
           }
-          row += `<text x="688" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="800" fill="#2f5b88">HT=+${it.ht}d</text>`;
+          if (swSlack >= 24) {
+            row += `<text x="${((bxEnd + sxEnd) / 2).toFixed(1)}" y="${ry + 11.8}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#2f5b88">+${it.ht}d</text>`;
+          }
+          row += `<text x="688" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="#2f5b88">HT${it.ht}·HL${it.hl}</text>`;
         } else {
           // Etiqueta limpia al extremo derecho en columna reservada
-          row += `<text x="688" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#8c2a19">HT=0</text>`;
+          row += `<text x="688" y="${ry + 12}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#8c2a19">HT=0</text>`;
         }
         row += `</g>`;
         return row;
@@ -1020,19 +1054,19 @@
           title: 'Identificar la Ruta Crítica (HT = 0)',
           summary: 'La secuencia más larga de inicio a fin fija la duración mínima del proyecto.',
           body: `
-            <p>En una red AON, el <strong>pase hacia adelante</strong> (<code>ES</code>, <code>EF</code>) acumula tiempos tomando el máximo de las predecesoras en los puntos de convergencia (<code>F</code> espera tanto a <code>D</code> como a <code>E</code>).</p>
+            <p>En una <strong>red AON</strong> (<em>Activity-on-Node</em>, cada caja representa una actividad y las flechas indican precedencia), el <strong>pase hacia adelante</strong> (<code>ES</code>, <code>EF</code>) acumula tiempos tomando el máximo de las predecesoras en los puntos de convergencia (<code>F</code> espera tanto a <code>D</code> como a <code>E</code>).</p>
             <p>El <strong>pase hacia atrás</strong> (<code>LS</code>, <code>LF</code>) muestra qué tareas tienen holgura total <code>HT = LS − ES = 0</code>. En el caso base, <code>A–B–D–F</code> suma <strong>18 días</strong> sin un solo día de margen.</p>
           `,
           buttonLabel: 'Cargar caso base (18 días)',
           apply: (st, uiRef) => {
             simAnimId++;
             st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
-            st.dayCursor = 0; st.simActive = false; st.selectedAct = null;
+            st.dayCursor = 0; st.simActive = false; st.simRun = 0; st.selectedAct = null;
             if (uiRef) uiRef.setXR(false);
           },
           challengeTitle: 'Reto 1 · Recorre la ruta crítica',
-          challengeText: 'Pulsa <strong>Simular avance del proyecto</strong> en la maqueta 3D para que el pórtico recorra los <code>18 días</code> y observa en el Gantt y en 3D cómo <code>A–B–D–F</code> encadena bloques sin huecos.',
-          check: st => (st.simRun || 0) >= 1,
+          challengeText: 'Con las duraciones base (<strong><code>T = 18 días</code></strong>), pulsa <strong>Simular avance del proyecto</strong> en la maqueta 3D para que el pórtico recorra la ruta <code>A–B–D–F</code> de principio a fin.',
+          check: st => (st.simRun || 0) >= 1 && computeCPM(st).T === 18,
           feedback: st => {
             const cpm = computeCPM(st);
             return `Simulaciones ejecutadas: ${st.simRun || 0}/1 · Ruta crítica actual: ${cpm.cpLabel} (${cpm.T} d)`;
@@ -1070,17 +1104,17 @@
           summary: 'Un retraso que supera la holgura convierte a la rama alterna en cuello de botella.',
           body: `
             <p>La holgura total <code>HT = 4 d</code> indica el retraso máximo tolerable en <code>C</code> o <code>E</code> antes de atrasar el proyecto entero.</p>
-            <p>Activa <strong>Rayos X</strong> para ver las tuberías internas de ida/retorno y los amortiguadores de holgura; luego retrasa <code>E</code> en <code>+5 d</code> para observar cómo el canal libre desaparece de la rama inferior y salta a la superior.</p>
+            <p>Activa <strong>Rayos X</strong> para ver la tubería superior <code>ES/EF</code> frente al retorno inferior desplazado <code>LS/LF</code> y retrasa manualmente <strong>Cableado PLC (E)</strong> hasta agotar esa holgura.</p>
           `,
-          buttonLabel: 'Preparar vista Rayos X (caso base)',
+          buttonLabel: 'Cargar caso base para inspección (HT_E = 4 d)',
           apply: (st, uiRef) => {
             simAnimId++;
             st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
             st.dayCursor = 0; st.simActive = false; st.selectedAct = 'E';
-            if (uiRef) uiRef.setXR(true);
+            if (uiRef) uiRef.setXR(false);
           },
           challengeTitle: 'Reto 3 · Invierte la Ruta Crítica con Rayos X',
-          challengeText: 'Con <strong>Rayos X</strong> activado, sube <code>dE ≥ 8 d</code> (o pulsa <strong>Simular retraso en E (+5 d)</strong>) hasta que la rama eléctrica <code>A–C–E–F</code> se vuelva crítica (<code>HT_E = 0</code> y <code>HT_B &gt; 0</code>).',
+          challengeText: 'Activa <strong>Rayos X</strong> y aumenta la duración de <strong>Cableado PLC (<code>dE</code>)</strong> hasta superar la rama superior y volver crítica a <code>A–C–E–F</code> (<code>HT_E = 0</code> y <code>HT_B &gt; 0</code>).',
           check: st => {
             const cpm = computeCPM(st);
             return st.xr > 0.5 && cpm.ht.E === 0 && cpm.ht.B > 0;
@@ -1092,11 +1126,11 @@
         },
         {
           id: 'l4_crashing',
-          title: 'Reto de compresión (Crashing) a ≤ 15 días',
-          summary: 'Al acortar la ruta crítica, la rama paralela puede empatar y volverse crítica también.',
+          title: 'Reto de compresión (Crashing) a ≤ 13 días',
+          summary: 'Al acortar la ruta crítica, la rama paralela empata en 14 d y te obliga a comprimir ambas.',
           body: `
-            <p>Supón que Cimentación (<code>dA ≥ 4</code>) y Pruebas (<code>dF ≥ 3</code>) son inamovibles por fraguado y normativa. Necesitas entregar la planta en <strong>15 días o menos</strong>.</p>
-            <p>Si solo comprimes <code>B</code> al mínimo (<code>2 d</code>), <code>B+D</code> baja a <code>7 d</code>… ¡y empata con <code>C+E = 7 d</code>! A partir de ahí, seguir bajando <code>B</code> o <code>D</code> exige vigilar ambas ramas.</p>
+            <p>Supón que Cimentación (<code>dA ≥ 4</code>) y Pruebas (<code>dF ≥ 3</code>) son inamovibles por fraguado y normativa. Necesitas entregar la planta en <strong>13 días o menos</strong>.</p>
+            <p>Cuando comprimes <code>B+D</code> hasta <code>7 d</code>, empata con la rama eléctrica (<code>C+E = 7 d → T = 14 d</code>). Para bajar a <strong>13 días</strong>, ya no basta tocar una sola rama: debes comprimir ambas ramas paralelas.</p>
           `,
           buttonLabel: 'Cargar caso base para Crashing (18 d)',
           apply: (st, uiRef) => {
@@ -1105,15 +1139,15 @@
             st.dayCursor = 0; st.simActive = false; st.selectedAct = null;
             if (uiRef) uiRef.setXR(false);
           },
-          challengeTitle: 'Reto 4 · Meta T_proj ≤ 15 días',
-          challengeText: 'Manteniendo <code>dA ≥ 4 d</code> y <code>dF ≥ 3 d</code>, comprime las actividades necesarias hasta lograr <strong><code>T_proj ≤ 15 días</code></strong>.',
+          challengeTitle: 'Reto 4 · Meta T_proj ≤ 13 días (doble compresión)',
+          challengeText: 'Manteniendo <code>dA ≥ 4 d</code> y <code>dF ≥ 3 d</code>, supera el empate en 14 días comprimiendo ambas ramas paralelas hasta lograr <strong><code>T_proj ≤ 13 días</code></strong>.',
           check: st => {
             const cpm = computeCPM(st);
-            return st.dA >= 4 && st.dF >= 3 && cpm.T <= 15;
+            return st.dA >= 4 && st.dF >= 3 && cpm.T <= 13;
           },
           feedback: st => {
             const cpm = computeCPM(st);
-            return `T actual = ${cpm.T} d (meta ≤ 15 d) · dA=${st.dA}d (≥4), dF=${st.dF}d (≥3) · B+D=${cpm.lenTop}d vs C+E=${cpm.lenBot}d`;
+            return `T actual = ${cpm.T} d (meta ≤ 13 d) · dA=${st.dA}d (≥4), dF=${st.dF}d (≥3) · B+D=${cpm.lenTop}d vs C+E=${cpm.lenBot}d`;
           }
         }
       ],
@@ -1406,35 +1440,6 @@
         {
           label: 'Simular avance del proyecto',
           onClick: (st, uiRef) => startProjectSim(st, uiRef)
-        },
-        {
-          label: 'Comprimir ruta crítica (−2 d en B)',
-          onClick: (st, uiRef) => {
-            st.userInteracted = true;
-            if (st.dB <= 2) {
-              uiRef.flash('Estructura B ya está en mínimo (2 d) — prueba comprimir D o reiniciar');
-              return;
-            }
-            st.dB = Math.max(2, st.dB - 2);
-            const cpm = computeCPM(st);
-            if ((st.dayCursor || 0) > cpm.T) st.dayCursor = cpm.T;
-            st.selectedAct = 'B';
-            uiRef.flash(`B comprimida a ${st.dB} d → T_proj = ${cpm.T} d (${cpm.cpShort})`);
-          }
-        },
-        {
-          label: 'Simular retraso en E (+5 d)',
-          onClick: (st, uiRef) => {
-            st.userInteracted = true;
-            if (st.dE >= 9) {
-              uiRef.flash('Cableado E ya está en máximo (9 d)');
-              return;
-            }
-            st.dE = Math.min(9, st.dE + 5);
-            const cpm = computeCPM(st);
-            st.selectedAct = 'E';
-            uiRef.flash(`Retraso en E (${st.dE} d) → ${cpm.ht.E === 0 ? '¡Rama C–E ahora es crítica!' : `Aún HT=${cpm.ht.E}d`} · T=${cpm.T} d`);
-          }
         },
         {
           label: 'Reiniciar proyecto',
