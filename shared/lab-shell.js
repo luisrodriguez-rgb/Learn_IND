@@ -40,7 +40,7 @@
       fullTitle: 'Semestre 1–2 · Cómo funciona un proceso físico',
       question: '¿Qué entra, qué se transforma, cómo se mide y dónde se pierde el tiempo o el material?',
       banner: 'assets/sem-01.jpg',
-      accent: '#e44d19',
+      accent: '#0d6e52',
       items: [
         { id: 's1_01_dop', num: '01', shortTitle: 'DOP y Cursograma ASME', title: 'DOP y Cursograma de Procesos (ASME)', href: 'semestre-01-02/01-dop-cursograma.html', icon: 'flow', desc: 'Recorre una línea de manufactura con los 5 símbolos ASME y mide cuánto tiempo agrega valor real.', topics: 'Colorfigures 3D · Rayos X · % Valor Agregado' },
         { id: 's1_02_metrologia', num: '02', shortTitle: 'Metrología y Ajustes ISO', title: 'Metrología, Pie de Rey y Ajustes ISO', href: 'semestre-01-02/02-metrologia-tolerancias.html', icon: 'gauge', desc: 'Mide ejes y agujeros con calibrador 3D y visualiza juego, transición e interferencia.', topics: 'Nonio 0.05 mm · Zonas ISO · Holgura J = D − d' },
@@ -54,7 +54,7 @@
       fullTitle: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
       question: '¿Por qué ningún ciclo sale igual y cómo diseñar estándares y puestos sostenibles?',
       banner: 'assets/sem-02.jpg',
-      accent: '#1652d8',
+      accent: '#0d6e52',
       items: [
         { id: 's3_01_tlc', num: '04', shortTitle: 'Límite Central (TLC)', title: 'Teorema del Límite Central y Distribuciones', href: 'semestre-03-04/01-tlc-distribuciones.html', icon: 'bell', desc: 'Opera un clasificador Galton y observa la convergencia normal con error estándar σ/√n.', topics: 'Histograma 3D · Rayos X · Contracción σ/√n' },
         { id: 's3_02_tiempos', num: '05', shortTitle: 'Estudio de Tiempos OIT', title: 'Estudio de Tiempos, Suplementos OIT y Aprendizaje', href: 'semestre-03-04/02-estudio-tiempos.html', icon: 'gauge', desc: 'Cronometra una estación manual, normaliza el ritmo, añade suplementos OIT y proyecta Wright.', topics: 'T_est = T_n(1+S) · Capacidad /h · Wright' },
@@ -68,7 +68,7 @@
       fullTitle: 'Semestre 5 · Investigación de Operaciones I',
       question: '¿Cómo sacar el máximo provecho a recursos limitados y rutas con costo mínimo?',
       banner: 'assets/sem-03.jpg',
-      accent: '#e44d19',
+      accent: '#0d6e52',
       items: [
         { id: 's5_01_pl', num: '07', shortTitle: 'Programación Lineal', title: 'Programación Lineal, Región Factible y Precio Sombra', href: 'semestre-05/01-programacion-lineal.html', icon: 'chart', desc: 'Explora los vértices del polígono factible y distingue qué recurso saturado vale dinero extra.', topics: 'Sutherland–Hodgman · Vértices · Precio Sombra λᵢ' },
         { id: 's5_02_transporte', num: '08', shortTitle: 'Transporte y Rutas MODI', title: 'Problema de Transporte y Optimización de Rutas', href: 'semestre-05/02-transporte-asignacion.html', icon: 'route', desc: 'Compara Esquina Noroeste, Costo Mínimo y el óptimo certificado por MODI sobre 2×3 corredores.', topics: 'Tabla 2×3 · Método MODI · Costos Δ_ij' },
@@ -82,7 +82,7 @@
       fullTitle: 'Semestre 6 · IO II y Control de Calidad',
       question: '¿Cómo gobernar la aleatoriedad en filas de espera, procesos industriales y recepción de lotes?',
       banner: 'assets/sem-04.jpg',
-      accent: '#15803d',
+      accent: '#0d6e52',
       items: [
         { id: 's6_01_colas', num: '10', shortTitle: 'Teoría de Colas M/M/c', title: 'Teoría de Colas: M/M/1 vs. M/M/c y Saturación', href: 'semestre-06/01-teoria-colas.html', icon: 'route', desc: 'Observa la explosión no lineal al acercarse ρ a 100% y compara 1 servidor rápido vs. c bahías.', topics: 'Erlang-C · Utilización ρ · Espera Wq' },
         { id: 's6_02_spc', num: '11', shortTitle: 'SPC, Cp y Cpk', title: 'Control Estadístico de Procesos (SPC, Cp y Cpk)', href: 'semestre-06/02-spc-capacidad.html', icon: 'chart', desc: 'Distingue límites de control frente a especificaciones y comprueba por qué centrar eleva Cpk.', topics: 'Carta X̄ · Capacidad Cp/Cpk · Tasa PPM' },
@@ -96,7 +96,7 @@
       fullTitle: 'Semestre 7 · Producción y Lean',
       question: '¿Cómo hacer fluir una planta rápida, balanceada al ritmo del cliente y sin desperdicios OEE?',
       banner: 'assets/sem-05.jpg',
-      accent: '#e44d19',
+      accent: '#0d6e52',
       items: [
         { id: 's7_01_toc', num: '13', shortTitle: 'Push vs. Pull (TOC)', title: 'Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little', href: 'semestre-07/01-push-pull-toc.html', icon: 'flow', desc: 'Compara empuje sin límite contra Kanban y cuerda DBR bajo la Ley de Little.', topics: 'Restricciones TOC · Kanban/DBR · WIP = TH×CT' },
         { id: 's7_02_balanceo', num: '14', shortTitle: 'Balanceo y Takt Time', title: 'Balanceo de Línea y Takt Time', href: 'semestre-07/02-balanceo-takt.html', icon: 'gear', desc: 'Ajusta estaciones al plano láser del Takt Time y elimina sobrecargas en el gráfico Yamazumi.', topics: 'Gráfico Yamazumi · Takt Time · Precedencias RPW' },
@@ -110,7 +110,7 @@
       fullTitle: 'Semestre 8 · Inventarios y Cadena',
       question: '¿Cuánto pedir, cuándo reordenar y cómo evitar que la variabilidad o las caminatas colapsen la cadena?',
       banner: 'assets/sem-06.jpg',
-      accent: '#1652d8',
+      accent: '#0d6e52',
       items: [
         { id: 's8_01_eoq', num: '16', shortTitle: 'EOQ, ROP y Stock Seg.', title: 'EOQ, Punto de Reorden y Stock de Seguridad', href: 'semestre-08/01-eoq-rop-stock.html', icon: 'box', desc: 'Equilibra ordenar y mantener en la balanza EOQ*, dispara con sensor ROP y dimensiona SS.', topics: 'EOQ = √(2DS/H) · Sensor ROP · Colchón SS' },
         { id: 's8_02_latigo', num: '17', shortTitle: 'Efecto Látigo (BWR)', title: 'Efecto Látigo y Cadena de Suministro', href: 'semestre-08/02-efecto-latigo.html', icon: 'route', desc: 'Observa cómo un +10% en tienda amplifica la varianza aguas arriba y estabiliza con POS compartido.', topics: '4 eslabones · Razón BWR · Visibilidad POS' },
@@ -124,7 +124,7 @@
       fullTitle: 'Semestre 9–10 · Proyectos e Industria 4.0',
       question: '¿Es financieramente rentable, operacionalmente confiable y seguro de automatizar?',
       banner: 'assets/sem-07.jpg',
-      accent: '#15803d',
+      accent: '#0d6e52',
       items: [
         { id: 's9_01_vpn', num: '19', shortTitle: 'VPN, TIR y Equilibrio', title: 'Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio', href: 'semestre-09-10/01-vpn-tir-equilibrio.html', icon: 'chart', desc: 'Contrasta flujo nominal vs. valor presente al WACC en 5 años y halla la TIR frente al equilibrio.', topics: 'Perfil VPN(r) · Bisección TIR · Payback descontado' },
         { id: 's9_02_confiabilidad', num: '20', shortTitle: 'Confiabilidad y Curva P-F', title: 'Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR', href: 'semestre-09-10/02-confiabilidad-mantenimiento.html', icon: 'gear', desc: 'Compara Correctivo, Preventivo y Predictivo CBM bajo la regla P–F/2 y mide R(t) y costo/mes.', topics: 'Curva P–F (120 h) · Regla RCM · R(t) = e^(−t/MTBF)' },
@@ -228,7 +228,7 @@
         <div class="sb-brand-row">
           <a class="sb-brand" href="${prefix}index.html">
             <img class="sb-mascot" src="${prefix}assets/mascot-inge.png" alt="Inge">
-            <span class="sb-brand-text">Aprende <em>IND</em></span>
+            <span class="sb-brand-text">IND<em>·LAB</em></span>
           </a>
           <div class="sb-actions">
             <button type="button" class="sb-icon-btn" data-theme-toggle title="${theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}" aria-label="Cambiar tema">
@@ -241,7 +241,7 @@
         </div>
 
         <div class="sb-status-box">
-          <div class="sb-status-warn">progreso: local en navegador</div>
+          <div class="sb-status-label">Progreso local</div>
           <div class="sb-status-sub">
             <span>21 láminas 3D · 10 semestres</span>
             <strong id="sb-global-txt">${g.done}/${g.total}</strong>
@@ -454,7 +454,7 @@
 
                 <div class="lab-tabs ${hasQuiz ? 'has-quiz' : ''}" role="tablist">
                   <button type="button" class="lab-tab" role="tab" data-tab="lessons" aria-selected="true">${UI_ICONS.book}<span>Pasos</span></button>
-                  <button type="button" class="lab-tab" role="tab" data-tab="formula" aria-selected="false">${UI_ICONS.sigma}<span>${hasQuiz ? 'Fórmula' : 'Fórmula'}</span></button>
+                  <button type="button" class="lab-tab" role="tab" data-tab="formula" aria-selected="false">${UI_ICONS.sigma}<span>Fórmula</span></button>
                   <button type="button" class="lab-tab" role="tab" data-tab="parts" aria-selected="false">${UI_ICONS.layers}<span>Partes</span></button>
                   ${hasQuiz ? `<button type="button" class="lab-tab" role="tab" data-tab="quiz" aria-selected="false">${UI_ICONS.bolt}<span>Pruébate</span></button>` : ''}
                 </div>
