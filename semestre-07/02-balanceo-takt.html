@@ -230,33 +230,65 @@
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const lerpNum = (a, b, t) => a + (b - a) * t;
 
+    function buildTaskStationMap(st, n_est) {
+      if (st.customAssign) {
+        const out = {};
+        TASKS.forEach(t => {
+          out[t.id] = clampVal(Math.round(Number(st.customAssign[t.id]) || 1), 1, n_est);
+        });
+        return out;
+      }
+      const plan = (st.balanced ? ASSIGNMENTS.balanced : ASSIGNMENTS.unbalanced)[n_est];
+      const out = {};
+      plan.forEach((taskIds, idx) => {
+        taskIds.forEach(id => { out[id] = idx + 1; });
+      });
+      return out;
+    }
+
     function computeBalance(st) {
       const demanda = clampVal(Math.round(Number(st.demanda) || 600), 360, 960);
       const n_est = clampVal(Math.round(Number(st.n_est) || 4), 2, 5);
-      const balanced = !!st.balanced;
-      const plan = (balanced ? ASSIGNMENTS.balanced : ASSIGNMENTS.unbalanced)[n_est];
-      const stations = plan.map((taskIds, idx) => {
-        const tasks = taskIds.map(id => TASK_MAP[id]);
+      const taskStation = buildTaskStationMap(st, n_est);
+      const stations = [];
+      for (let i = 0; i < n_est; i++) {
+        const stIdx = i + 1;
+        const tasks = TASKS.filter(t => taskStation[t.id] === stIdx);
+        const taskIds = tasks.map(t => t.id);
         const time = tasks.reduce((acc, t) => acc + t.dur, 0);
-        return { idx: idx + 1, label: `S${idx + 1}`, taskIds, tasks, time };
+        stations.push({ idx: stIdx, label: `S${stIdx}`, taskIds, tasks, time });
+      }
+      const violations = [];
+      const badTasks = new Set();
+      TASKS.forEach(task => {
+        const sT = taskStation[task.id];
+        task.preds.forEach(pId => {
+          const sP = taskStation[pId];
+          if (sP > sT) {
+            violations.push(`${pId}(S${sP})→${task.id}(S${sT})`);
+            badTasks.add(pId);
+            badTasks.add(task.id);
+          }
+        });
       });
+      const hasPredViolation = violations.length > 0;
       const TT = T_DISP / demanda;
       const N_min = Math.ceil(SUM_T / TT);
       const stationTimes = stations.map(s => s.time);
       const C_max = Math.max(...stationTimes);
       const eff = (SUM_T / (n_est * C_max)) * 100;
       const capTurno = Math.floor(T_DISP / C_max);
-      const meetsTakt = C_max <= TT + 1e-6;
+      const meetsTakt = !hasPredViolation && C_max <= TT + 1e-6;
+      const balanced = !!st.customAssign ? meetsTakt : !!st.balanced;
       const overloadList = stations.filter(s => s.time > TT + 1e-6);
       const bottleneckList = stations.filter(s => s.time === C_max);
       const idleTotal = n_est * C_max - SUM_T;
       const balanceLoss = 100 - eff;
-      const taskStation = {};
-      stations.forEach(stn => stn.taskIds.forEach(id => { taskStation[id] = stn.idx; }));
       return {
         demanda, n_est, balanced, stations, stationTimes,
         TT, N_min, C_max, eff, capTurno, meetsTakt,
         overloadList, bottleneckList, idleTotal, balanceLoss, taskStation,
+        violations, badTasks, hasPredViolation,
       };
     }
 
@@ -944,7 +976,8 @@
         const p1 = nodePos[a], p2 = nodePos[b];
         const x1 = p1.x + hw, y1 = p1.y;
         const x2 = p2.x - hw - 1, y2 = p2.y;
-        edgesSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6c6558" stroke-width="1.35" marker-end="url(#bal-arr)"/>`;
+        const badEdge = bal.taskStation[a] > bal.taskStation[b];
+        edgesSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${badEdge ? '#b53224' : '#6c6558'}" stroke-width="${badEdge ? 2.0 : 1.35}" ${badEdge ? 'stroke-dasharray="3 2"' : ''} marker-end="url(#bal-arr)"/>`;
       });
 
       let nodesSvg = '';
@@ -952,14 +985,19 @@
         const pos = nodePos[task.id];
         const stnIdx = taskStation[task.id] || 1;
         const stCol = STN_COLORS[stnIdx - 1];
+        const isBad = bal.badTasks && bal.badTasks.has(task.id);
+        const nodeFill = mix(task.color, '#fbf9f3', 0.72);
         nodesSvg += `
-          <rect x="${pos.x - hw}" y="${pos.y - hh}" width="${hw * 2}" height="${hh * 2}" rx="4" fill="${stCol.bg}" stroke="${stCol.border}" stroke-width="1.3"/>
-          <text x="${pos.x}" y="${pos.y - 2}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#231e16">${task.id}·${task.dur}s</text>
-          <text x="${pos.x}" y="${pos.y + 10}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="${stCol.ink}">Est. ${stCol.label}</text>
+          <g class="pfd-node" data-task="${task.id}" role="button" tabindex="0" aria-label="Reasignar estación de ${task.id} (${stCol.label})" style="cursor:pointer">
+            <rect x="${pos.x - hw}" y="${pos.y - hh}" width="${hw * 2}" height="${hh * 2}" rx="4" fill="${nodeFill}" stroke="${isBad ? '#b53224' : task.color}" stroke-width="${isBad ? 2.1 : 1.6}"/>
+            <text x="${pos.x}" y="${pos.y - 3}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="#231e16">${task.id}·${task.dur}s</text>
+            <rect x="${pos.x - 14}" y="${pos.y + 2}" width="28" height="12" rx="2" fill="${stCol.bg}" stroke="${stCol.border}" stroke-width="0.9"/>
+            <text x="${pos.x}" y="${pos.y + 10.8}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="${stCol.ink}">${stCol.label}</text>
+          </g>
         `;
       });
 
-      // Leyenda compacta de colores de estación S1..Sn
+      // Leyenda compacta de carga por estación S1..Sn
       let stnLegend = '';
       const legStart = 420;
       const legStep = 58;
@@ -971,17 +1009,19 @@
       }
 
       const deficit = Math.max(0, demanda - capTurno);
-      const statusText = meetsTakt ? 'Cumple demanda' : `Faltan ${deficit} u`;
+      const statusText = bal.hasPredViolation
+        ? 'Viola preced.'
+        : (meetsTakt ? 'Cumple demanda' : `Faltan ${deficit} u`);
       const statusBg = meetsTakt ? '#e7efe9' : '#f6e7e2';
       const statusStroke = meetsTakt ? '#24573e' : '#8c2a19';
       const statusInk = meetsTakt ? '#24573e' : '#8c2a19';
 
-      const stationSummaryText = stations.map(s => `${s.label}: ${s.time}s (${s.taskIds.join('+')})${s.time > TT + 1e-6 ? ' ▸ sobre TT' : ''}`).join(' · ');
+      const stationSummaryText = stations.map(s => `${s.label}: ${s.time}s (${s.taskIds.length ? s.taskIds.join('+') : 'vacía'})${s.time > TT + 1e-6 ? ' ▸ sobre TT' : ''}`).join(' · ');
 
       return `
         <div class="bal-extra-head">
           <span class="bal-extra-title">Gráfico Yamazumi vs. Precedencias</span>
-          <span class="bal-extra-badge ${meetsTakt ? '' : 'warn'}">TT = ${TT.toFixed(1)} s · Cmax = ${C_max} s · η = ${eff.toFixed(1)}% · ${meetsTakt ? 'En Takt' : 'Sobrecarga'}</span>
+          <span class="bal-extra-badge ${meetsTakt ? '' : 'warn'}">TT = ${TT.toFixed(1)} s · Cmax = ${C_max} s · η = ${eff.toFixed(1)}% · ${bal.hasPredViolation ? 'Error precedencia' : (meetsTakt ? 'En Takt' : 'Sobrecarga')}</span>
         </div>
 
         <svg class="bal-svg" viewBox="0 0 740 250" role="img" aria-label="Gráfico Yamazumi de carga por estación y grafo de precedencias">
@@ -1003,8 +1043,8 @@
 
           <!-- Panel Derecho: Grafo de Precedencias & Balance -->
           <rect x="408" y="10" width="320" height="230" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="418" y="25" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">GRAFO DE PRECEDENCIAS Y BALANCE</text>
-          <text x="418" y="38" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="600" fill="#6c6558">Σt = 120 s · 6 tareas · Diseño ${balanced ? 'balanceado' : 'desbalanceado'}</text>
+          <text x="418" y="25" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">GRAFO DE PRECEDENCIAS (INTERACTIVO)</text>
+          <text x="418" y="38" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="600" fill="${bal.hasPredViolation ? '#8c2a19' : '#6c6558'}">${bal.hasPredViolation ? `Precedencia violada: ${bal.violations[0]}` : `Haz clic en T1–T6 para mover entre S1..S${n_est}`}</text>
           ${edgesSvg}
           ${nodesSvg}
           ${stnLegend}
@@ -1023,14 +1063,6 @@
           <text x="668" y="201" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="700" fill="#6c6558">ESTADO (${demanda} u)</text>
           <text x="668" y="219" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${statusInk}">${statusText}</text>
         </svg>
-
-        <div class="bal-mode-bar">
-          <span>Asignación de tareas en línea:</span>
-          <div class="bal-mode-btns" role="group" aria-label="Elegir modo de asignación">
-            <button type="button" class="bal-mode-btn" data-bal="0" aria-pressed="${!balanced}">Desbalanceada (S1 cuello)</button>
-            <button type="button" class="bal-mode-btn" data-bal="1" aria-pressed="${balanced}">Balanceada (RPW)</button>
-          </div>
-        </div>
 
         <div class="bal-check-strip">
           <div class="bal-check-pill ${meetsTakt ? 'ok' : 'warn'}">
@@ -1054,6 +1086,7 @@
       demanda: 600,
       n_est: 4,
       balanced: false,
+      customAssign: null,
       visTT: T_DISP / 600,
       animT: 1,
     };
@@ -1088,6 +1121,11 @@
           min: 2, max: 5, step: 1, unit: 'est.',
           format: v => `${Number(v).toFixed(0)} est.`,
           onChange: (st, uiRef) => {
+            if (st.customAssign) {
+              Object.keys(st.customAssign).forEach(k => {
+                st.customAssign[k] = clampVal(st.customAssign[k], 1, st.n_est);
+              });
+            }
             triggerLineAnim(st, uiRef);
           },
         },
@@ -1100,50 +1138,52 @@
           summary: 'Con D = 600 u/turno, el Takt Time es 48.0 s: si S1 tarda 52 s, la línea no entrega el turno.',
           body: `
             <p>El cliente exige <code>600 u</code> en un turno de <code>28 800 s</code> (480 min), lo que fija un ritmo máximo de <code>TT = 28 800 / 600 = 48.0 s/u</code>.</p>
-            <p>En la línea desbalanceada con <code>4</code> estaciones, <code>S1</code> acumula <code>T1+T2 = 52 s</code> y perfora el plano láser Takt en rojo: la fábrica solo produce <code>553 u/turno</code> (faltan <code>47 u</code>), aunque <code>S2</code> y <code>S3</code> queden medio turno ociosas.</p>
+            <p>En la línea desbalanceada con <code>4</code> estaciones, <code>S1</code> acumula <code>T1+T2 = 52 s</code> y perfora el plano láser Takt en rojo. Haz clic directamente sobre los nodos <code>T1–T6</code> en el Grafo de Precedencias para mover tareas de estación sin violar flechas.</p>
           `,
           buttonLabel: 'Cargar línea desbalanceada (S1 = 52 s)',
           apply: (st, uiRef) => {
             st.demanda = 600;
             st.n_est = 4;
             st.balanced = false;
+            st.customAssign = null;
             triggerLineAnim(st, uiRef);
           },
-          challengeTitle: 'Reto 1 · Elimina la sobrecarga sobre el Takt',
-          challengeText: 'Partiendo de la línea desbalanceada (<code>C_max = 52 s &gt; TT = 48.0 s</code>), pulsa <strong>Balancear línea (RPW)</strong> para reasignar tareas respetando precedencias y cumplir el Takt Time.',
+          challengeTitle: 'Reto 1 · Reasigna tareas para cumplir el Takt',
+          challengeText: 'Partiendo de la línea desbalanceada (<code>S1 = 52 s &gt; TT = 48.0 s</code>), haz clic en los nodos <code>T1–T6</code> del grafo para reasignar tareas sin violar precedencias hasta lograr <strong><code>C_max ≤ TT</code></strong>.',
           check: st => {
             const b = computeBalance(st);
-            return !!st.balanced && b.meetsTakt;
+            return !b.hasPredViolation && b.meetsTakt;
           },
           feedback: st => {
             const b = computeBalance(st);
-            return `Balanceada: ${st.balanced ? 'Sí' : 'No'} · C_max = ${b.C_max} s vs. TT = ${b.TT.toFixed(1)} s · Cap = ${b.capTurno}/${b.demanda} u`;
+            return `${b.hasPredViolation ? `⚠ Precedencia violada (${b.violations[0]})` : 'Precedencias OK ✓'} · C_max = ${b.C_max} s vs. TT = ${b.TT.toFixed(1)} s · Cap = ${b.capTurno}/${b.demanda} u`;
           },
         },
         {
           id: 'l2_nmin_eficiencia',
           title: 'Eficiencia máxima en N_min teórico',
-          summary: 'Balancear con 4 estaciones cumple el Takt, pero deja mucha capacidad ociosa (η = 78.9%).',
+          summary: 'Balancear con 4 estaciones cumple el Takt, pero deja mucha capacidad ociosa.',
           body: `
             <p>Para <code>demanda = 600 u/turno</code> (<code>TT = 48.0 s</code>), el mínimo teórico de estaciones es <code>N_min = ⌈120 / 48.0⌉ = 3</code>.</p>
-            <p>Si eliminas la cuarta estación ociosa (<code>n = 3</code>) y balanceas por pesos posicionales (<code>S1=40s, S2=42s, S3=38s</code>), el ciclo sube apenas a <code>42 s &le; 48 s</code> y la eficiencia salta de <code>78.9%</code> a <code>95.2%</code>.</p>
+            <p>Reduce las estaciones a <code>n = 3</code> y reasigna manualmente las tareas por peso posicional (<strong>RPW</strong>, priorizando tareas con cadena más larga detrás) para lograr <strong><code>η ≥ 90%</code></strong> bajo <code>TT = 48.0 s</code>.</p>
           `,
-          buttonLabel: 'Cargar línea de 4 estaciones (η = 78.9%)',
+          buttonLabel: 'Cargar línea desbalanceada de 4 estaciones',
           apply: (st, uiRef) => {
             st.demanda = 600;
             st.n_est = 4;
-            st.balanced = true;
+            st.balanced = false;
+            st.customAssign = null;
             triggerLineAnim(st, uiRef);
           },
           challengeTitle: 'Reto 2 · Alcanza η ≥ 90% en N_min = 3',
-          challengeText: 'Con <code>demanda = 600</code> (<code>N_min = 3</code>), ajusta el número de estaciones a <code>n = 3</code> y asegúrate de balancear la línea para lograr <strong><code>η ≥ 90%</code></strong> cumpliendo el Takt Time.',
+          challengeText: 'Con <code>demanda = 600</code> (<code>N_min = 3</code>), baja a <code>n = 3</code> estaciones y reasigna nodos <code>T1–T6</code> en el grafo para lograr <strong><code>η ≥ 90%</code></strong> sin violar precedencias ni Takt.',
           check: st => {
             const b = computeBalance(st);
-            return b.N_min === 3 && b.n_est === 3 && !!st.balanced && b.meetsTakt && b.eff >= 90;
+            return b.N_min === 3 && b.n_est === 3 && !b.hasPredViolation && b.meetsTakt && b.eff >= 90;
           },
           feedback: st => {
             const b = computeBalance(st);
-            return `n = ${b.n_est} (req. N_min = 3) · Balanceada: ${st.balanced ? 'Sí' : 'No'} · η = ${b.eff.toFixed(1)}% (meta ≥ 90%) · C_max = ${b.C_max} ≤ ${b.TT.toFixed(1)} s`;
+            return `n = ${b.n_est} (req. 3) · ${b.hasPredViolation ? `⚠ Precedencia ${b.violations[0]}` : 'Precedencias OK ✓'} · η = ${b.eff.toFixed(1)}% (≥ 90%) · C_max = ${b.C_max} ≤ ${b.TT.toFixed(1)} s`;
           },
         },
         {
@@ -1151,21 +1191,22 @@
           title: 'Absorber un pico de demanda con Rayos X',
           summary: 'Al subir la demanda, TT cae y exige abrir más estaciones paralelas o dividir tareas.',
           body: `
-            <p>Si el cliente sube el pedido a <code>840–900 u/turno</code>, el Takt Time se comprime a <code>≤ 34.3 s</code>. Una línea de 3 estaciones (<code>C_max = 42 s</code>) vuelve a incumplir el turno.</p>
-            <p>Activa <strong>Rayos X</strong> para inspeccionar el metrónomo bajo la banda, el volumen vacío de ocio (<code>C_max − t_i</code>) y los cables de precedencia mientras abres las <code>5</code> estaciones.</p>
+            <p>Si el cliente sube el pedido a <code>840–900 u/turno</code>, el Takt Time se comprime a <code>≤ 34.3 s</code>. Una línea de 3 estaciones (<code>C_max ≥ 40 s</code>) vuelve a incumplir el turno.</p>
+            <p>Activa <strong>Rayos X</strong> para inspeccionar el metrónomo bajo la banda, el volumen vacío de ocio (<code>C_max − t_i</code>) y los cables de precedencia mientras abres las <code>5</code> estaciones y distribuyes la carga.</p>
           `,
           buttonLabel: 'Cargar escenario base (600 u, n = 3)',
           apply: (st, uiRef) => {
             st.demanda = 600;
             st.n_est = 3;
             st.balanced = true;
+            st.customAssign = null;
             triggerLineAnim(st, uiRef);
           },
           challengeTitle: 'Reto 3 · Sobrevive al pico (≥ 840 u/turno)',
-          challengeText: 'Activa <strong>Rayos X</strong>, sube la demanda a <code>≥ 840 u/turno</code> (<code>TT ≤ 34.3 s</code>), abre las <code>n = 5</code> estaciones y balancea para cumplir <code>C_max ≤ TT</code>.',
+          challengeText: 'Activa <strong>Rayos X</strong>, sube la demanda a <code>≥ 840 u/turno</code> (<code>TT ≤ 34.3 s</code>), abre las <code>n = 5</code> estaciones y reasigna tareas hasta cumplir <code>C_max ≤ TT</code> sin errores de precedencia.',
           check: st => {
             const b = computeBalance(st);
-            return (st.xr || 0) >= 0.6 && b.demanda >= 840 && b.n_est === 5 && !!st.balanced && b.meetsTakt;
+            return (st.xr || 0) >= 0.6 && b.demanda >= 840 && b.n_est === 5 && !b.hasPredViolation && b.meetsTakt;
           },
           feedback: st => {
             const b = computeBalance(st);
@@ -1177,21 +1218,22 @@
           title: 'Eficiencia sin estaciones de sobra',
           summary: 'A veces N_min teórico no es alcanzable por precedencias, pero tampoco hace falta sobredimensionar.',
           body: `
-            <p>Con <code>demanda = 720 u/turno</code>, <code>TT = 40.0 s</code> y <code>N_min = ⌈120/40⌉ = 3</code>. Sin embargo, con <code>3</code> estaciones las precedencias impiden bajar de <code>42 s &gt; 40 s</code>.</p>
-            <p>¿Necesitas <code>5</code> estaciones? No: con <code>n = 4</code> balanceadas logras <code>C_max = 38 s ≤ 40.0 s</code> y una eficiencia de <code>78.9%</code> ahorrando un puesto completo.</p>
+            <p>Con <code>demanda = 720 u/turno</code>, el Takt Time baja a <code>40.0 s</code> y las precedencias impiden operar con solo <code>3</code> estaciones. ¿Necesitas usar las <code>5</code> estaciones?</p>
+            <p>Reduce a <code>n = 4</code> estaciones y ordena las tareas en el grafo para cumplir <code>C_max ≤ TT</code> con una sola persona menos.</p>
           `,
           buttonLabel: 'Cargar línea sobredimensionada (720 u, n = 5)',
           apply: (st, uiRef) => {
             st.demanda = 720;
             st.n_est = 5;
             st.balanced = true;
+            st.customAssign = null;
             triggerLineAnim(st, uiRef);
           },
           challengeTitle: 'Reto 4 · Cumple TT ≤ 40.0 s sin usar 5 estaciones',
-          challengeText: 'Manteniendo <code>demanda ≥ 720 u/turno</code> (<code>TT ≤ 40.0 s</code>), cumple el Takt Time (<code>C_max ≤ TT</code>) logrando eficiencia <strong><code>η ≥ 78%</code></strong> con <code>n = 4</code> estaciones (sin usar 5).',
+          challengeText: 'Manteniendo <code>demanda ≥ 720 u/turno</code> (<code>TT ≤ 40.0 s</code>), cumple el Takt Time sin errores de precedencia logrando eficiencia <strong><code>η ≥ 78%</code></strong> con <code>n ≤ 4</code> estaciones.',
           check: st => {
             const b = computeBalance(st);
-            return b.demanda >= 720 && b.n_est <= 4 && !!st.balanced && b.meetsTakt && b.eff >= 78;
+            return b.demanda >= 720 && b.n_est <= 4 && !b.hasPredViolation && b.meetsTakt && b.eff >= 78;
           },
           feedback: st => {
             const b = computeBalance(st);
@@ -1213,8 +1255,8 @@
               <code>TT = T_disp / D</code> = 28 800 / ${b.demanda} = <strong>${b.TT.toFixed(1)} s/u</strong>
             </div>
             <div class="formula-var">
-              <strong>2. Mínimo teórico de estaciones:</strong><br>
-              <code>N_min = ⌈Σt_i / TT⌉</code> = ⌈120 / ${b.TT.toFixed(1)}⌉ = <strong>${b.N_min} estaciones</strong>
+              <strong>2. Mínimo teórico y método RPW:</strong><br>
+              <code>N_min = ⌈Σt_i / TT⌉ = <strong>${b.N_min}</strong></code> · <em>RPW (Ranked Positional Weight)</em> suma <code>t_i + sucesoras</code>: <code>T1=120, T2=66, T3=46, T4=38, T5=30, T6=16 s</code>.
             </div>
             <div class="formula-var">
               <strong>3. Eficiencia de balanceo (η):</strong><br>
@@ -1276,25 +1318,25 @@
         },
         {
           id: 'q2_eficiencia',
-          q: 'Las 6 tareas suman Σt_i = 120 s y se reparten en n = 3 estaciones con cargas de 40 s, 42 s y 38 s. ¿Cuál es el ciclo C_max y la eficiencia η?',
+          q: 'Otra línea de ensamble suma Σt_i = 150 s repartidos en n = 4 estaciones con cargas de 36 s, 42 s, 39 s y 33 s. ¿Cuál es el ciclo efectivo C_max y la eficiencia η?',
           options: [
-            'C_max = 40 s (el promedio) y η = 100.0%.',
-            'C_max = 42 s (la estación más lenta) y η = 120 / (3 × 42) = 95.2%.',
-            'C_max = 38 s (la más rápida) y η = 38 / 120 = 31.7%.'
+            'C_max = 37.5 s (promedio de las 4) y η = 100.0%.',
+            'C_max = 42 s (estación más lenta) y η = 150 / (4 × 42) = 89.3%.',
+            'C_max = 33 s (la estación más corta) y η = 33 / 150 = 22.0%.'
           ],
           answer: 1,
-          explain: 'El ritmo real de una línea en serie lo impone el cuello de botella (C_max = max(40, 42, 38) = 42 s). La eficiencia compara el trabajo útil (120 s) contra el tiempo pagado (3 × 42 = 126 s): 95.2%.'
+          explain: 'El ritmo real de una línea en serie lo impone el cuello de botella (C_max = max(36, 42, 39, 33) = 42 s). La eficiencia compara el trabajo útil (150 s) contra el tiempo asignado (4 × 42 = 168 s): 89.3%.'
         },
         {
           id: 'q3_nmin_real',
-          q: 'Para demanda D = 720 u/turno, TT = 40.0 s y N_min = ⌈120 / 40.0⌉ = 3 estaciones. ¿Por qué en nuestra línea 3 estaciones no logran cumplir y se necesitan 4?',
+          q: 'En una línea distinta con Σt_i = 110 s y TT = 60.0 s (N_min = ⌈110 / 60⌉ = 2), ¿por qué a veces 2 estaciones no logran cumplir y se necesitan 3?',
           options: [
-            'Porque las precedencias e indivisibilidad de las 6 tareas dejan el mejor ciclo de 3 estaciones en 42 s > 40.0 s.',
-            'Porque el número de estaciones de una línea siempre debe ser par para balancear.',
-            'Porque 4 estaciones siempre tienen mayor eficiencia porcentual que 3 estaciones.'
+            'Porque las tareas son indivisibles y sus precedencias pueden impedir agruparlas sin superar 60.0 s en una estación.',
+            'Porque el número de estaciones de una línea siempre debe ser impar para evitar bloqueos.',
+            'Porque al añadir una tercera estación la suma Σt_i se reduce automáticamente a la mitad.'
           ],
           answer: 0,
-          explain: 'N_min = ⌈Σt_i / TT⌉ supone tareas perfectamente divisibles sin restricciones. En la práctica, las precedencias impiden bajar de C_max = 42 s con 3 estaciones, por lo que se requiere n = 4 (C_max = 38 s ≤ 40.0 s).'
+          explain: 'N_min = ⌈Σt_i / TT⌉ supone tareas perfectamente divisibles sin restricciones de orden. Cuando las precedencias o tamaños de tarea impiden empacar todo bajo TT en 2 estaciones, la solución factible requiere 3.'
         }
       ],
 
@@ -1352,18 +1394,26 @@
       ],
     });
 
-    /* ---------- Delegación para selector rápido en extraHTML ---------- */
+    /* ---------- Reasignación interactiva de tareas en Grafo de Precedencias (extraHTML) ---------- */
     const extraContainer = document.getElementById('lab-extra');
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-bal]');
-        if (!btn || !ui) return;
-        const nextBal = btn.dataset.bal === '1';
-        if (ui.st.balanced === nextBal) return;
-        ui.st.balanced = nextBal;
-        triggerLineAnim(ui.st, ui);
-        const b = computeBalance(ui.st);
-        ui.flash(`${nextBal ? 'Línea balanceada (RPW)' : 'Línea desbalanceada'}: C_max = ${b.C_max} s · η = ${b.eff.toFixed(1)}%`);
+        const node = e.target.closest('[data-task]');
+        if (!node || !ui) return;
+        const taskId = node.dataset.task;
+        if (!TASK_MAP[taskId]) return;
+        const bBefore = computeBalance(ui.st);
+        if (!ui.st.customAssign) {
+          ui.st.customAssign = { ...bBefore.taskStation };
+        }
+        const curStn = ui.st.customAssign[taskId] || 1;
+        const nextStn = (curStn % bBefore.n_est) + 1;
+        ui.st.customAssign[taskId] = nextStn;
+        const bAfter = computeBalance(ui.st);
+        ui.st.balanced = bAfter.meetsTakt;
+        ui.flash(bAfter.hasPredViolation
+          ? `${taskId} → S${nextStn} (⚠ viola precedencia ${bAfter.violations[0]})`
+          : `${taskId} → S${nextStn}: C_max = ${bAfter.C_max} s · η = ${bAfter.eff.toFixed(1)}%`);
         ui.render();
       });
     }
@@ -1431,31 +1481,13 @@
 
       buttons: [
         {
-          label: 'Balancear línea (RPW)',
-          onClick: (st, uiRef) => {
-            st.balanced = true;
-            triggerLineAnim(st, uiRef);
-            const b = computeBalance(st);
-            uiRef.flash(`Balanceada (n=${b.n_est}): C_max=${b.C_max} s · η=${b.eff.toFixed(1)}%`);
-          },
-        },
-        {
           label: 'Cargar línea desbalanceada',
           onClick: (st, uiRef) => {
             st.balanced = false;
+            st.customAssign = null;
             triggerLineAnim(st, uiRef);
             const b = computeBalance(st);
             uiRef.flash(`Desbalanceada: S1=${b.stations[0].time} s · C_max=${b.C_max} s · η=${b.eff.toFixed(1)}%`);
-          },
-        },
-        {
-          label: 'Ajustar a N_min teórico',
-          onClick: (st, uiRef) => {
-            const b0 = computeBalance(st);
-            st.n_est = clampVal(b0.N_min, 2, 5);
-            triggerLineAnim(st, uiRef);
-            const b1 = computeBalance(st);
-            uiRef.flash(`Ajustado a N_min = ${b0.N_min} estaciones (C_max=${b1.C_max} s · η=${b1.eff.toFixed(1)}%)`);
           },
         },
         {
@@ -1465,6 +1497,17 @@
             triggerLineAnim(st, uiRef);
             const b = computeBalance(st);
             uiRef.flash(`Pico 900 u/t → TT = ${b.TT.toFixed(1)} s (${b.meetsTakt ? 'Cumple' : 'Sobrecarga'})`);
+          },
+        },
+        {
+          label: 'Reiniciar caso base',
+          onClick: (st, uiRef) => {
+            st.demanda = 600;
+            st.n_est = 4;
+            st.balanced = false;
+            st.customAssign = null;
+            triggerLineAnim(st, uiRef);
+            uiRef.flash('Caso base restaurado (600 u/t · 4 est. desbalanceada)');
           },
         },
       ],
