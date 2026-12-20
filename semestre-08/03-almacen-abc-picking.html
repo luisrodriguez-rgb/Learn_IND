@@ -295,20 +295,25 @@
       const yA2 = 58.5; // Pasillo 2
 
       if (w.slotting === 'abc') {
-        // Ruta concentrada en Zona Oro (A1, A2, A3, B1) con visita ocasional corta a Media
+        // Ruta concentrada en Zona Oro; al agrupar varios pedidos (batch) incursiona en Media y ocasionalmente Fondo
+        if (w.batchOrders >= 5) {
+          return [
+            [xMuelle, 43], [xApron, 43], [xApron, yA1], [oro.mid, yA1], [xApron, yA1],
+            [xApron, yA2], [oro.mid, yA2], [media.mid, yA2], [fondo.mid, yA2], [xApron, yA2],
+            [xApron, 43], [xMuelle, 43],
+          ];
+        }
+        if (w.batchOrders >= 2) {
+          return [
+            [xMuelle, 43], [xApron, 43], [xApron, yA1], [oro.mid, yA1], [xApron, yA1],
+            [xApron, yA2], [oro.mid, yA2], [media.mid, yA2], [xApron, yA2],
+            [xApron, 43], [xMuelle, 43],
+          ];
+        }
         return [
-          [xMuelle, 43],
-          [xApron, 43],
-          [xApron, yA1],
-          [oro.x0 + 2.5, yA1],
-          [oro.mid, yA1],
-          [xApron, yA1],
-          [xApron, yA2],
-          [oro.x0 + 2.5, yA2],
-          [oro.mid, yA2],
-          [xApron, yA2],
-          [xApron, 43],
-          [xMuelle, 43],
+          [xMuelle, 43], [xApron, 43], [xApron, yA1], [oro.x0 + 2.5, yA1], [oro.mid, yA1], [xApron, yA1],
+          [xApron, yA2], [oro.x0 + 2.5, yA2], [oro.mid, yA2], [xApron, yA2],
+          [xApron, 43], [xMuelle, 43],
         ];
       }
       // Ruta aleatoria: recorre ambos pasillos hasta la Zona Fondo donde están A1 y A2
@@ -366,7 +371,10 @@
     function triggerRouteSim(st, uiRef) {
       if (!uiRef) return;
       const id = ++simAnimId;
-      const dur = (typeof navigator !== 'undefined' && navigator.webdriver) ? 1.8 : 3.0;
+      const w = computeWarehouse(st);
+      const dur = (typeof navigator !== 'undefined' && navigator.webdriver)
+        ? 1.5
+        : clampVal(1.6 + w.distPerLine / 42 + w.pickSec * 0.08, 1.8, 4.5);
       st.simActive = true;
       st.simT = 0;
       uiRef.animate(dt => {
@@ -738,14 +746,14 @@
         s += txTop(geo.xStart + 2.5, 78.2, 4.08, `${w.aisleLen}m`, 2.3, '#6c6558', 700);
       }
 
-      // 4. Mapa de calor de tráfico en Rayos X (sobre Pasillo 1 y Pasillo 2)
+      // 4. Mapa de calor de picks locales en Rayos X (sobre Pasillo 1 y Pasillo 2)
       if (k > 0.02) {
-        const heatCol = ratio => ratio >= 0.72 ? '#e2483d' : (ratio >= 0.30 ? '#f0ac3a' : '#85a9cc');
-        const heatOp = ratio => (0.20 + 0.50 * ratio) * k;
+        const heatCol = ratio => ratio >= 0.50 ? '#e2483d' : (ratio >= 0.22 ? '#f0ac3a' : '#85a9cc');
+        const heatOp = ratio => (0.20 + 0.54 * ratio) * k;
         const heatZones = [
-          { x0: oro.x0 - 0.5, x1: oro.x1 + 0.5, ratio: w.trafficOro / TOTAL_PICKS },
-          { x0: media.x0 - 0.5, x1: media.x1 + 0.5, ratio: w.trafficMed / TOTAL_PICKS },
-          { x0: fondo.x0 - 0.5, x1: fondo.x1 + 0.5, ratio: w.trafficFon / TOTAL_PICKS },
+          { x0: oro.x0 - 0.5, x1: oro.x1 + 0.5, ratio: w.zonePicks.oro / TOTAL_PICKS },
+          { x0: media.x0 - 0.5, x1: media.x1 + 0.5, ratio: w.zonePicks.media / TOTAL_PICKS },
+          { x0: fondo.x0 - 0.5, x1: fondo.x1 + 0.5, ratio: w.zonePicks.fondo / TOTAL_PICKS },
         ];
         for (const hz of heatZones) {
           const col = heatCol(hz.ratio);
@@ -1093,15 +1101,15 @@
             st.simActive = false;
             if (uiRef) uiRef.flash('ABC + Batch 4x: 52.5% caminando. Baja de 45%');
           },
-          challengeTitle: 'Reto 3 · Menos del 45% caminando',
-          challengeText: 'Manteniendo <strong>Slotting ABC</strong>, ajusta agrupación y parámetros para reducir el tiempo de caminata a <strong><code>≤ 45%</code></strong> del ciclo total.',
+          challengeTitle: 'Reto 3 · Menos del 45% caminando (sin frenar toma)',
+          challengeText: 'Manteniendo <strong>Slotting ABC</strong> y una toma ágil (<strong><code>pick_s ≤ 10 s/lín</code></strong>), ajusta lote y pasillo para bajar la caminata a <strong><code>≤ 45%</code></strong> y alcanzar <strong><code>≥ 175 lín/h</code></strong>.',
           check: st => {
             const w = computeWarehouse(st);
-            return w.slotting === 'abc' && w.walkSharePct <= 45 + 1e-6;
+            return w.slotting === 'abc' && w.walkSharePct <= 45 + 1e-6 && w.pickSec <= 10 + 1e-6 && w.linesPerHour >= 175 - 1e-6;
           },
           feedback: st => {
             const w = computeWarehouse(st);
-            return `ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · Tiempo caminata = ${w.walkSharePct.toFixed(1)}% (meta ≤ 45.0%)`;
+            return `ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · Caminata = ${w.walkSharePct.toFixed(1)}% (≤45%) · pick_s = ${w.pickSec} s (≤10) · Ritmo = ${Math.round(w.linesPerHour)} lín/h (≥175)`;
           }
         },
         {
@@ -1138,7 +1146,7 @@
         const w = computeWarehouse(st);
         return `
           <div class="formula-box">
-            <div class="formula-big">Slotting ABC (COI), Batch Picking y Ciclo de Surtido</div>
+            <div class="formula-big">Slotting ABC (Pareto), Batch Picking y Ciclo de Surtido</div>
             <div>Catálogo: <code>850 lín/día</code> en <code>12 SKUs</code> · Caminata <code>v = 1.1 m/s</code> · Toma <code>t_toma = ${w.pickSec} s/lín</code>.</div>
           </div>
           <div class="formula-vars">
@@ -1148,7 +1156,7 @@
               <code>B (4 SKUs = 33.3%) = 150 pks (17.6%)</code> · <code>C (5 SKUs = 41.7%) = 60 pks (7.1%)</code>
             </div>
             <div class="formula-var">
-              <strong>2. Distancia ponderada por zona (COI):</strong><br>
+              <strong>2. Distancia ponderada por zona (Slotting ABC):</strong><br>
               <code>dOro = ${w.dOro.toFixed(1)}m</code> · <code>dMed = ${w.dMed.toFixed(1)}m</code> · <code>dFon = ${w.dFon.toFixed(1)}m</code><br>
               <code>d_base = Σ(picks_i · d_zona) / 850 = ${w.rawDistLine.toFixed(2)} m/lín</code>
             </div>
@@ -1203,7 +1211,7 @@
           q: 'En un almacén con curva ABC marcada (25% de los SKUs genera 75% de las líneas), ¿qué criterio físico optimiza la distancia total de picking?',
           options: [
             'Distribuir todos los SKUs al azar para equilibrar la carga entre todos los pasillos por igual.',
-            'Ubicar los SKUs de Clase A (alta frecuencia por volumen/ubicación o COI) en la Zona Oro más cercana al muelle de despacho.',
+            'Ubicar los SKUs de Clase A (alta frecuencia de picking bajo Pareto ABC) en la Zona Oro más cercana al muelle de despacho.',
             'Colocar la Clase A al fondo del pasillo para evitar congestión en la entrada del muelle.'
           ],
           answer: 1,
@@ -1373,15 +1381,6 @@
             st.simActive = false;
             const w = computeWarehouse(st);
             uiRef.flash(`Slotting ABC: Clase A en Zona Oro · −${w.savingPct.toFixed(0)}% distancia · ${Math.round(w.linesPerHour)} lín/h`);
-          }
-        },
-        {
-          label: 'Activar Batch Picking (4 pedidos)',
-          onClick: (st, uiRef) => {
-            st.batch_orders = 4;
-            st.simActive = false;
-            const w = computeWarehouse(st);
-            uiRef.flash(`Batch Picking 4x: ${w.distPerLine.toFixed(1)} m/lín · ${Math.round(w.linesPerHour)} lín/h`);
           }
         },
         {
