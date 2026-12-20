@@ -580,8 +580,12 @@
           // Rebanada de malla visible tras el vidrio en modo normal
           if (k <= 0.05) {
             const clipWin = [[112.5, y1 + 0.2, 22.5], [129.5, y1 + 0.2, 22.5], [129.5, y1 + 0.2, 37.5], [112.5, y1 + 0.2, 37.5]];
+            const nProdWin = Math.max(2, Math.min(9, Math.round(mass.m_unit / 24)));
+            const nRejWin = (mass.m_merma + mass.m_rec) > 0.5 ? Math.max(1, Math.min(6, Math.round((mass.m_merma + mass.m_rec) / 8))) : 0;
+            const spdWin = clamp(0.7 + mass.m_unit / 120, 0.7, 2.8);
             const innerSlice = line([[113, y1 + 0.2, 34 + vib], [129, y1 + 0.2, 24 + vib]], 1.4)
-              + streamPellets([114, y1 + 0.2, 33], [129, y1 + 0.2, 24], st.flowPhase, 4, 1.5, '#71b693', 1.2);
+              + streamPellets([114, y1 + 0.2, 32 + vib], [129, y1 + 0.2, 23 + vib], st.flowPhase, nProdWin, 1.45, '#71b693', spdWin)
+              + (nRejWin > 0 ? streamPellets([114, y1 + 0.2, 35.8 + vib], [129, y1 + 0.2, 26.8 + vib], st.flowPhase + 0.4, nRejWin, 1.35, '#ef6a4c', spdWin * 0.9) : '');
             det += clipTo(clipWin, innerSlice);
             det += fill(pd([[114, y1 + 0.25, 24], [118, y1 + 0.25, 24], [126, y1 + 0.25, 36], [122, y1 + 0.25, 36]]), '#ffffff', 'opacity="0.34"');
           }
@@ -1088,17 +1092,18 @@
             <p>Al abrir el lazo superior, la tolva mezcla la materia prima fresca con el rechazo recuperado: <code>m_unit = m_fresh + m_rec</code>.</p>
             <p>Por eso el flujo interno <code>m_unit</code> supera a la alimentación fresca: las bombas, el tornillo extrusor y el tamiz deben dimensionarse para el caudal recirculado.</p>
           `,
-          buttonLabel: 'Activar Rayos X + Reciclaje',
+          buttonLabel: 'Cargar escenario (reciclaje cerrado, Rayos X apagado)',
           apply: (st, uiRef) => {
-            st.recOn = true;
-            st.f_rec_pct = 75;
+            st.recOn = false;
+            st.f_rec_pct = 50;
             st.r_pct = 30;
-            st.userInteracted = true;
+            st.userInteracted = false;
+            updateRecycleTracking(st);
             animateValve(st, uiRef);
-            if (uiRef) uiRef.setXR(true);
+            if (uiRef) uiRef.setXR(false);
           },
           challengeTitle: 'Reto 2 · Inspecciona el nodo interno',
-          challengeText: 'Mantén <strong>Rayos X</strong> activo y el lazo de reciclaje encendido con un retorno <code>m_rec &gt; 15 kg/h</code> para ver el mayor nivel en tolva y el tornillo del reactor.',
+          challengeText: 'Enciende <strong>Rayos X</strong>, abre el lazo de reciclaje y calibra <code>f_rec</code> hasta lograr un retorno <code>m_rec &gt; 15 kg/h</code> para ver crecer el flujo interno en tolva y reactor.',
           check: st => st.xr >= 0.6 && st.recOn && computeMass(st).m_rec > 15,
           feedback: st => {
             const m = computeMass(st);
@@ -1147,12 +1152,15 @@
             st.userInteracted = true;
             animateValve(st, uiRef);
           },
-          challengeTitle: 'Reto 4 · Meta de rendimiento global',
-          challengeText: 'Con una tasa de rechazo exigente (<code>r ≥ 25%</code>), consigue un <strong>Rendimiento Global <code>η ≥ 90.0%</code></strong> activando el reciclaje y subiendo <code>f_rec</code>.',
-          check: st => !!st.userInteracted && st.r_pct >= 25 && st.recOn && computeMass(st).eta >= 90.0,
+          challengeTitle: 'Reto 4 · Meta de rendimiento global bajo límite hidráulico',
+          challengeText: 'Con una tasa de rechazo exigente (<code>r ≥ 25%</code>), consigue un <strong>Rendimiento Global <code>η ≥ 90.0%</code></strong> sin rebasar la capacidad hidráulica del reactor (<code>m_unit ≤ 150 kg/h</code>).',
+          check: st => {
+            const m = computeMass(st);
+            return !!st.userInteracted && st.r_pct >= 25 && st.recOn && m.eta >= 90.0 && m.m_unit <= 150 + 1e-6;
+          },
           feedback: st => {
             const m = computeMass(st);
-            return `Rechazo r = ${st.r_pct}% (req. ≥ 25%) · Rendimiento η = ${m.eta.toFixed(1)}% (meta ≥ 90.0%)`;
+            return `Rechazo r = ${st.r_pct}% (req. ≥ 25%) · η = ${m.eta.toFixed(1)}% (meta ≥ 90.0%) · Reactor m_unit = ${m.m_unit.toFixed(1)} kg/h (tope ≤ 150)`;
           }
         },
       ],
@@ -1353,16 +1361,6 @@
           <div class="bm-extra-hint">
             <span>Haz clic en cualquier equipo del diagrama (Tolva, Reactor, Tamiz, Reciclaje, Producto, Merma) para enfocarlo en 3D.</span>
           </div>
-          <div class="bm-check-strip">
-            <div class="bm-check-pill ok">
-              <strong>Balance Global (Planta completa)</strong>
-              Entrada ${m.m_fresh.toFixed(1)} = Prod ${m.m_prod.toFixed(1)} + Merma ${m.m_merma.toFixed(1)} → ${sumCheck} kg/h ✓
-            </div>
-            <div class="bm-check-pill mix">
-              <strong>Balance en el Mezclador (Nodo interno)</strong>
-              Fresco ${m.m_fresh.toFixed(1)} + Reciclaje ${m.m_rec.toFixed(1)} = Reactor ${m.m_unit.toFixed(1)} kg/h (${recActive ? `+${extraFlow} interno` : 'sin retorno'})
-            </div>
-          </div>
         `;
       },
 
@@ -1382,9 +1380,9 @@
           id: 'q2_mezclador',
           q: '¿Por qué el caudal interno que atraviesa el reactor (m_unit) es mayor que la alimentación fresca (m_fresh) cuando se abre el reciclaje?',
           options: [
-            'Porque el tornillo del reactor genera masa nueva al comprimir los pellets.',
-            'Porque la tolva mezcladora suma dos corrientes: m_unit = m_fresh + m_rec.',
-            'Porque el tamiz duplica la velocidad del flujo aunque no haya retorno.'
+            'Porque en estado estacionario el tornillo acumula masa extra dentro del reactor cada hora.',
+            'Porque la tolva mezcladora suma dos corrientes de entrada: m_unit = m_fresh + m_rec.',
+            'Porque al abrir el retorno se reduce el rechazo r del tamiz y entra menos agua al proceso.'
           ],
           answer: 1,
           explain: 'Al hacer balance en el nodo de la tolva mezcladora, entran la alimentación fresca y la corriente recirculada: m_unit = m_fresh + m_rec = m_fresh / (1 − r·f_rec).'
@@ -1393,9 +1391,9 @@
           id: 'q3_rendimiento',
           q: 'Si la tasa de rechazo del tamiz (r = 30%) no cambia, ¿cómo logra el reciclaje elevar el rendimiento global η por encima del 90%?',
           options: [
-            'Dando múltiples oportunidades al rechazo recuperable (f_rec) de regresar al proceso y salir como producto.',
-            'Reduciendo automáticamente el rechazo del tamiz a r = 5% sin tocar la máquina.',
-            'Acumulando indefinidamente el material rechazado dentro de la tolva.'
+            'Reinyectando el rechazo recuperable (f_rec) a la tolva para darle nuevas pasadas hasta salir como producto.',
+            'Desviando una fracción (1 − r) del flujo fresco directamente al contenedor final sin pasar por el tamiz.',
+            'Aumentando el caudal interno m_unit para diluir la fracción de merma por encima de 150 kg/h.'
           ],
           answer: 0,
           explain: 'Cada pasada conserva r = 30% de rechazo, pero el lazo reinyecta la fracción recuperable f_rec hacia la tolva para darle nuevas pasadas hasta salir como producto conforme, reduciendo la merma final.'
@@ -1609,20 +1607,6 @@
             animateValve(st, uiRef);
             nudgeFlow(st, uiRef);
             uiRef.flash('Alta merma: η cae a 65.0% (42.0 kg/h perdidos)');
-          }
-        },
-        {
-          label: 'Optimizar planta',
-          onClick: (st, uiRef) => {
-            st.m_fresh = 120;
-            st.r_pct = 25;
-            st.recOn = true;
-            st.f_rec_pct = 80;
-            st.userInteracted = true;
-            updateRecycleTracking(st);
-            animateValve(st, uiRef);
-            nudgeFlow(st, uiRef);
-            uiRef.flash('Planta optimizada: η = 93.8% (reciclaje 30.0 kg/h)');
           }
         },
       ],
