@@ -402,6 +402,13 @@
     const validTabs = hasQuiz ? ['lessons', 'formula', 'parts', 'quiz'] : ['lessons', 'formula', 'parts'];
     let activeTab = validTabs.includes(q.get('tab')) ? q.get('tab') : 'lessons';
     let activeIdx = Math.max(0, Math.min(totalLessons - 1, ((+q.get('lesson') || 1) - 1)));
+    let interactedSinceStep = false;
+    let applyGuardUntil = 0;
+
+    function markInteracted() {
+      interactedSinceStep = true;
+      applyGuardUntil = 0;
+    }
 
     const prevHref = cfg.prev ? cfg.prev.href : '#';
     const nextHref = cfg.next ? cfg.next.href : '#';
@@ -498,6 +505,15 @@
     const insightEl = root.querySelector('#lab-insight');
     const extraEl = root.querySelector('#lab-extra');
     const paramsGrid = root.querySelector('#params-grid');
+    const cfMountEl = root.querySelector('#cf-mount');
+    const labParamsEl = root.querySelector('#lab-params');
+
+    [cfMountEl, labParamsEl, extraEl, panels.parts].forEach((zone) => {
+      if (!zone) return;
+      ['pointerdown', 'input', 'change', 'click', 'keydown'].forEach((evt) => {
+        zone.addEventListener(evt, markInteracted, true);
+      });
+    });
 
     panels.parts.innerHTML = `<div class="parts-list">
       ${(cfg.parts || []).map((p, idx) => `
@@ -635,6 +651,8 @@
 
     function selectLesson(idx, shouldApply = false) {
       activeIdx = Math.max(0, Math.min(totalLessons - 1, idx));
+      interactedSinceStep = false;
+      applyGuardUntil = shouldApply ? performance.now() + 900 : 0;
       const ui = cfg.getUI ? cfg.getUI() : null;
       const lesson = cfg.lessons[activeIdx];
       if (shouldApply && lesson && lesson.apply && ui) {
@@ -647,24 +665,22 @@
 
     function renderLessons(st) {
       if (!totalLessons) return;
-      let changedDone = false;
-      cfg.lessons.forEach((ls) => {
-        if (ls.check && ls.check(st)) {
-          if (!doneSet.has(ls.id)) {
-            doneSet.add(ls.id);
-            changedDone = true;
-          }
+      const cur = cfg.lessons[activeIdx];
+      const canCompleteNow = interactedSinceStep && performance.now() >= applyGuardUntil;
+      if (canCompleteNow && cur && cur.check && cur.check(st)) {
+        if (!doneSet.has(cur.id)) {
+          doneSet.add(cur.id);
+          persistProgress();
         }
-      });
-      if (changedDone) persistProgress();
+      }
 
       const doneCount = doneSet.size;
       progPill.textContent = `${doneCount}/${totalLessons} retos`;
       progPill.classList.toggle('all-done', doneCount === totalLessons);
 
-      const cur = cfg.lessons[activeIdx];
-      const curPassedNow = cur.check ? !!cur.check(st) : false;
+      const rawPassed = cur.check ? !!cur.check(st) : false;
       const curDone = doneSet.has(cur.id);
+      const curPassedNow = rawPassed && (curDone || canCompleteNow);
       const fb = cur.feedback ? cur.feedback(st) : '';
       const key = `${activeIdx}|${[...doneSet].join(',')}|${curPassedNow}|${fb}`;
       if (key === lastLessonKey) return;
@@ -713,6 +729,8 @@
         applyBtn.addEventListener('click', () => {
           const ui = cfg.getUI ? cfg.getUI() : null;
           if (ui && cur.apply) {
+            interactedSinceStep = false;
+            applyGuardUntil = performance.now() + 900;
             cur.apply(ui.st, ui);
             ui.render();
           }
@@ -777,6 +795,7 @@
       sync,
       selectLesson,
       setTab,
+      markInteracted,
       getProgress: () => ({ done: [...doneSet], total: totalLessons, quiz: quizAnswers }),
     };
 
