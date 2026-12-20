@@ -191,6 +191,7 @@
       const leadT = st.LT != null ? snapStep(st.LT, 1, 2, 12) : 5;
       const sigDia = st.sig_d != null ? snapStep(st.sig_d, 1, 1, 6) : 3;
       const slPct = st.sl_pct != null ? snapStep(st.sl_pct, 1, 90, 99) : 95;
+      const runSeed = Math.round(Number(st.runSeed) || 0);
 
       const dDia = demAnual / DAYS_YR;
       const zVal = Z_TABLE[slPct] || 1.645;
@@ -205,6 +206,37 @@
       const ordersYr = demAnual / loteQ;
       const cycleDays = loteQ / dDia;
       const gapEOQ = (Math.abs(loteQ - eoq) / eoq) * 100;
+
+      // Simulación estocástica diaria (política continua Q, ROP con demanda N(dDia, sigDia))
+      const simDays = Math.round(clampNum(2.4 * cycleDays, 24, 90));
+      let rngState = ((runSeed * 2654435761) ^ Math.round(sigDia * 97 + slPct * 31 + loteQ * 13 + leadT * 7)) >>> 0;
+      const nextU = () => {
+        rngState = (rngState * 1664525 + 1013904223) >>> 0;
+        return Math.max(1e-6, (rngState + 0.5) / 4294967296);
+      };
+      const nextZ = () => Math.sqrt(-2 * Math.log(nextU())) * Math.cos(2 * Math.PI * nextU());
+
+      let stock = loteQ + ss - dDia * 0.5;
+      const pending = [];
+      const dailyStock = [{ day: 0, stock }];
+      let stockoutDays = stock < 0 ? 1 : 0;
+      let minStock = stock;
+
+      for (let day = 1; day <= simDays; day++) {
+        for (const p of pending) {
+          if (p.arriveDay === day) stock += p.qty;
+        }
+        const demT = Math.max(0, dDia + nextZ() * sigDia);
+        stock -= demT;
+        if (stock < 0) stockoutDays++;
+        if (stock < minStock) minStock = stock;
+        dailyStock.push({ day, stock });
+
+        const inTransit = pending.reduce((acc, p) => (p.arriveDay > day ? acc + p.qty : acc), 0);
+        if (stock + inTransit <= rop) {
+          pending.push({ arriveDay: day + leadT, qty: loteQ });
+        }
+      }
 
       return {
         d: demAnual,
@@ -227,6 +259,10 @@
         ordersYr,
         cycleDays,
         gapEOQ,
+        simDays,
+        dailyStock,
+        stockoutDays,
+        minStock,
       };
     }
 
@@ -274,7 +310,8 @@
       } else if (t < tArrive) {
         const u = (t - tTrigger) / (tArrive - tTrigger);
         const startLvl = Math.min(inv.q + inv.ss, Math.max(inv.ss + 1, inv.rop));
-        stockLevel = startLvl - u * (startLvl - inv.ss);
+        const endLvl = inv.stockoutDays > 0 ? Math.max(0, inv.minStock) : inv.ss;
+        stockLevel = startLvl - u * (startLvl - endLvl);
         ropAlert = true;
         truckMoving = true;
         truckX0 = 95 - ease(clampNum(u * 1.15, 0, 1)) * 8.0; // llega hasta x=87
@@ -294,7 +331,7 @@
         truckX0,
         truckMoving,
         delivering,
-        convOffset: (t * 28) % 8,
+        convOffset: (t * Math.max(16, inv.dDia * 2.2)) % 8,
       };
     }
 
@@ -420,6 +457,18 @@
         if (vis([1, 0, 0])) {
           s += shape(on(PX(15.72), ellUV(27, zROP, 1.35, 1.35, 12)), lensMat.l, 0.8);
         }
+        if (vis([0, 1, 0])) {
+          s += `<g opacity="${f(Math.max(0.65, nearA))}">`;
+          s += shape([[7.8, 31.32, hz0 + 0.65], [15.0, 31.32, hz0 + 0.65], [15.0, 31.32, hz1 - 0.65], [7.8, 31.32, hz1 - 0.65]], '#1d2a26', 0.7);
+          s += txY(11.4, 31.46, zROP - 0.75, `ROP ${Math.round(inv.rop)}`, 1.75, alertOn ? '#ff9b8f' : '#f4b829', 800);
+          s += `</g>`;
+        }
+        if (vis([0, -1, 0])) {
+          s += `<g opacity="${f(Math.max(0.65, nearA))}">`;
+          s += shape([[7.8, 22.68, hz0 + 0.65], [15.0, 22.68, hz0 + 0.65], [15.0, 22.68, hz1 - 0.65], [7.8, 22.68, hz1 - 0.65]], '#1d2a26', 0.7);
+          s += txNegY(11.4, 22.54, zROP - 0.75, `ROP ${Math.round(inv.rop)}`, 1.75, alertOn ? '#ff9b8f' : '#f4b829', 800);
+          s += `</g>`;
+        }
         s += hullInk(headPts, 1.35);
       }
 
@@ -519,6 +568,12 @@
         ssSvg += box(44.5, 22.5, gz0 + 0.3, 53, 31.5, zSS - 0.3, M_BRASS, toneI, 0.7);
         ssSvg += `</g>`;
         ssSvg += `<g opacity="${f(nearA)}">${box(ix0, iy0, gz0, ix1, iy1, zSS, M_MINT, toneI, 0.85)}</g>`;
+        if (vis([0, 1, 0]) && zSS - gz0 >= 2.2) {
+          ssSvg += `<g opacity="${f(Math.max(0.65, nearA))}">${txY(43, iy1 + 0.14, gz0 + (zSS - gz0) * 0.35, `SS ${inv.ss.toFixed(0)}u`, 1.9, INK, 800)}</g>`;
+        }
+        if (vis([0, -1, 0]) && zSS - gz0 >= 2.2) {
+          ssSvg += `<g opacity="${f(Math.max(0.65, nearA))}">${txNegY(43, iy0 - 0.14, gz0 + (zSS - gz0) * 0.35, `SS ${inv.ss.toFixed(0)}u`, 1.9, INK, 800)}</g>`;
+        }
         ssSvg += hullInk(ssPts, 1.3);
       }
 
@@ -1013,6 +1068,7 @@
       LT: 5,
       sig_d: 3,
       sl_pct: 95,
+      runSeed: 0,
       simPhase: null,
     };
 
@@ -1058,41 +1114,33 @@
       const qTickMid = Math.round((qMin + qMaxPlot) / 2 / 25) * 25;
       const qTicks = [qMin, qTickMid, qMaxPlot];
 
-      /* Panel Derecho (x: 374..730): Diente de Sierra Inventario(t) (~2.4 ciclos) */
+      /* Panel Derecho (x: 374..730): Diente de Sierra Estocástico Inventario(t) */
       const sx0 = 420, sx1 = 716, sy0 = 54, sy1 = 194;
       const sW = sx1 - sx0, sH = sy1 - sy0;
       const cycDays = inv.cycleDays;
-      const tMax = 2.4 * cycDays;
-      const yInvMax = Math.max((inv.q + inv.ss) * 1.14, inv.rop * 1.18, 120);
+      const tMax = inv.simDays;
+      const maxStockSeen = Math.max(inv.q + inv.ss, ...inv.dailyStock.map(pt => pt.stock));
+      const yInvMax = Math.max(maxStockSeen * 1.12, inv.rop * 1.18, 120);
+      const yInvMin = inv.minStock < 0 ? Math.min(-15, Math.floor(inv.minStock / 10) * 10) : 0;
+      const yInvSpan = Math.max(40, yInvMax - yInvMin);
 
       const xOfT = t => sx0 + clampNum(t / tMax, 0, 1) * sW;
-      const yOfI = u => sy1 - clampNum(u / yInvMax, 0, 1) * sH;
+      const yOfI = u => sy1 - clampNum((u - yInvMin) / yInvSpan, 0, 1) * sH;
 
+      const yZero = yOfI(0);
       const ySS = yOfI(inv.ss);
       const yROP = yOfI(inv.rop);
 
-      // Trazado del diente de sierra durante 2.4 ciclos
-      const sawPts = [];
-      for (let cIdx = 0; cIdx < 3; cIdx++) {
-        const tStart = cIdx * cycDays;
-        const tEnd = Math.min(tMax, (cIdx + 1) * cycDays);
-        if (tStart >= tMax) break;
-        const endLvl = cIdx < 2
-          ? inv.ss
-          : (inv.q + inv.ss) - ((tMax - tStart) / cycDays) * inv.q;
-        sawPts.push(`${xOfT(tStart).toFixed(1)},${yOfI(inv.q + inv.ss).toFixed(1)}`);
-        sawPts.push(`${xOfT(tEnd).toFixed(1)},${yOfI(endLvl).toFixed(1)}`);
-        if (cIdx < 2 && tEnd < tMax - 1e-4) {
-          sawPts.push(`${xOfT(tEnd).toFixed(1)},${yOfI(inv.q + inv.ss).toFixed(1)}`);
-        }
-      }
+      // Trazado estocástico día a día (permite ver demanda irregular y quiebres bajo 0 u)
+      const sawPts = inv.dailyStock.map(pt => `${xOfT(pt.day).toFixed(1)},${yOfI(pt.stock).toFixed(1)}`);
 
-      // Cota horizontal del Lead Time LT (entre cruce ROP y llegada del lote)
-      const tArrival = inv.lt <= cycDays + 1e-6 ? cycDays : Math.min(tMax, 2 * cycDays);
-      const tOrder = tArrival - inv.lt;
-      const xOrd = tOrder >= 0 ? xOfT(tOrder) : sx0;
+      // Cota horizontal del Lead Time LT (primer cruce aproximado)
+      const crossPt = inv.dailyStock.find(pt => pt.stock <= inv.rop);
+      const tOrder = crossPt ? crossPt.day : Math.max(0, tMax * 0.4 - inv.lt);
+      const tArrival = Math.min(tMax, tOrder + inv.lt);
+      const xOrd = xOfT(tOrder);
       const xArr = xOfT(tArrival);
-      const ltClipped = tOrder < 0;
+      const ltClipped = false;
 
       // Posición de etiqueta ROP sin chocar con límites
       const yRopLbl = clampNum(yROP - 4, sy0 + 10, sy1 - 14);
@@ -1100,9 +1148,9 @@
 
       const isBalanced = inv.gapEOQ <= 5;
       const badgeText = isBalanced
-        ? `Equilibrio EOQ* ✓ · CT $${fmtInt(inv.costTotal)}/año · ROP ${inv.rop.toFixed(1)} u`
+        ? `Equilibrio EOQ* ✓ · CT $${fmtInt(inv.costTotal)}/año · Quiebres ${inv.stockoutDays}d`
         : `Sobrecosto +$${fmtInt(inv.costTotal - inv.costStar)}/año (${inv.savingPct.toFixed(1)}% ahorrable en EOQ*)`;
-      const badgeCls = isBalanced ? 'eoq-extra-badge' : 'eoq-extra-badge warn';
+      const badgeCls = isBalanced && inv.stockoutDays === 0 ? 'eoq-extra-badge' : 'eoq-extra-badge warn';
 
       // Marcador vivo en el diente de sierra si corre la simulación
       let simDotSvg = '';
@@ -1173,27 +1221,28 @@
           <rect x="248" y="224" width="8" height="8" rx="1" fill="#231e16"/>
           <text x="260" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#231e16">Total (Q=${inv.q})</text>
 
-          <!-- PANEL DERECHO: Diente de Sierra Inventario(t) (x: 374..730) -->
+          <!-- PANEL DERECHO: Diente de Sierra Estocástico Inventario(t) (x: 374..730) -->
           <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">INVENTARIO(t) · DIENTE DE SIERRA</text>
-          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Ciclo T = ${cycDays.toFixed(1)} d (−${inv.dDia.toFixed(1)} u/d) · ${inv.ordersYr.toFixed(1)} ped./año</text>
+          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">INVENTARIO(t) ESTOCÁSTICO · N(${inv.dDia.toFixed(1)}, ${inv.sigD})</text>
+          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="${inv.stockoutDays > 0 ? '#8c2a19' : '#6c6558'}">Horizonte ${inv.simDays} d · ${inv.stockoutDays === 0 ? '0 días en quiebre ✓' : `${inv.stockoutDays} d en quiebre (mín ${inv.minStock.toFixed(0)}u)`}</text>
 
           <!-- Ejes derecha -->
           <line x1="${sx0}" y1="${sy0}" x2="${sx0}" y2="${sy1}" stroke="#857d6e" stroke-width="1"/>
-          <line x1="${sx0}" y1="${sy1}" x2="${sx1}" y2="${sy1}" stroke="#857d6e" stroke-width="1"/>
-          <text x="${sx0 - 5}" y="${sy1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">0</text>
+          <line x1="${sx0}" y1="${yZero.toFixed(1)}" x2="${sx1}" y2="${yZero.toFixed(1)}" stroke="${yInvMin < 0 ? '#a83422' : '#857d6e'}" stroke-width="1"/>
+          <text x="${sx0 - 5}" y="${(yZero + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="${yInvMin < 0 ? '800' : '400'}" fill="${yInvMin < 0 ? '#a83422' : '#6c6558'}">0</text>
           <text x="${sx0 - 5}" y="${(yOfI(inv.q + inv.ss) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#231e16">${Math.round(inv.q + inv.ss)}u</text>
 
           <g clip-path="url(#eoq-saw-clip)">
+            ${yInvMin < 0 ? `<rect x="${sx0}" y="${yZero.toFixed(1)}" width="${sW}" height="${Math.max(1, sy1 - yZero).toFixed(1)}" fill="#cf5038" fill-opacity="0.16"/>` : ''}
             <!-- Franja verde inferior Stock de Seguridad (SS) -->
-            <rect x="${sx0}" y="${ySS.toFixed(1)}" width="${sW}" height="${Math.max(1, sy1 - ySS).toFixed(1)}" fill="#93d3b0" fill-opacity="0.38"/>
+            <rect x="${sx0}" y="${ySS.toFixed(1)}" width="${sW}" height="${Math.max(1, yZero - ySS).toFixed(1)}" fill="#93d3b0" fill-opacity="0.38"/>
             <line x1="${sx0}" y1="${ySS.toFixed(1)}" x2="${sx1}" y2="${ySS.toFixed(1)}" stroke="#24573e" stroke-width="1.0" stroke-dasharray="3 2"/>
 
             <!-- Línea horizontal punteada ROP -->
             <line x1="${sx0}" y1="${yROP.toFixed(1)}" x2="${sx1}" y2="${yROP.toFixed(1)}" stroke="#c85a17" stroke-width="1.2" stroke-dasharray="4 2.5"/>
 
-            <!-- Onda diente de sierra -->
-            <polyline fill="none" stroke="#3b74b8" stroke-width="2.0" stroke-linejoin="round" points="${sawPts.join(' ')}"/>
+            <!-- Onda diente de sierra estocástica -->
+            <polyline fill="none" stroke="#3b74b8" stroke-width="1.85" stroke-linejoin="round" points="${sawPts.join(' ')}"/>
             ${simDotSvg}
           </g>
 
@@ -1218,13 +1267,9 @@
         </svg>
 
         <div class="eoq-check-strip">
-          <div class="eoq-check-pill ${isBalanced ? 'ok' : 'warn'}">
-            <strong>Ordenar vs. Mantener</strong>
-            $${fmtInt(inv.costOrder)}/año vs. $${fmtInt(inv.costHold)}/año · ${isBalanced ? 'Equilibrio óptimo EOQ* ✓' : `Desbalanceado: ahorra $${fmtInt(inv.costTotal - inv.costStar)}/año (${inv.savingPct.toFixed(1)}%)`}
-          </div>
-          <div class="eoq-check-pill">
-            <strong>Cobertura <span class="sym">ROP = d·LT + SS</span></strong>
-            ${inv.dDia.toFixed(1)} u/d × ${inv.lt} d + ${inv.ss.toFixed(1)} u = ${inv.rop.toFixed(1)} u (${inv.slPct}% · z=${inv.zVal.toFixed(3)})
+          <div class="eoq-check-pill ${isBalanced && inv.stockoutDays === 0 ? 'ok' : 'warn'}">
+            <strong>Balance <span class="sym">EOQ / ROP / SS</span></strong>
+            Ord $${fmtInt(inv.costOrder)} vs Mant $${fmtInt(inv.costHold)} · ROP = ${inv.rop.toFixed(1)} u (${inv.dDia.toFixed(1)}×${inv.lt} + ${inv.ss.toFixed(1)}) · Quiebres: ${inv.stockoutDays} d
           </div>
         </div>
       `;
@@ -1348,22 +1393,25 @@
             <p>Mientras <code>EOQ*</code> responde <em>cuánto</em> pedir, el <strong>Punto de Reorden (<code>ROP</code>)</strong> responde <em>cuándo</em> disparar el pedido: <code>ROP = d·LT + SS</code>.</p>
             <p>En la escena 3D, el cabezal fotoeléctrico lateral sube o baja a la altura exacta de <code>ROP</code>. Activa <strong>Rayos X</strong> o simula el ciclo para ver el haz óptico disparar el camión de reposición justo al cruzar <code>ROP</code>.</p>
           `,
-          buttonLabel: 'Cargar proveedor rápido (LT = 3 días, 92%)',
+          buttonLabel: 'Cargar proveedor rápido (LT = 3 d, 90%, Q = 150 u)',
           apply: (st, uiRef) => {
-            st.D = 3600; st.S = 80; st.H = 8; st.Q = 270;
-            st.LT = 3; st.sig_d = 3; st.sl_pct = 92;
+            st.D = 3600; st.S = 80; st.H = 8; st.Q = 150;
+            st.LT = 3; st.sig_d = 4; st.sl_pct = 90;
             st.simPhase = null;
-            if (uiRef) uiRef.flash('Proveedor rápido (LT=3 d): sube LT ≥ 8 días y servicio ≥ 95%');
+            if (uiRef && uiRef.setXR) uiRef.setXR(false, true);
+            if (uiRef) uiRef.flash('Proveedor rápido (LT=3 d, ROP=46.6 u): rediseña para proveedor lento');
           },
-          challengeTitle: 'Reto 3 · Cobertura ante proveedor lento',
-          challengeText: 'Simula un proveedor lento con <strong><code>LT ≥ 8 días</code></strong> y garantiza al menos <strong><code>95%</code> de nivel de servicio</strong> manteniendo <code>ROP ≥ d·LT + SS</code>.',
+          challengeTitle: 'Reto 3 · Cobertura ante proveedor lento + Rayos X',
+          challengeText: 'Configura proveedor lento (<strong><code>LT ≥ 8 días</code></strong>), eleva la cobertura a <strong><code>ROP ≥ 105 u</code></strong> con <strong><code>servicio ≥ 95%</code></strong> y <code>Q</code> dentro de <code>±12%</code> de <code>EOQ*</code>, y activa <strong>Rayos X</strong> para inspeccionar el haz fotoeléctrico.',
           check: st => {
             const inv = computeInv(st);
-            return inv.lt >= 8 && inv.slPct >= 95 && inv.rop >= inv.dDia * inv.lt + inv.ss - 1e-6;
+            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
+            return inv.lt >= 8 && inv.slPct >= 95 && inv.rop >= 105 && inv.gapEOQ <= 12 && xrOn;
           },
           feedback: st => {
             const inv = computeInv(st);
-            return `LT = ${inv.lt} d (req. ≥ 8) · Servicio = ${inv.slPct}% (req. ≥ 95%) · ROP = ${inv.rop.toFixed(1)} u (${(inv.dDia * inv.lt).toFixed(1)} + ${inv.ss.toFixed(1)})`;
+            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
+            return `LT=${inv.lt}d (≥8) · ROP=${inv.rop.toFixed(1)}u (≥105) · Serv=${inv.slPct}% · EOQ±${inv.gapEOQ.toFixed(1)}% · XR:${xrOn ? 'ON ✓' : 'OFF'}`;
           },
         },
         {
@@ -1659,16 +1707,6 @@
 
       buttons: [
         {
-          label: 'Ajustar a lote óptimo (EOQ*)',
-          onClick: (st, uiRef) => {
-            const invBefore = computeInv(st);
-            st.Q = snapStep(invBefore.eoq, 10, 50, 600);
-            st.simPhase = null;
-            const inv = computeInv(st);
-            uiRef.flash(`Q ajustado a ${inv.q} u (EOQ*=${inv.eoq.toFixed(1)} u): CT=$${fmtInt(inv.costTotal)}/año`);
-          },
-        },
-        {
           label: 'Simular ciclo de consumo',
           onClick: (st, uiRef) => {
             const inv = computeInv(st);
@@ -1677,11 +1715,11 @@
           },
         },
         {
-          label: 'Subir servicio al 99%',
+          label: 'Nueva corrida de demanda',
           onClick: (st, uiRef) => {
-            st.sl_pct = 99;
+            st.runSeed = (st.runSeed || 0) + 1;
             const inv = computeInv(st);
-            uiRef.flash(`Servicio 99% (z=2.326): SS=${inv.ss.toFixed(1)} u · ROP=${inv.rop.toFixed(1)} u`);
+            uiRef.flash(`Corrida #${st.runSeed + 1}: ${inv.stockoutDays} días en quiebre (mín. ${inv.minStock.toFixed(0)} u)`);
           },
         },
         {
@@ -1694,6 +1732,7 @@
             st.LT = 5;
             st.sig_d = 3;
             st.sl_pct = 95;
+            st.runSeed = 0;
             st.simPhase = null;
             const inv = computeInv(st);
             uiRef.flash(`Caso base: Q=140 u (EOQ*=${inv.eoq.toFixed(1)} u) · CT=$${fmtInt(inv.costTotal)}/año`);
