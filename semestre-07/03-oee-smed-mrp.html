@@ -219,15 +219,18 @@
       return 39.5 + t * 13.0; // rango [39.5 .. 52.5] -> cartY1 = [51.5 .. 64.5]
     }
 
-    /* ---------- Animación breve (~650 ms, camOnly) ---------- */
+    /* ---------- Animación breve proporcional a velocidad (camOnly) ---------- */
     let pulseAnimId = 0;
     function triggerCyclePulse(st, kind, uiRef) {
       if (!uiRef) return;
       const id = ++pulseAnimId;
       st.pulse = { t: 0, kind };
+      const dur = kind === 'press'
+        ? clampOEE(0.95 * (100 / Math.max(60, Number(st.speed_pct) || 86)), 0.55, 1.35)
+        : 0.65;
       uiRef.animate(dt => {
         if (id !== pulseAnimId || !st.pulse) return false;
-        st.pulse.t = Math.min(1, st.pulse.t + dt / 0.65);
+        st.pulse.t = Math.min(1, st.pulse.t + dt / dur);
         if (st.pulse.t >= 1) {
           st.pulse = null;
           return false;
@@ -562,6 +565,7 @@
         s += boxFarFaces(hx0, hy0, hz0, hx1, hy1, hz1, DARK, 0.42 * k);
         s += `<g opacity="${f(k)}">${cylX(52.8, 56.2, 26, 27, 1.7, lensMat, toneI, 0.75, 12)}</g>`;
         s += `<g opacity="${f(nearA)}">${box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, toneI, 0.85)}</g>`;
+        if (vis([0, 1, 0])) s += `<g opacity="${f(Math.max(0.7, nearA))}">${txY(54.5, hy1 + 0.2, 26.2, `Q${100 - oee.scrapPct}%`, 1.85, qOk ? '#8af0ae' : '#f4b829', 800)}</g>`;
         s += hullInk(pts8, 1.3);
       }
       return s;
@@ -795,17 +799,17 @@
       return act('mrp', s);
     }
 
-    // 11. Caneca Roja de Scrap (x=96..115, y=44..62, z=4..28)
+    // 11. Caneca Roja de Scrap (x=96..115, y=44..62, z=4..18.8 — boca abierta visible)
     function renderScrapBin(oee, k) {
       const cx = 105.5, cy = 53;
       const rBot = 7.4, rTop = 8.4;
-      const zBot = 4.2, zTop = 26.5, zRim = 28.0;
+      const zBot = 4.2, zTop = 17.5, zRim = 18.8;
       const A = on(PZ(zBot), ellUV(cx, cy, rBot, rBot, 18));
       const B = on(PZ(zTop), ellUV(cx, cy, rTop, rTop, 18));
 
-      const scrapH = Math.max(1.2, (oee.scrapPct / 15) * 18.0);
+      const scrapH = oee.scrapPct > 0 ? (2.2 + (oee.scrapPct / 15) * 11.8) : 0;
       const scrapContents = oee.scrapPct > 0
-        ? cyl(cx, cy, zBot + 0.6, zBot + 0.6 + scrapH, rBot - 1.2, M_DEF, toneI, 0.8, 16)
+        ? cyl(cx, cy, zBot + 0.6, zBot + 0.6 + scrapH, rBot - 1.1, M_DEF, toneI, 0.85, 16)
         : '';
 
       let s = '';
@@ -824,7 +828,7 @@
       s += ink(pd(R1), 1.0);
       s += hullInk([...A, ...R1], 1.6);
       if (vis([0, 1, 0])) {
-        s += txY(cx, cy + rBot + 0.4, 13.5, `NG ${oee.scrapPzas}`, 2.35, '#ffffff', 800);
+        s += txY(cx, cy + rBot + 0.4, 9.8, `SCRAP ${oee.scrapPzas}`, 2.15, '#ffffff', 800);
       }
       return act('mrp', s);
     }
@@ -1011,15 +1015,21 @@
       const wVal = (T_val / T_PLAN) * barMaxW;
       const wLossQual = (lossQual / T_PLAN) * barMaxW;
 
-      // Panel Derecho (x: 408..728): Producto D × R × Q = OEE y Meta MRP
-      const rx0 = 456, rBarW = 208;
-      const x85 = rx0 + 0.85 * rBarW;
-      const factorRows = [
-        { k: 'D', val: D, txt: `${(D * 100).toFixed(1)}%`, col: '#3b74b8', y: 54 },
-        { k: 'R', val: R, txt: `${(R * 100).toFixed(0)}%`, col: '#d49c1f', y: 74 },
-        { k: 'Q', val: Q, txt: `${(Q * 100).toFixed(0)}%`, col: '#24573e', y: 94 },
-        { k: 'OEE', val: OEE, txt: `${(OEE * 100).toFixed(1)}%`, col: worldClass ? '#24573e' : (OEE < 0.70 ? '#8c2a19' : '#231e16'), y: 114 },
+      // Panel Derecho (x: 408..728): Sensibilidad Marginal (+5 pts en D vs R vs Q) y Meta MRP
+      const dUp = Math.min(1, D + 0.05), rUp = Math.min(1, R + 0.05), qUp = Math.min(1, Q + 0.05);
+      const gainD = Math.round(THEOR_MAX * (dUp - D) * R * Q);
+      const gainR = Math.round(THEOR_MAX * D * (rUp - R) * Q);
+      const gainQ = Math.round(THEOR_MAX * D * R * (qUp - Q));
+      const oeeD = (dUp - D) * R * Q * 100;
+      const oeeR = D * (rUp - R) * Q * 100;
+      const oeeQ = D * R * (qUp - Q) * 100;
+      const maxGain = Math.max(1, gainD, gainR, gainQ);
+      const sensRows = [
+        { k: '+5% D', gain: gainD, pts: oeeD, col: '#3b74b8', y: 58 },
+        { k: '+5% R', gain: gainR, pts: oeeR, col: '#d49c1f', y: 82 },
+        { k: '+5% Q', gain: gainQ, pts: oeeQ, col: '#24573e', y: 106 },
       ];
+      const topLever = [...sensRows].sort((a, b) => b.gain - a.gain)[0].k;
 
       // Comparativa MRP inferior (0..960 pzas)
       const mx0 = 420, mrpBarW = 236;
@@ -1035,13 +1045,6 @@
           ? `MRP cumplido ✓ (+${mrpGap} pzas) · OEE ${(OEE * 100).toFixed(1)}%`
           : `Déficit MRP (${mrpGap} pzas) · OEE ${(OEE * 100).toFixed(1)}%`;
       const badgeCls = okMrp ? 'oee-extra-badge' : 'oee-extra-badge warn';
-
-      // Identificar mayor pérdida para píldora de resumen
-      const losses = [
-        { name: 'Disponibilidad (1+2: Averías + Setup)', min: lossAvail },
-        { name: 'Rendimiento (3+4: Microparadas + Velocidad)', min: lossSpeed },
-        { name: 'Calidad (5+6: Scrap + Arranque)', min: lossQual },
-      ].sort((a, b) => b.min - a.min);
 
       return `
         <div class="oee-extra-head">
@@ -1093,21 +1096,21 @@
           <rect x="290" y="216" width="8" height="8" rx="1" fill="#e2483d" fill-opacity="0.72"/>
           <text x="302" y="223.5" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">Scrap ${Math.round(lossQual)}m</text>
 
-          <!-- Panel Derecho: Producto D×R×Q & Cumplimiento MRP -->
+          <!-- Panel Derecho: Sensibilidad Marginal (+5 pts) & Cumplimiento MRP -->
           <rect x="408" y="8" width="320" height="234" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="418" y="23" font-family="ui-monospace,Menlo,monospace" font-size="10.0" font-weight="800" fill="#231e16">PRODUCTO D × R × Q &amp; META MRP</text>
-          <text x="418" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.7" font-weight="600" fill="#6c6558">${(D * 100).toFixed(1)}% × ${(R * 100).toFixed(0)}% × ${(Q * 100).toFixed(0)}% = ${(OEE * 100).toFixed(1)}%</text>
+          <text x="418" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">SENSIBILIDAD MARGINAL (+5 pts POR FACTOR)</text>
+          <text x="418" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Subir el factor más bajo rinde mayor ganancia (★ ${topLever})</text>
 
-          <!-- Marca Clase Mundial 85% -->
-          <text x="${x85.toFixed(1)}" y="46" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#24573e">85% CM</text>
-          <line x1="${x85.toFixed(1)}" y1="49" x2="${x85.toFixed(1)}" y2="128" stroke="#24573e" stroke-width="1.2" stroke-dasharray="3 2.5"/>
-
-          ${factorRows.map(fr => `
-            <text x="418" y="${fr.y + 9}" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="#231e16">${fr.k}</text>
-            <rect x="${rx0}" y="${fr.y}" width="${rBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
-            <rect x="${rx0}" y="${fr.y}" width="${Math.max(2, fr.val * rBarW).toFixed(1)}" height="12" rx="2" fill="${fr.col}"/>
-            <text x="720" y="${fr.y + 9.5}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="800" fill="${fr.col}">${fr.txt}</text>
-          `).join('')}
+          ${sensRows.map(sr => {
+            const bw = sr.gain > 0 ? Math.max(6, (sr.gain / maxGain) * 140) : 0;
+            const isTop = sr.k === topLever && sr.gain > 0;
+            return `
+              <text x="418" y="${sr.y + 10}" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="${isTop ? '800' : '700'}" fill="${isTop ? sr.col : '#231e16'}">${sr.k}${isTop ? ' ★' : ''}</text>
+              <rect x="472" y="${sr.y}" width="140" height="13" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
+              ${bw > 0 ? `<rect x="472" y="${sr.y}" width="${bw.toFixed(1)}" height="13" rx="2" fill="${sr.col}"/>` : ''}
+              <text x="720" y="${sr.y + 10}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="800" fill="${sr.gain > 0 ? sr.col : '#6c6558'}">+${sr.gain} pzas (+${sr.pts.toFixed(1)}%)</text>
+            `;
+          }).join('')}
 
           <line x1="418" y1="138" x2="718" y2="138" stroke="#d4cec0" stroke-width="1"/>
 
@@ -1116,7 +1119,7 @@
 
           <line x1="${xTarget.toFixed(1)}" y1="160" x2="${xTarget.toFixed(1)}" y2="215" stroke="#231e16" stroke-width="1.2" stroke-dasharray="3 2.5"/>
 
-          <text x="420" y="169" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#231e16">Producidas (${totPzas} tot = ${goodPzas} ok + ${scrapPzas} ng)</text>
+          <text x="420" y="169" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="700" fill="#231e16">Producidas (${totPzas} tot = ${goodPzas} ok + ${scrapPzas} scrap)</text>
           <rect x="${mx0}" y="173" width="${mrpBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
           <rect x="${mx0}" y="173" width="${Math.max(2, wGood).toFixed(1)}" height="12" rx="2" fill="${okMrp ? '#24573e' : '#c85a17'}"/>
           ${wScrap > 0.4 ? `<rect x="${(mx0 + wGood).toFixed(1)}" y="173" width="${wScrap.toFixed(1)}" height="12" fill="#d6453a" fill-opacity="0.78"/>` : ''}
@@ -1130,17 +1133,6 @@
           <rect x="418" y="220" width="300" height="16" rx="3" fill="${okMrp ? '#e7efe9' : '#f6e7e2'}" stroke="${okMrp ? '#24573e' : '#8c2a19'}" stroke-width="0.8"/>
           <text x="568" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.6" font-weight="800" fill="${okMrp ? '#24573e' : '#8c2a19'}">${okMrp ? `SUPERÁVIT MRP: +${mrpGap} piezas buenas ✓` : `DÉFICIT MRP: ${mrpGap} piezas (faltan ${Math.abs(mrpGap)})`}</text>
         </svg>
-
-        <div class="oee-check-strip">
-          <div class="oee-check-pill ${worldClass ? 'ok' : ''}">
-            <strong>Mayor cuello en las 6 Pérdidas</strong>
-            ${losses[0].name}: −${losses[0].min.toFixed(0)} min (${((losses[0].min / T_PLAN) * 100).toFixed(1)}% del turno)
-          </div>
-          <div class="oee-check-pill ${okMrp ? 'ok' : 'warn'}">
-            <strong>Balance <span class="sym">MRP</span> del turno (Meta 780)</strong>
-            ${goodPzas} buenas + ${scrapPzas} scrap = ${totPzas} totales · ${okMrp ? `+${mrpGap} sobre meta` : `${mrpGap} bajo meta`}
-          </div>
-        </div>
       `;
     }
 
@@ -1192,14 +1184,14 @@
             <p>En la metodología <strong>SMED</strong> (<em>Single-Minute Exchange of Die</em>), un cambio de referencia lento ocurre cuando todo se hace con la prensa detenida (<strong>setup interno</strong>).</p>
             <p>Al precalentar el molde y alinear herramientas sobre el <strong>carro SMED</strong> mientras la máquina produce (<strong>setup externo</strong>), más amarres neumáticos sin pernos, el cambio baja de <code>60 min</code> a menos de <code>15 min</code> y el carro se acopla en zona verde.</p>
           `,
-          buttonLabel: 'Cargar turno base (setup 60m, averías 30m)',
+          buttonLabel: 'Cargar turno base (setup 60m, averías 35m)',
           apply: (st, uiRef) => {
             st.setup_min = 60;
-            st.averias_min = 30;
+            st.averias_min = 35;
             st.speed_pct = 86;
             st.scrap_pct = 6;
             st.pulse = null;
-            if (uiRef) uiRef.flash('Turno base cargado (setup 60 min · D = 81.3%)');
+            if (uiRef) uiRef.flash('Turno base cargado (setup 60 min · averías 35 min · D = 80.2%)');
           },
           challengeTitle: 'Reto 1 · Cambios de un dígito (SMED)',
           challengeText: 'Reduce el tiempo de cambio a <code>setup_min ≤ 15 min</code> manteniendo <code>averias_min ≤ 30 min</code> para elevar la Disponibilidad a <strong><code>D ≥ 90.0%</code></strong>.',
@@ -1253,7 +1245,6 @@
             st.averias_min = 75;
             st.speed_pct = 82;
             st.scrap_pct = 7;
-            st.breakdownSimulated = true;
             if (uiRef) {
               triggerCyclePulse(st, 'fault', uiRef);
               uiRef.flash('Avería crítica: bomba hidráulica con 75 min de paro');
@@ -1263,11 +1254,13 @@
           challengeText: 'Activa <strong>Rayos X</strong> para inspeccionar el interior, reduce las averías a <strong><code>averias_min ≤ 20 min</code></strong> y recupera un <strong><code>OEE ≥ 75.0%</code></strong>.',
           check: st => {
             const o = computeOEE(st);
-            return (st.xr || 0) >= 0.6 && o.averiasMin <= 20 && o.OEE >= 0.75 - 1e-6;
+            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
+            return xrOn && o.averiasMin <= 20 && o.OEE >= 0.75 - 1e-6;
           },
           feedback: st => {
             const o = computeOEE(st);
-            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Inactivo (actívalo)'} · Averías = ${o.averiasMin} min (req. ≤ 20) · OEE = ${(o.OEE * 100).toFixed(1)}% (meta ≥ 75.0%)`;
+            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
+            return `Rayos X: ${xrOn ? 'Activo ✓' : 'Inactivo (actívalo)'} · Averías = ${o.averiasMin} min (req. ≤ 20) · OEE = ${(o.OEE * 100).toFixed(1)}% (meta ≥ 75.0%)`;
           }
         },
         {
@@ -1276,7 +1269,7 @@
           summary: 'Alcanza excelencia simultánea en Disponibilidad, Rendimiento, Calidad y MRP.',
           body: `
             <p>El estándar industrial <strong>Clase Mundial</strong> exige un <code>OEE ≥ 85.0%</code>. Como <code>0.90 × 0.95 × 0.98 = 83.8%</code>, ¡ni siquiera cumplir el mínimo en los tres factores basta!</p>
-            <p>Debes mantener SMED ágil, mantenimiento preventivo (TPM), ritmo cercano al ideal y cero defectos para superar simultáneamente todas las metas.</p>
+            <p>Debes mantener SMED ágil, Mantenimiento Productivo Total (<strong>TPM</strong>), ritmo cercano al ideal y cero defectos para superar simultáneamente todas las metas.</p>
           `,
           buttonLabel: 'Cargar línea casi lista (70.9% OEE)',
           apply: (st, uiRef) => {
@@ -1340,7 +1333,7 @@
               <div class="v">${o.goodPzas} pzas</div>
             </div>
             <div class="kpi-mini">
-              <div class="k">Scrap (NG)</div>
+              <div class="k">Defectos (Scrap)</div>
               <div class="v">${o.scrapPzas} pzas</div>
             </div>
           </div>
@@ -1369,14 +1362,14 @@
       quiz: [
         {
           id: 'q1_producto',
-          q: 'Una línea opera un turno con Disponibilidad D = 85%, Rendimiento R = 85% y Calidad Q = 85%. ¿Cuál es su OEE real aproximado?',
+          q: 'Una línea opera un turno con Disponibilidad D = 90%, Rendimiento R = 80% y Calidad Q = 95%. ¿Cuál es su OEE real aproximado?',
           options: [
-            '85.0%, porque el promedio de tres factores iguales es 85%.',
-            '61.4%, porque las pérdidas son multiplicativas: 0.85 × 0.85 × 0.85 = 0.614.',
-            '55.0%, porque se suman las tres pérdidas (15% + 15% + 15%) y se restan al 85%.'
+            '88.3%, porque corresponde al promedio aritmético de los tres porcentajes.',
+            '68.4%, porque las pérdidas se multiplican: 0.90 × 0.80 × 0.95 = 0.684.',
+            '65.0%, porque las tres pérdidas porcentuales se suman y se restan al 100%.'
           ],
           answer: 1,
-          explain: 'El OEE multiplica D × R × Q. Cada pérdida encoge la base restante: 0.85³ = 0.614 (61.4%), hundiendo casi un 39% la capacidad del equipo.'
+          explain: 'El OEE multiplica D × R × Q. Cada factor reduce la base productiva del anterior: 0.90 × 0.80 × 0.95 = 0.684 (68.4%), muy por debajo del promedio simple.'
         },
         {
           id: 'q2_smed',
@@ -1515,31 +1508,17 @@
 
       buttons: [
         {
-          label: 'Aplicar SMED (setup 60 → 10 min)',
+          label: 'Ejecutar ciclo de prensa',
           onClick: (st, uiRef) => {
-            st.setup_min = 10;
-            const o = computeOEE(st);
-            triggerCyclePulse(st, 'smed', uiRef);
-            uiRef.flash(`SMED aplicado (10 min): D=${(o.D * 100).toFixed(1)}% · OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas} buenas`);
-          }
-        },
-        {
-          label: 'Clase Mundial (OEE ≥ 85%)',
-          onClick: (st, uiRef) => {
-            st.setup_min = 10;
-            st.averias_min = 20;
-            st.speed_pct = 96;
-            st.scrap_pct = 2;
             const o = computeOEE(st);
             triggerCyclePulse(st, 'press', uiRef);
-            uiRef.flash(`Clase Mundial: OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas} buenas (+${o.mrpGap} MRP)`);
+            uiRef.flash(`Ciclo a ${o.speedPct}% de velocidad · Rendimiento R=${o.speedPct}% · OEE=${(o.OEE * 100).toFixed(1)}%`);
           }
         },
         {
           label: 'Simular avería crítica (+60 min)',
           onClick: (st, uiRef) => {
             st.averias_min = Math.min(90, Math.round(Number(st.averias_min) || 0) + 60);
-            st.breakdownSimulated = true;
             const o = computeOEE(st);
             triggerCyclePulse(st, 'fault', uiRef);
             uiRef.flash(`Avería crítica (${o.averiasMin} min): D=${(o.D * 100).toFixed(1)}% · OEE=${(o.OEE * 100).toFixed(1)}% · ${o.goodPzas} buenas`);
