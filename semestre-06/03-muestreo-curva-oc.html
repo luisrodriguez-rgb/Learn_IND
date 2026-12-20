@@ -386,7 +386,7 @@
         // Costado izquierdo (-x)
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.12, 31, 14], [x0 - 0.12, 45, 14], [x0 - 0.12, 45, 25], [x0 - 0.12, 31, 25]], '#fbf7ea', 0.8);
-          det += txNegX(x0 - 0.25, 38, 19.5, k > 0.5 ? `${oc.nDef100}/100` : 'SELLADO', 2.3, INK, 800);
+          det += txNegX(x0 - 0.25, 38, 19.5, k > 0.5 ? `p=${oc.pPct.toFixed(1)}%` : 'SELLADO', 2.25, INK, 800);
         }
         // Costado derecho (+x)
         if (vis([1, 0, 0])) {
@@ -1103,7 +1103,7 @@
       stepLabel: 'Pieza 3 de 3',
       title: 'Muestreo de Aceptación y Curva OC',
       subtitle: 'Diseña planes de inspección (n, c) y equilibra el riesgo del productor (α en AQL) frente al riesgo del consumidor (β en LTPD).',
-      intuition: 'Inspeccionar una muestra nunca da certeza absoluta: un lote bueno puede rechazarse por mala suerte (riesgo α) y un lote malo puede colarse (riesgo β). Solo aumentar el tamaño de muestra n vuelve más vertical y discriminante la Curva OC.',
+      intuition: 'Inspeccionar una muestra nunca da certeza absoluta: un lote bueno en AQL (Nivel de Calidad Aceptable) puede rechazarse por mala suerte (riesgo α) y un lote malo en LTPD (Porcentaje Defectuoso Tolerable del Lote) puede colarse (riesgo β). Solo aumentar el tamaño de muestra n vuelve más vertical y discriminante la Curva OC.',
       prev: { label: 'Pieza 11 · SPC, Cp y Cpk', href: '02-spc-capacidad.html' },
       next: { label: 'Pieza 13 · Push vs. Pull y TOC', href: '../semestre-07/01-push-pull-toc.html' },
       getUI: () => ui,
@@ -1115,6 +1115,8 @@
           min: 10, max: 120, step: 5, unit: 'pzas',
           format: v => `${Math.round(v)} pzas`,
           onChange: (st) => {
+            st.lotsRun = 0;
+            st.lotsAcc = 0;
             st.lastD = null;
             st.lastDecision = null;
             st.pulse = null;
@@ -1127,10 +1129,11 @@
           min: 0, max: 6, step: 1, unit: 'def',
           format: v => `c = ${Math.round(v)}`,
           onChange: (st) => {
-            const c = Math.round(st.c_accept);
-            if (st.lastD != null) {
-              st.lastDecision = st.lastD <= c ? 'ACEPTADO' : 'RECHAZADO';
-            }
+            st.lotsRun = 0;
+            st.lotsAcc = 0;
+            st.lastD = null;
+            st.lastDecision = null;
+            st.pulse = null;
           }
         },
         {
@@ -1139,6 +1142,8 @@
           min: 0.5, max: 15.0, step: 0.5, unit: '%',
           format: v => `${Number(v).toFixed(1)}%`,
           onChange: (st) => {
+            st.lotsRun = 0;
+            st.lotsAcc = 0;
             st.lastD = null;
             st.lastDecision = null;
             st.pulse = null;
@@ -1170,7 +1175,7 @@
             if (uiRef) uiRef.setXR(false, true);
           },
           challengeTitle: 'Reto 1 · Compara lote real y muestra',
-          challengeText: 'Activa <strong>Rayos X</strong> para revelar las 100 piezas reales dentro de la caja cerrada y pulsa <strong>Inspeccionar 1 lote</strong> para observar qué decide el comparador <code>d ≤ c</code>.',
+          challengeText: 'Activa <strong>Rayos X</strong> para revelar una sección representativa de 100 piezas dentro del lote grande (<code>N ≫ n</code>) y pulsa <strong>Inspeccionar 1 lote</strong> para observar qué decide el comparador <code>d ≤ c</code>.',
           check: st => (st.xr || 0) >= 0.6 && (st.lotsRun || 0) >= 1,
           feedback: st => `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Inactivo (actívalo)'} · Lotes inspeccionados: ${st.lotsRun || 0}/1`
         },
@@ -1179,20 +1184,22 @@
           title: 'La trampa del plan severo (c = 0)',
           summary: 'Exigir cero defectos en la muestra castiga con α > 40% a lotes buenos en AQL.',
           body: `
-            <p>Muchos clientes exigen intuitivamente <code>c = 0</code> (“no quiero ver ningún defecto”). Pero incluso si el proveedor entrega exactamente en el nivel de calidad aceptable <strong>AQL = 2.0%</strong>, la probabilidad de hallar cero defectos en <code>n = 40</code> es apenas <code>0.98⁴⁰ = 44.6%</code>.</p>
-            <p>Esto dispara el <strong>riesgo del productor α = 1 − Pa(2%) = 55.4%</strong>: ¡más de la mitad de los lotes buenos se rechazan por mala suerte!</p>
+            <p>El <strong>AQL</strong> (<em>Acceptable Quality Level</em> o Nivel de Calidad Aceptable, aquí <code>2.0%</code>) fija el estándar que un proveedor cumplidor entrega normalmente.</p>
+            <p>Si el cliente exige <code>c = 0</code> en <code>n = 40</code>, la probabilidad de hallar cero defectos es apenas <code>0.98⁴⁰ = 44.6%</code>, disparando el <strong>riesgo del productor α = 55.4%</strong>: ¡más de la mitad de lotes buenos se rechazan por azar!</p>
           `,
           buttonLabel: 'Cargar escenario AQL 2% con c = 2',
           apply: (st) => {
             st.n_sample = 40;
             st.c_accept = 2;
             st.p_lot = 2.0;
+            st.lotsRun = 0;
+            st.lotsAcc = 0;
             st.lastD = null;
             st.lastDecision = null;
             st.seed = seedForPlan(40, 2, 2.0);
           },
           challengeTitle: 'Reto 2 · Prueba la severidad extrema',
-          challengeText: 'Fija <code>c = 0</code> manteniendo <code>n ≥ 30</code> (o pulsa <strong>Plan severo</strong>) y observa cómo el riesgo del productor <strong><code>α</code> supera el 40%</strong> en AQL (2%).',
+          challengeText: 'Baja manualmente el deslizador de aceptación a <code>c = 0</code> manteniendo <code>n ≥ 30</code> y observa cómo el riesgo del productor <strong><code>α</code> supera el 40%</strong> en AQL (2%).',
           check: st => Number(st.c_accept) === 0 && Number(st.n_sample) >= 30 && computeOC(st).alpha > 0.40,
           feedback: st => {
             const oc = computeOC(st);
@@ -1204,7 +1211,7 @@
           title: 'Reducir el riesgo del consumidor β',
           summary: 'Aumenta n para volver más vertical la Curva OC y frenar lotes malos en LTPD.',
           body: `
-            <p>Con el plan inicial <code>(n = 40, c = 2)</code>, un lote malo con <strong>LTPD = 10.0%</strong> todavía tiene una probabilidad de aceptación <strong><code>β = 22.3%</code></strong>: casi 1 de cada 4 lotes defectuosos logra colarse.</p>
+            <p>El <strong>LTPD</strong> (<em>Lot Tolerance Percent Defective</em>, aquí <code>10.0%</code>) representa un lote malo que no debería llegar al cliente. Con <code>(n = 40, c = 2)</code>, su probabilidad de colarse es <strong><code>β = 22.3%</code></strong>.</p>
             <p>Si solo bajas <code>c</code>, arruinas <code>α</code>. Para reducir <code>β</code> protegiendo al productor, debes aumentar el tamaño de muestra <code>n</code> y calibrar <code>c</code>.</p>
           `,
           buttonLabel: 'Cargar lote malo LTPD = 10% (n = 40, c = 2)',
@@ -1212,6 +1219,8 @@
             st.n_sample = 40;
             st.c_accept = 2;
             st.p_lot = 10.0;
+            st.lotsRun = 0;
+            st.lotsAcc = 0;
             st.lastD = null;
             st.lastDecision = null;
             st.seed = seedForPlan(40, 2, 10.0);
@@ -1240,6 +1249,8 @@
             st.n_sample = 50;
             st.c_accept = 2;
             st.p_lot = 5.0;
+            st.lotsRun = 0;
+            st.lotsAcc = 0;
             st.lastD = null;
             st.lastDecision = null;
             st.seed = seedForPlan(50, 2, 5.0);
@@ -1270,16 +1281,16 @@
               <code>Pa(p) = Σ<sub>d=0..${oc.c}</sub> C(${oc.n}, d) · p<sup>d</sup> · (1 − p)<sup>${oc.n}−d</sup></code> = <strong>${(oc.paLot * 100).toFixed(1)}%</strong> en p = ${oc.pPct.toFixed(1)}%
             </div>
             <div class="formula-var">
-              <strong>2. Riesgo del productor α (Error Tipo I en AQL = 2.0%):</strong><br>
-              <code>α = 1 − Pa(0.02)</code> = 1 − ${(oc.paAQL * 100).toFixed(1)}% = <strong>${(oc.alpha * 100).toFixed(1)}%</strong>
+              <strong>2. Riesgo del productor α (en AQL = 2.0%):</strong><br>
+              <em>AQL = Acceptable Quality Level</em> (calidad pactada buena): <code>α = 1 − Pa(0.02)</code> = <strong>${(oc.alpha * 100).toFixed(1)}%</strong>
             </div>
             <div class="formula-var">
-              <strong>3. Riesgo del consumidor β (Error Tipo II en LTPD = 10.0%):</strong><br>
-              <code>β = Pa(0.10)</code> = <strong>${(oc.beta * 100).toFixed(1)}%</strong>
+              <strong>3. Riesgo del consumidor β (en LTPD = 10.0%):</strong><br>
+              <em>LTPD = Lot Tolerance Percent Defective</em> (lote malo límite): <code>β = Pa(0.10)</code> = <strong>${(oc.beta * 100).toFixed(1)}%</strong>
             </div>
             <div class="formula-var">
-              <strong>4. Calidad promedio saliente (con rectificación):</strong><br>
-              <code>AOQ(p) ≈ p · Pa(p)</code> = ${oc.pPct.toFixed(1)}% × ${oc.paLot.toFixed(3)} = <strong>${(oc.aoq * 100).toFixed(2)}%</strong>
+              <strong>4. Calidad promedio saliente (AOQ, lote grande N ≫ n):</strong><br>
+              <code>AOQ(p) ≈ p · Pa(p)</code> = ${oc.pPct.toFixed(1)}% × ${oc.paLot.toFixed(3)} = <strong>${(oc.aoq * 100).toFixed(2)}%</strong> (con rectificación de lotes rechazados)
             </div>
           </div>
           <div class="kpi-strip">
@@ -1355,14 +1366,14 @@
         },
         {
           id: 'q3_cero_def',
-          q: '¿Por qué un plan con c = 0 (n = 40) suele ser injusto para un proveedor bueno que entrega al AQL = 2.0%?',
+          q: 'Un cliente propone n = 50 y c = 0 para un proveedor cumplidor con AQL = 1.5%. ¿Cuál es el riesgo aproximado α de rechazar injustamente un lote bueno?',
           options: [
-            'Porque con c = 0 el consumidor asume un riesgo β superior al 50%.',
-            'Porque Pa(2%) = 0.98⁴⁰ ≈ 44.6%, lo que provoca un riesgo del productor α ≈ 55.4% de rechazo injusto.',
-            'Porque la distribución Binomial deja de aplicarse cuando el número de aceptación c es cero.'
+            'α ≈ 1.5%, exactamente igual al porcentaje defectuoso pactado del proveedor.',
+            'α ≈ 53.0%, porque la probabilidad de hallar cero defectos es 0.985⁵⁰ ≈ 47.0%.',
+            'α = 0.0%, ya que un lote con 1.5% de defectos nunca produce defectos en n = 50.'
           ],
           answer: 1,
-          explain: 'Cuando c = 0, basta un solo defecto en 40 piezas para rechazar todo el lote. A p = 2%, la probabilidad de no ver ningún defecto es 0.98⁴⁰ = 44.6%, rechazando el 55.4% de los lotes buenos.'
+          explain: 'Con c = 0, basta 1 defecto en n = 50 para rechazar el lote: Pa(1.5%) = 0.985⁵⁰ ≈ 47.0%, por lo que α = 1 − 0.470 ≈ 53.0%.'
         }
       ],
 
@@ -1370,11 +1381,11 @@
         {
           badge: '01',
           name: 'Lote entrante en pallet',
-          role: 'Caja cerrada con tasa real oculta p%; al activar Rayos X revela 100 piezas verdes/rojas en proporción exacta.',
+          role: 'Caja cerrada de un lote grande (N ≫ n, régimen Binomial) con tasa real oculta p%; en Rayos X muestra una sección representativa de 100 piezas.',
           focus: (st, uiRef) => {
             const oc = computeOC(st);
             uiRef.camTo(62, 36);
-            uiRef.flash(`Lote cerrado sobre pallet (tasa real p = ${oc.pPct.toFixed(1)}% · ${oc.nDef100}/100 def.)`);
+            uiRef.flash(`Lote grande N ≫ n (tasa real p = ${oc.pPct.toFixed(1)}% · ${oc.nDef100}% est. en sección)`);
           }
         },
         {
@@ -1482,32 +1493,6 @@
           onClick: (st, uiRef) => inspectOneLot(st, uiRef)
         },
         {
-          label: 'Plan severo (c = 0, n = 40)',
-          onClick: (st, uiRef) => {
-            st.n_sample = 40;
-            st.c_accept = 0;
-            st.lastD = null;
-            st.lastDecision = null;
-            st.pulse = null;
-            st.seed = seedForPlan(40, 0, st.p_lot);
-            const oc = computeOC(st);
-            uiRef.flash(`Plan severo (n=40, c=0): α=${(oc.alpha * 100).toFixed(1)}% · β=${(oc.beta * 100).toFixed(1)}%`);
-          }
-        },
-        {
-          label: 'Plan discriminante (n = 90, c = 4)',
-          onClick: (st, uiRef) => {
-            st.n_sample = 90;
-            st.c_accept = 4;
-            st.lastD = null;
-            st.lastDecision = null;
-            st.pulse = null;
-            st.seed = seedForPlan(90, 4, st.p_lot);
-            const oc = computeOC(st);
-            uiRef.flash(`Plan discriminante (n=90, c=4): α=${(oc.alpha * 100).toFixed(1)}% · β=${(oc.beta * 100).toFixed(1)}%`);
-          }
-        },
-        {
           label: 'Reiniciar muestreo',
           onClick: (st, uiRef) => {
             st.lotsRun = 0;
@@ -1552,7 +1537,7 @@
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
       const oc = computeOC(st);
-      return `Rayos X activo: el lote oculto revela ${oc.nDef100}/100 piezas defectuosas (${oc.pPct.toFixed(1)}%), el sensor óptico cuenta d en la muestra n=${oc.n} y el comparador d ≤ ${oc.c} acciona el desviador.`;
+      return `Rayos X activo: el lote grande (N ≫ n) muestra sección p=${oc.pPct.toFixed(1)}%, el sensor óptico cuenta d en la muestra n=${oc.n} y el comparador d ≤ ${oc.c} acciona el desviador.`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
 
     if (window.__lab) window.__lab.sync();
