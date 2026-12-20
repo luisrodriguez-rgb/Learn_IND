@@ -762,9 +762,12 @@
             }
           }
           if (vis([1, 0, 0])) {
-            scr += shape([[x1 + 0.15, 42.5, 56.5], [x1 + 0.15, 49.5, 56.5], [x1 + 0.15, 49.5, 64.5], [x1 + 0.15, 42.5, 64.5]], '#fff4d6', 0.8);
-            scr += tx(x1 + 0.3, 46, 61.0, 'RITMO', 2.4, INK, 800);
-            scr += tx(x1 + 0.3, 46, 58.0, `${st.ritmo_pct}%`, 2.8, '#8c2a19', 800);
+            const healthyOit = st.supl_pct >= 11;
+            scr += shape([[x1 + 0.15, 42.5, 55.2], [x1 + 0.15, 49.5, 55.2], [x1 + 0.15, 49.5, 65.4], [x1 + 0.15, 42.5, 65.4]], '#fff4d6', 0.8);
+            scr += tx(x1 + 0.3, 46, 62.6, 'RITMO', 2.1, INK, 800);
+            scr += tx(x1 + 0.3, 46, 59.8, `${st.ritmo_pct}%`, 2.5, '#14191f', 800);
+            scr += shape([[x1 + 0.22, 43.2, 55.8], [x1 + 0.22, 48.8, 55.8], [x1 + 0.22, 48.8, 58.6], [x1 + 0.22, 43.2, 58.6]], healthyOit ? '#dff0e4' : '#f6deda', 0.5);
+            scr += tx(x1 + 0.3, 46, 56.6, healthyOit ? `OIT ${st.supl_pct}%` : `FATIGA!`, 1.75, healthyOit ? '#0a543e' : '#8c2a19', 800);
           }
           return scr;
         };
@@ -955,7 +958,8 @@
       st.activeElem = 0;
       let prevElem = 0;
       let elapsed = 0;
-      const DURATION = 2.6;
+      const mNow = computeTimes(st);
+      const DURATION = clamp(1.0 + (mNow.T_obs * (100 / Math.max(50, st.ritmo_pct)) * Math.pow(mNow.nLote, mNow.b)) * 0.085, 0.85, 4.2);
 
       uiRef.animate(dt => {
         if (id !== cycleAnimId) return false;
@@ -990,7 +994,7 @@
       stepLabel: 'Pieza 2 de 3',
       title: 'Estudio de Tiempos, Suplementos OIT y Curva de Aprendizaje',
       subtitle: 'Convierte un tiempo cronometrado en tiempo estándar justo (ritmo + OIT) y proyecta cómo la repetición acelera el lote.',
-      intuition: 'Un operario rápido no debe ser castigado ni un turno sostenible ignora la fatiga. Valorar el ritmo normaliza el desempeño humano y los suplementos OIT añaden descanso real; luego, cada vez que duplicas la producción acumulada, el tiempo cae a tasa constante.',
+      intuition: 'Un operario rápido no debe ser castigado ni un turno sostenible ignora la fatiga. Valorar el ritmo normaliza el desempeño humano y los suplementos de la OIT (Organización Internacional del Trabajo) añaden pausas reales; luego, cada duplicación acumulada acelera el lote según Wright.',
       prev: { label: 'Pieza 4 · TLC y Distribuciones', href: '01-tlc-distribuciones.html' },
       next: { label: 'Pieza 6 · Ergonomía de Puesto', href: '03-ergonomia-puesto.html' },
       getUI: () => ui,
@@ -1098,21 +1102,22 @@
             <p>El tiempo normal asume esfuerzo continuo sin pausas. La <strong>OIT</strong> suma suplementos porcentuales (<code>5%</code> fijo para necesidades personales + fatiga física, postura y atención): <code>T_est = T_normal × (1 + S)</code>.</p>
             <p>Mejorar la ergonomía del puesto reduce la fatiga, baja <code>S</code> y eleva la capacidad horaria <code>3600 / T_est</code>.</p>
           `,
-          buttonLabel: 'Cargar puesto con fatiga alta (S = 20%)',
+          buttonLabel: 'Cargar puesto con fatiga alta (S = 22%)',
           apply: (st, uiRef) => {
-            st.t_obs = 22;
+            st.t_obs = 24;
             st.ritmo_pct = 100;
-            st.supl_pct = 20;
+            st.supl_pct = 22;
             st.changedSupl = false;
             st.userInteracted = true;
-            if (uiRef) uiRef.flash('Escenario cargado: S = 20%, cap = 136.4 pzas/h');
+            if (uiRef) uiRef.flash('Escenario cargado: S = 22%, T_obs = 24 s (cap = 123.0 pzas/h)');
           },
-          challengeTitle: 'Reto 3 · Sube la capacidad estándar',
-          challengeText: 'Mueve el deslizador de <strong>Suplementos OIT (S)</strong> y ajusta el estudio hasta lograr una capacidad estándar <code>cap_h ≥ 140 pzas/h</code> (<code>T_est ≤ 25.7 s</code>).',
-          check: st => !!st.changedSupl && computeTimes(st).cap_h >= 140,
+          challengeTitle: 'Reto 3 · Capacidad estándar saludable',
+          challengeText: 'Mejora la ergonomía bajando los <strong>Suplementos OIT (S)</strong> al rango saludable (<strong><code>11% – 15%</code></strong> sin anular las pausas de fatiga) y ajusta <code>T_obs</code> hasta lograr <strong><code>cap_h ≥ 140 pzas/h</code></strong>.',
+          check: st => !!st.changedSupl && st.supl_pct >= 11 && st.supl_pct <= 15 && computeTimes(st).cap_h >= 140,
           feedback: st => {
             const m = computeTimes(st);
-            return `Supl. OIT: ${st.supl_pct}% (${st.changedSupl ? 'ajustado ✓' : 'mueve S'}) · T_est = ${m.T_est.toFixed(1)} s · Cap = ${m.cap_h.toFixed(1)} pzas/h (meta ≥ 140)`;
+            const oitOk = st.supl_pct >= 11 && st.supl_pct <= 15;
+            return `Supl. OIT: ${st.supl_pct}% (${oitOk ? 'rango sano ✓' : 'meta 11%–15%'}) · T_obs = ${st.t_obs} s · Cap = ${m.cap_h.toFixed(1)} pzas/h (meta ≥ 140)`;
           }
         },
         {
@@ -1130,11 +1135,11 @@
             if (uiRef) uiRef.flash('Inicio de lote: L = 90%, N = 4 (Y_4 = 81.0% de T_1)');
           },
           challengeTitle: 'Reto 4 · Acelera el lote por repetición',
-          challengeText: 'Fija una curva de aprendizaje exigente (<code>L ≤ 85%</code>) y pulsa <strong>Duplicar lote (×2)</strong> hasta <code>N ≥ 16</code> para comprobar que el tiempo de la unidad <code>N</code> cae a <code>≤ 60%</code> de <code>T_1</code>.',
-          check: st => st.learn_pct <= 85 && st.n_lote >= 16 && computeTimes(st).pct_of_T1 <= 60,
+          challengeText: 'Experimenta ajustando la tasa de aprendizaje <code>L</code> y duplica el lote acumulado <code>N</code> hasta comprobar que el tiempo de la unidad <code>N</code> cae a <code>≤ 60%</code> de <code>T_1</code>.',
+          check: st => st.n_lote >= 2 && computeTimes(st).pct_of_T1 <= 60,
           feedback: st => {
             const m = computeTimes(st);
-            return `Curva L = ${st.learn_pct}% (req. ≤ 85%) · N = ${st.n_lote} (req. ≥ 16) · Y_N/T_1 = ${m.pct_of_T1.toFixed(1)}% (meta ≤ 60%)`;
+            return `Curva L = ${st.learn_pct}% · N = ${st.n_lote} · Y_N/T_1 = ${m.pct_of_T1.toFixed(1)}% (meta ≤ 60%)`;
           }
         },
       ],
@@ -1163,7 +1168,7 @@
               = 3600 / ${m.T_est.toFixed(2)} = <strong>${m.cap_h.toFixed(1)} pzas/h</strong>
             </div>
             <div class="formula-var">
-              <strong>4. Tiempo Unidad N (Curva ${st.learn_pct}%):</strong><br>
+              <strong>4. Tiempo Unidad N (Curva ${st.learn_pct}% · T_1 = T_est):</strong><br>
               <code>Y_N = T_1 · N^(ln L / ln 2)</code> (<code>b = ${m.b.toFixed(4)}</code>)<br>
               = ${m.T_est.toFixed(2)} · ${m.nLote}^(${m.b.toFixed(4)}) = <strong>${m.Y_N.toFixed(2)} s</strong> (${m.pct_of_T1.toFixed(1)}% de T_1)
             </div>
@@ -1191,14 +1196,11 @@
 
       insightHTML: st => {
         const m = computeTimes(st);
-        const paceTxt = st.ritmo_pct > 100
-          ? `el operario trabaja rápido (<strong>R = ${st.ritmo_pct}%</strong>), por lo que la valoración suma <strong>+${(m.T_normal - m.T_obs).toFixed(1)} s</strong> al normalizar a ${m.T_normal.toFixed(1)} s sin penalizar su destreza`
-          : st.ritmo_pct < 100
-            ? `el operario trabaja pausado (<strong>R = ${st.ritmo_pct}%</strong>), por lo que el tiempo normal baja <strong>${(m.T_normal - m.T_obs).toFixed(1)} s</strong> hasta ${m.T_normal.toFixed(1)} s`
-            : `el operario marca el ritmo estándar de referencia (<strong>R = 100%</strong>), así que <code>T_normal = T_obs = ${m.T_normal.toFixed(1)} s</code>`;
-        const oitAdded = m.T_est - m.T_normal;
-        const savedN = m.T_est - m.Y_N;
-        return `<strong>Lectura del estudio:</strong> con ${m.T_obs.toFixed(1)} s cronometrados, ${paceTxt}. Los suplementos OIT (<strong>${st.supl_pct}%</strong>: 5% personales + ${st.supl_pct - 5}% fatiga) añaden <strong>+${oitAdded.toFixed(1)} s</strong> para fijar un estándar sostenible de <strong>${m.T_est.toFixed(1)} s</strong> (<strong>${m.cap_h.toFixed(1)} pzas/h</strong>). En la unidad <strong>N = ${m.nLote}</strong>, la curva de aprendizaje (${st.learn_pct}%) ahorra <strong>${savedN.toFixed(1)} s</strong> por pieza (${m.pct_of_T1.toFixed(1)}% de T_1).`;
+        const paceTxt = st.ritmo_pct >= 100
+          ? `El ritmo <strong>${st.ritmo_pct}%</strong> normaliza ${m.T_obs.toFixed(1)} s → <strong>${m.T_normal.toFixed(1)} s</strong>`
+          : `El ritmo pausado <strong>${st.ritmo_pct}%</strong> ajusta ${m.T_obs.toFixed(1)} s → <strong>${m.T_normal.toFixed(1)} s</strong>`;
+        const healthWarn = st.supl_pct < 11 ? ' · <em>Alerta: S &lt; 11% subestima la fatiga</em>' : '';
+        return `${paceTxt} y con <strong>${st.supl_pct}% OIT</strong> el estándar queda en <strong>${m.T_est.toFixed(1)} s</strong> (<strong>${m.cap_h.toFixed(1)} pzas/h</strong>${healthWarn}). En <strong>N = ${m.nLote}</strong>, la curva ${st.learn_pct}% baja el ciclo real a <strong>${m.Y_N.toFixed(1)} s</strong> (${m.pct_of_T1.toFixed(1)}% de T_1).`;
       },
 
       extraHTML: st => {
@@ -1233,11 +1235,11 @@
             ? `<rect x="${f(xNormEnd)}" y="127" width="${f(wObs - wNorm)}" height="22" fill="none" stroke="#8c2a19" stroke-width="1" stroke-dasharray="3 2"/>`
             : '';
 
-        // Right panel: Wright Learning Curve (x: 376..728)
+        // Right panel: Wright Learning Curve en escala log2 (duplicaciones equiespaciadas)
         const plotX0 = 418, plotX1 = 708, plotW = plotX1 - plotX0;
-        const plotY0 = 56, plotY1 = 198, plotH = plotY1 - plotY0;
+        const plotY0 = 56, plotY1 = 184, plotH = plotY1 - plotY0;
         const yMax = m.T_est * 1.1;
-        const pxX = n => plotX0 + ((n - 1) / 63) * plotW;
+        const pxX = n => plotX0 + (Math.log2(Math.max(1, n)) / 6) * plotW;
         const pxY = val => plotY1 - (val / yMax) * plotH;
 
         const curveNs = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64];
@@ -1252,7 +1254,7 @@
 
         const curX = pxX(m.nLote);
         const curY = pxY(m.Y_N);
-        const placeLeft = m.nLote > 34;
+        const placeLeft = m.nLote >= 16;
         const lblAnchor = placeLeft ? 'end' : 'start';
         const lblX = placeLeft ? curX - 10 : curX + 10;
         const lblY = m.nLote === 1
@@ -1324,7 +1326,7 @@
 
             <!-- PANEL DERECHO: Curva de Aprendizaje de Wright -->
             <rect x="376" y="10" width="352" height="225" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-            <text x="388" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">CURVA DE APRENDIZAJE (${st.learn_pct}%)</text>
+            <text x="388" y="26" font-family="ui-monospace,Menlo,monospace" font-size="10.2" font-weight="800" fill="#231e16">CURVA DE APRENDIZAJE (${st.learn_pct}% · ESCALA LOG₂)</text>
             <text x="388" y="40" font-family="ui-monospace,Menlo,monospace" font-size="9" font-weight="700" fill="#6c6558">Y_N = T_1 · N^b  (b = ${m.b.toFixed(3)} · T_1 = ${m.T_est.toFixed(1)} s)</text>
 
             <!-- Cuadrícula suave -->
@@ -1342,15 +1344,15 @@
             <text x="412" y="${f(pxY(m.T_est * 0.5) + 3)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">${(m.T_est * 0.5).toFixed(1)}</text>
             <text x="412" y="${plotY1 + 3}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">0</text>
 
-            <!-- Marcas eje X (1, 8, 16, 32, 64) sin apretar 1, 2, 4 -->
-            ${[1, 8, 16, 32, 64].map(n => {
+            <!-- Marcas eje X log2 (1, 2, 4, 8, 16, 32, 64 equiespaciadas) -->
+            ${[1, 2, 4, 8, 16, 32, 64].map(n => {
               const txPos = pxX(n);
               const anch = n === 64 ? 'end' : 'middle';
               const xDraw = n === 64 ? txPos + 2 : txPos;
               return `<line x1="${f(txPos)}" y1="${plotY1}" x2="${f(txPos)}" y2="${plotY1 + 4}" stroke="#231e16" stroke-width="1"/>`
                 + `<text x="${f(xDraw)}" y="${plotY1 + 13}" text-anchor="${anch}" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">${n}</text>`;
             }).join('')}
-            <text x="635" y="${plotY1 + 13}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#6c6558">Lote N →</text>
+            <text x="688" y="${plotY1 + 24}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#6c6558">Duplicaciones N →</text>
 
             <!-- Polilínea de Wright y puntos de duplicación -->
             <polyline points="${curvePts}" fill="none" stroke="#231e16" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
@@ -1380,7 +1382,7 @@
           q: 'Un operario experimentado completa una tarea en T_obs = 20 s mientras trabaja con una valoración de ritmo de R = 120%. ¿Cuál es su tiempo normal T_normal y por qué?',
           options: [
             '16.7 s, porque al ser rápido el estándar exige aún menos tiempo.',
-            '24.0 s, porque T_normal = 20 × 1.20 ajusta el tiempo hacia arriba para no castigar al operario rápido.',
+            '24.0 s, porque normalizar al 100% aumenta el tiempo observado sin castigar su destreza.',
             '20.0 s, porque el cronómetro ya midió el tiempo real sin necesidad de ajuste.'
           ],
           answer: 1,
@@ -1401,9 +1403,9 @@
           id: 'q3_wright',
           q: 'En una estación con curva de aprendizaje de Wright del 80% y tiempo inicial T_1 = 30.0 s, ¿qué tiempo tomará ensamblar la unidad N = 4?',
           options: [
-            '24.0 s (cae 20% una sola vez desde la unidad 1).',
-            '19.2 s (duplica dos veces: 30 × 0.80 × 0.80).',
-            '15.0 s (se reduce linealmente a la mitad).'
+            '24.0 s, porque la mejora aplica solo una vez desde la unidad inicial.',
+            '19.2 s, porque la reducción del 20% se multiplica en cada duplicación acumulada (N = 2 y N = 4).',
+            '15.0 s, porque el tiempo desciende de forma lineal hasta llegar a cero.'
           ],
           answer: 1,
           explain: 'La ley de Wright multiplica el tiempo por la tasa de aprendizaje cada vez que N se duplica: N=1 → 30.0 s; N=2 → 30.0 × 0.80 = 24.0 s; N=4 → 24.0 × 0.80 = 19.2 s.'
