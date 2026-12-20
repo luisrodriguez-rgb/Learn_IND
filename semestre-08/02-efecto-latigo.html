@@ -199,46 +199,60 @@
       const posShared = !!st.pos_shared;
 
       const horizon = 24;
+      const pWin = 6;
       const demArr = [];
       for (let t = 0; t < horizon; t++) {
         const base = 100 + (t >= 4 ? shockPct : 0);
-        const wave = 4.5 * Math.sin(0.9 * t) + (t >= 4 ? 3.0 * Math.sin(0.7 * (t - 4)) : 0);
+        const wave = 4.0 * Math.sin(0.9 * t);
         demArr.push(base + wave);
       }
 
+      // Política Order-Up-To: S = (L + 1)·fc con ventana móvil p = 6, tubería física LT y loteo periódico
       const series = [demArr];
-      const alpha = posShared ? 0.25 : 0.45;
-      const gain = (posShared ? 0.10 : 0.31) * ltSem;
-      const pulseFrac = posShared ? 0.115 : 0.075;
+      const invSeries = [demArr.map(() => 0)];
+      const holdFrac = batchU > 1 ? 0.16 * (batchU - 1) / 3 : 0;
 
       for (let e = 1; e <= 4; e++) {
-        let fc = 100;
-        let fcPrev = 100;
-        let accHold = 0;
+        let inv = 100;
+        const pipe = Array(ltSem).fill(100);
+        const hist = Array(pWin).fill(100);
+        let accDelta = 0;
         const ordArr = [];
-        const prevQ = series[e - 1];
+        const invArr = [];
+        const incoming = e === 1 ? demArr : series[e - 1];
+
         for (let t = 0; t < horizon; t++) {
-          const obs = posShared ? demArr[t] : prevQ[t];
-          fc = alpha * obs + (1 - alpha) * fc;
-          const orderAdj = gain * (fc - fcPrev);
-          fcPrev = fc;
-          const raw = obs + orderAdj;
+          const arrival = pipe.shift();
+          inv += arrival - incoming[t];
+          invArr.push(inv);
+
+          const sig = posShared ? demArr[t] : incoming[t];
+          hist.push(sig);
+          if (hist.length > pWin) hist.shift();
+          const fc = hist.reduce((a, b) => a + b, 0) / pWin;
+
+          const sTarget = (ltSem + 1) * fc;
+          const ip = inv + pipe.reduce((a, b) => a + b, 0);
+          const raw = Math.max(0, sTarget - ip);
+
           let qt;
           if (batchU > 1) {
-            if ((t % batchU) === (batchU - 1)) {
-              qt = raw + accHold;
-              accHold = 0;
+            if (((t + e) % batchU) === (batchU - 1)) {
+              qt = Math.max(0, raw + accDelta);
+              accDelta = 0;
             } else {
-              const hold = pulseFrac * (batchU - 1) * 0.22 * raw;
-              qt = raw - hold;
-              accHold += hold;
+              const held = holdFrac * raw;
+              qt = raw - held;
+              accDelta += held;
             }
           } else {
             qt = raw;
           }
-          ordArr.push(Math.max(25, qt));
+          pipe.push(qt);
+          ordArr.push(qt);
         }
         series.push(ordArr);
+        invSeries.push(invArr);
       }
 
       const varD = Math.max(1e-6, variance(demArr));
@@ -248,9 +262,14 @@
       const maxD = Math.max(...demArr);
       const maxQ4 = Math.max(...series[4]);
       const overshootPct = ((maxQ4 - maxD) / maxD) * 100;
+      const minInvs = invSeries.map(arr => Math.min(...arr));
+      const maxInvs = invSeries.map(arr => Math.max(...arr));
+      const stockoutCount = invSeries.slice(1).reduce(
+        (acc, arr) => acc + arr.filter(v => v < 0).length,
+        0
+      );
 
       // Cota teórica de Chen–Drezner–Ryan–Simchi-Levi (p = 6 ventanas)
-      const pWin = 6;
       const chenSingle = 1 + (2 * ltSem) / pWin + (2 * ltSem * ltSem) / (pWin * pWin);
       const chenChain = posShared ? chenSingle : Math.pow(chenSingle, 4);
 
@@ -262,6 +281,10 @@
         posShared,
         demArr,
         series,
+        invSeries,
+        minInvs,
+        maxInvs,
+        stockoutCount,
         varD,
         variances,
         ratios,
@@ -276,22 +299,23 @@
     }
 
     function ratioMat(ratio, posShared) {
-      if (ratio <= 1.28 || (posShared && ratio <= 1.6)) return MAT_MINT;
-      if (ratio <= 2.9) return MAT_AMBER;
-      if (ratio <= 6.5) return MAT_CORAL;
+      if (ratio <= 5.0 || (posShared && ratio <= 9.0)) return MAT_MINT;
+      if (ratio <= 25.0) return MAT_AMBER;
+      if (ratio <= 85.0) return MAT_CORAL;
       return MAT_BRICK;
     }
 
     function ratioHex(ratio, posShared) {
-      if (ratio <= 1.28 || (posShared && ratio <= 1.6)) return '#24573e';
-      if (ratio <= 2.9) return '#b57611';
-      if (ratio <= 6.5) return '#cf5532';
+      if (ratio <= 5.0 || (posShared && ratio <= 9.0)) return '#24573e';
+      if (ratio <= 25.0) return '#b57611';
+      if (ratio <= 85.0) return '#cf5532';
       return '#a83422';
     }
 
     function towerHeightFor(ratio, qVal, isPlaying) {
-      const baseH = 9.0 + 16.5 * Math.log10(Math.max(1, ratio));
-      const waveOffset = isPlaying ? clampNum((qVal - 105) / 28, -2.5, 6.5) : 0;
+      const baseH = 9.0 + 11.5 * Math.log10(Math.max(1, ratio));
+      const ampOffset = clampNum((qVal - 110) * 0.045, -1.5, 9.5);
+      const waveOffset = isPlaying ? clampNum((qVal - 105) / 28, -2.0, 5.5) : ampOffset;
       return clampNum(baseH + waveOffset, 8.0, 46.0);
     }
 
@@ -510,11 +534,10 @@
     }
 
     // 3. Torre Volumétrica Acristalada por Eslabón (cx-5.2..cx+5.2, y=31.8..42.2, z=20..zTop)
-    function renderVolumetricTower(idx, cx, code, bw, wkIdx, k) {
+    function renderVolumetricTower(idx, cx, code, bw, wkIdx, k, isPlaying) {
       const cy = 37;
       const ratio = bw.ratios[idx];
       const qCur = bw.series[idx][wkIdx];
-      const isPlaying = wkIdx >= 0 && window.__st && window.__st.playWeek != null;
       const hTower = towerHeightFor(ratio, qCur, isPlaying);
 
       const zBaseTop = 22.0;
@@ -576,13 +599,13 @@
     }
 
     // 4. Puente de Transporte + Camión de Lotes entre Eslabones
-    function renderBridgeAndTruck(bx0, bx1, linkIdx, bw, wkIdx, palMat, k) {
+    function renderBridgeAndTruck(bx0, bx1, linkIdx, bw, wkIdx, palMat, k, isPlaying) {
       const y0 = 32, y1 = 44;
       const zDeck0 = 9.0, zDeck1 = 10.6;
       const cxMid = (bx0 + bx1) / 2;
       const qVal = bw.series[linkIdx + 1][wkIdx];
-      const isPlaying = wkIdx >= 0 && window.__st && window.__st.playWeek != null;
-      const shiftX = isPlaying ? Math.sin(wkIdx * 1.15 + linkIdx) * 1.0 : 0;
+      const frac = ((wkIdx * 0.35 + linkIdx * 0.25) % 1);
+      const shiftX = isPlaying ? (frac - 0.5) * 4.2 : 0;
 
       let s = '';
       // Pilares del puente
@@ -686,10 +709,9 @@
     }
 
     // 7. Tramo Aéreo del Bus POS entre Torres de Pórtico (y=13.5..18, z=51..56)
-    function renderPosBusSpan(sx0, sx1, spanIdx, bw, wkIdx, k) {
+    function renderPosBusSpan(sx0, sx1, spanIdx, bw, wkIdx, k, isPlaying) {
       const y0 = 13.8, y1 = 17.7, z0 = 51.4, z1 = 55.6;
       const smid = (sx0 + sx1) / 2;
-      const isPlaying = wkIdx >= 0 && window.__st && window.__st.playWeek != null;
 
       let s = '';
       if (bw.posShared) {
@@ -813,7 +835,7 @@
 
         parts.push({
           box: [[cx - 5.5, 31.5, 20], [cx + 5.5, 42.5, zCap]],
-          svg: renderVolumetricTower(eIdx, cx, code, bw, wkIdx, k)
+          svg: renderVolumetricTower(eIdx, cx, code, bw, wkIdx, k, isPlaying)
         });
 
         if (eIdx === 4) {
@@ -839,7 +861,7 @@
       for (const [bx0, bx1, linkIdx] of BRIDGE_XS) {
         parts.push({
           box: [[bx0, 32, 4], [bx1, 44, 16.2]],
-          svg: renderBridgeAndTruck(bx0, bx1, linkIdx, bw, wkIdx, palMat, k)
+          svg: renderBridgeAndTruck(bx0, bx1, linkIdx, bw, wkIdx, palMat, k, isPlaying)
         });
       }
 
@@ -847,7 +869,7 @@
       for (const [sx0, sx1, spanIdx] of SPAN_XS) {
         parts.push({
           box: [[sx0, 13.5, 51], [sx1, 18, 57]],
-          svg: renderPosBusSpan(sx0, sx1, spanIdx, bw, wkIdx, k)
+          svg: renderPosBusSpan(sx0, sx1, spanIdx, bw, wkIdx, k, isPlaying)
         });
       }
 
@@ -876,7 +898,8 @@
       const bw = computeBullwhip(st);
       const {
         horizon, shockPct, ltSem, batchU, posShared,
-        demArr, series, ratios, bwr, maxD, maxQ4, overshootPct, chenSingle, chenChain
+        demArr, series, minInvs, maxInvs, stockoutCount,
+        ratios, bwr, maxD, maxQ4, overshootPct, chenChain
       } = bw;
 
       // Panel Izquierdo (x: 10..388, y: 8..240): Series Temporales Semanas 1..24
@@ -896,7 +919,7 @@
         .join(' ');
 
       const yTicks = [];
-      const tickStep = ySpan > 160 ? 50 : 25;
+      const tickStep = ySpan > 350 ? 150 : (ySpan > 160 ? 50 : 25);
       for (let v = yMin; v <= yMax; v += tickStep) {
         yTicks.push(v);
       }
@@ -906,41 +929,40 @@
       const playWk = st.playWeek != null ? clampNum(Math.round(st.playWeek), 0, horizon - 1) : null;
       const playX = playWk != null ? xOfWeek(playWk) : null;
 
-      // Panel Derecho (x: 400..730, y: 8..240): Amplificación por Eslabón (escala logarítmica)
-      const bars = [
-        { lbl: 'Cliente', r: ratios[0], col: '#231e16' },
-        { lbl: 'Min.',    r: ratios[1], col: ratioHex(ratios[1], posShared) },
-        { lbl: 'May.',    r: ratios[2], col: ratioHex(ratios[2], posShared) },
-        { lbl: 'Dist.',   r: ratios[3], col: ratioHex(ratios[3], posShared) },
-        { lbl: 'Fáb.',    r: ratios[4], col: ratioHex(ratios[4], posShared) },
+      // Panel Derecho (x: 400..730, y: 8..240): Rango de Inventario Neto [mín, máx] y Quiebres (u < 0)
+      const invMeta = [
+        { code: 'E1 Min.', mn: minInvs[1], mx: maxInvs[1] },
+        { code: 'E2 May.', mn: minInvs[2], mx: maxInvs[2] },
+        { code: 'E3 Dist.', mn: minInvs[3], mx: maxInvs[3] },
+        { code: 'E4 Fáb.', mn: minInvs[4], mx: maxInvs[4] },
       ];
-      const bxBase = 432, bwPlot = 286, byBase = 166, bMaxH = 108;
-      const logSpan = 2.6; // cubre hasta 400x limpiamente
-      const barH = r => 16 + ((bMaxH - 16) / logSpan) * Math.min(logSpan, Math.log10(Math.max(1, r)));
-      const yGrid1 = byBase - barH(1);
-      const yGrid10 = byBase - barH(10);
-      const yGrid100 = byBase - barH(100);
+      const ix0 = 442, ixW = 276, iyTop = 58, iyBot = 156;
+      const invMax = Math.max(180, Math.ceil(Math.max(...maxInvs.slice(1)) / 50) * 50);
+      const invMin = Math.min(-40, Math.floor(Math.min(...minInvs.slice(1)) / 50) * 50);
+      const invSpan = Math.max(100, invMax - invMin);
+      const yOfInv = v => iyBot - ((v - invMin) / invSpan) * (iyBot - iyTop);
+      const yZero = yOfInv(0);
 
-      const badgeText = bwr <= 1.25
+      const badgeText = bwr <= 4.2
         ? `Cadena estabilizada ✓ · Látigo ${bwr.toFixed(2)}× · Sobrepico ${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%`
         : posShared
           ? `POS compartido · Látigo ${bwr.toFixed(2)}× · Pico Fábrica ${maxQ4.toFixed(0)} u/sem`
           : `Efecto látigo activo · ${bwr.toFixed(1)}× en Fábrica · Sobrepico ${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%`;
-      const badgeCls = bwr <= 2.5 ? 'bw-extra-badge' : 'bw-extra-badge warn';
+      const badgeCls = bwr <= 12.0 ? 'bw-extra-badge' : 'bw-extra-badge warn';
 
       const activeCauses = [];
-      if (!posShared) activeCauses.push('Doble pronóstico en cascada (sin POS)');
+      if (!posShared) activeCauses.push('Doble pronóstico cascada (sin POS)');
       if (ltSem > 1) activeCauses.push(`Lead time L = ${ltSem} sem`);
-      if (batchU > 1) activeCauses.push(`Consolidación lote = ${batchU} sem`);
-      if (!activeCauses.length) activeCauses.push('Ninguna distorsión estructural (POS + LT=1 + lote=1)');
+      if (batchU > 1) activeCauses.push(`Loteo = ${batchU} sem`);
+      if (!activeCauses.length) activeCauses.push('POS activo + flujo continuo (LT=1, lote=1)');
 
       return `
         <div class="bw-extra-head">
-          <span class="bw-extra-title">Ondas de Pedido (24 Semanas) &amp; Amplificación <span style="text-transform:none">Var(Qᵢ)/Var(D)</span></span>
+          <span class="bw-extra-title">Ondas de Pedido (24 Semanas) &amp; Inventario Neto por Eslabón (u)</span>
           <span class="${badgeCls}">${badgeText}</span>
         </div>
 
-        <svg class="bw-svg" viewBox="0 0 740 248" role="img" aria-label="Series temporales de pedidos semanales de cliente y eslabones de la cadena de suministro junto con la amplificación de varianza por eslabón">
+        <svg class="bw-svg" viewBox="0 0 740 248" role="img" aria-label="Series temporales de pedidos semanales de cliente y eslabones junto con rango de inventario neto y quiebres por eslabón">
           <!-- Panel Izquierdo: Series Temporales -->
           <rect x="10" y="8" width="378" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
           <text x="20" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PEDIDOS SEMANALES (SEMANAS 1–24)</text>
@@ -990,32 +1012,32 @@
           <line x1="288" y1="228" x2="302" y2="228" stroke="#cf5038" stroke-width="2.3"/>
           <text x="306" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#a83422">Q4 Fáb.</text>
 
-          <!-- Panel Derecho: Amplificación por Eslabón -->
+          <!-- Panel Derecho: Rango de Inventario Neto [mín..máx] y Quiebres de Stock -->
           <rect x="400" y="8" width="330" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="412" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">AMPLIFICACIÓN POR ESLABÓN (BWR)</text>
-          <text x="412" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Escala log · Var(Qᵢ)/Var(D) · Ideal = 1.0×</text>
+          <text x="412" y="23" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">INVENTARIO NETO POR ESLABÓN (u)</text>
+          <text x="412" y="35" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="600" fill="#6c6558">Rango [mín, máx] en 24 sem · Stock &lt; 0 u = quiebre</text>
 
-          <!-- Rejilla logarítmica 1x, 10x, 100x -->
-          <line x1="${bxBase}" y1="${yGrid1.toFixed(1)}" x2="${bxBase + bwPlot}" y2="${yGrid1.toFixed(1)}" stroke="#24573e" stroke-width="0.9" stroke-dasharray="3 2.5"/>
-          <text x="${bxBase - 4}" y="${(yGrid1 + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="#24573e">1×</text>
-          <line x1="${bxBase}" y1="${yGrid10.toFixed(1)}" x2="${bxBase + bwPlot}" y2="${yGrid10.toFixed(1)}" stroke="#e4dfd2" stroke-width="0.9" stroke-dasharray="3 2.5"/>
-          <text x="${bxBase - 4}" y="${(yGrid10 + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">10×</text>
-          <line x1="${bxBase}" y1="${yGrid100.toFixed(1)}" x2="${bxBase + bwPlot}" y2="${yGrid100.toFixed(1)}" stroke="#e4dfd2" stroke-width="0.9" stroke-dasharray="3 2.5"/>
-          <text x="${bxBase - 4}" y="${(yGrid100 + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">100×</text>
+          <!-- Rejilla cero y extremos -->
+          <line x1="${ix0}" y1="${yOfInv(invMax).toFixed(1)}" x2="${ix0 + ixW}" y2="${yOfInv(invMax).toFixed(1)}" stroke="#e4dfd2" stroke-width="0.8"/>
+          <text x="${ix0 - 4}" y="${(yOfInv(invMax) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.4" fill="#6c6558">${invMax}</text>
+          <line x1="${ix0}" y1="${yZero.toFixed(1)}" x2="${ix0 + ixW}" y2="${yZero.toFixed(1)}" stroke="#a83422" stroke-width="1.1" stroke-dasharray="3 2.5"/>
+          <text x="${ix0 - 4}" y="${(yZero + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="#a83422">0 u</text>
+          ${invMin < 0 ? `<text x="${ix0 - 4}" y="${(iyBot + 2).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.4" fill="#8c2a19">${invMin}</text>` : ''}
 
-          <line x1="${bxBase}" y1="${byBase}" x2="${bxBase + bwPlot}" y2="${byBase}" stroke="#857d6e" stroke-width="0.9"/>
-
-          ${bars.map((b, bi) => {
-            const slotW = bwPlot / 5;
+          ${invMeta.map((im, idx) => {
+            const slotW = ixW / 4;
             const barW = 34;
-            const bx = bxBase + bi * slotW + (slotW - barW) / 2;
-            const bh = barH(b.r);
-            const by = byBase - bh;
-            const rLbl = b.r >= 100 ? `${Math.round(b.r)}×` : (b.r >= 10 ? `${b.r.toFixed(1)}×` : `${b.r.toFixed(2)}×`);
+            const bx = ix0 + idx * slotW + (slotW - barW) / 2;
+            const yTopB = yOfInv(im.mx);
+            const yBotB = yOfInv(im.mn);
+            const hBar = Math.max(8, yBotB - yTopB);
+            const hasSo = im.mn < 0;
+            const bCol = hasSo ? '#cf5038' : '#24573e';
             return `
-              <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="2" fill="${b.col}" fill-opacity="0.88" stroke="#231e16" stroke-width="0.7"/>
-              <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="${b.col}">${rLbl}</text>
-              <text x="${(bx + barW / 2).toFixed(1)}" y="${byBase + 12}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="700" fill="#231e16">${b.lbl}</text>
+              <rect x="${bx.toFixed(1)}" y="${yTopB.toFixed(1)}" width="${barW}" height="${hBar.toFixed(1)}" rx="2" fill="${bCol}" fill-opacity="${hasSo ? '0.82' : '0.78'}" stroke="#231e16" stroke-width="0.7"/>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="${(yTopB - 4).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="700" fill="#231e16">${Math.round(im.mx)}</text>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="${Math.min(167, yBotB + 9).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="${bCol}">${Math.round(im.mn)}u</text>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="179" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="700" fill="#231e16">${im.code}</text>
             `;
           }).join('')}
 
@@ -1025,18 +1047,18 @@
           <text x="420" y="207" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="${posShared ? '#24573e' : '#8c2a19'}">SEÑAL DE DEMANDA</text>
           <text x="420" y="221" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">${posShared ? 'POS compartido ON' : 'Sin POS (cascada)'}</text>
 
-          <rect x="568" y="194" width="150" height="36" rx="3" fill="${ltSem === 1 && batchU === 1 ? '#e7efe9' : '#ebe6da'}" stroke="${ltSem === 1 && batchU === 1 ? '#24573e' : '#857d6e'}" stroke-width="0.8"/>
-          <text x="576" y="207" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="${ltSem === 1 && batchU === 1 ? '#24573e' : '#6c6558'}">TIEMPO Y LOTES</text>
-          <text x="576" y="221" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">LT = ${ltSem} sem · Lote = ${batchU} sem</text>
+          <rect x="568" y="194" width="150" height="36" rx="3" fill="${stockoutCount === 0 ? '#e7efe9' : '#f6e7e2'}" stroke="${stockoutCount === 0 ? '#24573e' : '#8c2a19'}" stroke-width="0.8"/>
+          <text x="576" y="207" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="${stockoutCount === 0 ? '#24573e' : '#8c2a19'}">QUIEBRES DE STOCK</text>
+          <text x="576" y="221" font-family="ui-monospace,Menlo,monospace" font-size="8.3" font-weight="700" fill="#231e16">${stockoutCount === 0 ? '0 semanas en déficit' : `${stockoutCount} sem-eslabón &lt; 0 u`}</text>
         </svg>
 
         <div class="bw-check-strip">
-          <div class="bw-check-pill ${bwr <= 1.25 ? 'ok' : 'warn'}">
-            <strong>Causas activas del látigo (Lee–Padmanabhan–Whang)</strong>
+          <div class="bw-check-pill ${bwr <= 4.2 ? 'ok' : 'warn'}">
+            <strong>Diagnóstico de Amplificación (<span class="sym">BWR = ${bwr.toFixed(1)}×</span>)</strong>
             ${activeCauses.join(' · ')}
           </div>
-          <div class="bw-check-pill ${overshootPct <= 10 ? 'ok' : ''}">
-            <strong>Sobrepico en Fábrica vs. Demanda Real</strong>
+          <div class="bw-check-pill ${overshootPct <= 20 ? 'ok' : ''}">
+            <strong>Sobrepico Fábrica vs. Demanda Real</strong>
             Pico Cliente = ${maxD.toFixed(1)} u/sem vs. Pico Fábrica = ${maxQ4.toFixed(1)} u/sem (${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%) · Cota Chen = ${chenChain.toFixed(1)}×
           </div>
         </div>
@@ -1050,7 +1072,7 @@
       stepLabel: 'Pieza 2 de 3',
       title: 'Efecto Látigo y Cadena de Suministro',
       subtitle: 'Observa cómo una pequeña variación en la demanda final se amplifica aguas arriba por doble pronóstico, lead time y consolidación de lotes.',
-      intuition: 'Cuando cada eslabón solo mira los pedidos de su cliente inmediato y no la venta real en caja (POS), el retraso de información convierte un escalón del +10% en un tsunami de órdenes en fábrica.',
+      intuition: 'Cuando cada eslabón solo mira los pedidos de su cliente inmediato y no la venta real en caja (POS), el retraso convierte un escalón del +10% en oscilaciones gigantes en fábrica, medidas por la razón de varianza BWR = Var(Q₄) / Var(D).',
       prev: { label: 'Pieza 16 · EOQ, ROP y Stock', href: '01-eoq-rop-stock.html' },
       next: { label: 'Pieza 18 · Almacén ABC y Picking', href: '03-almacen-abc-picking.html' },
       getUI: () => ui,
@@ -1082,10 +1104,10 @@
           title: 'El escalón que se vuelve tsunami',
           summary: 'Un cambio moderado en el cliente dispara oscilaciones crecientes hacia la fábrica.',
           body: `
-            <p>En una cadena tradicional sin visibilidad compartida, <strong>Minorista (E1)</strong> ajusta su pronóstico y pide más de lo que vendió para cubrir su inventario durante el <code>Lead Time (L)</code>. El <strong>Mayorista (E2)</strong> interpreta ese pedido inflado como nueva demanda y vuelve a pronosticar encima.</p>
-            <p>En el escenario base (<code>+10%</code>, <code>LT=2</code>, <code>lote=2</code>), el látigo en fábrica ya alcanza <code>10.1×</code>. Aumentar el retraso o el loteo multiplica la escalera de torres rojas.</p>
+            <p>En una cadena tradicional sin visibilidad compartida, cada eslabón sigue una política <strong>Order-Up-To</strong> (<code>S = (L+1)·fc</code>) con pronóstico móvil de 6 semanas, lo que amplifica cada paso hacia fábrica.</p>
+            <p>En el escenario base (<code>+10%</code>, <code>LT=2</code>, <code>lote=2</code>), el látigo en fábrica alcanza <code>35.3×</code>. Aumentar el retraso o el loteo dispara aún más las torres rojas y genera quiebres de inventario.</p>
           `,
-          buttonLabel: 'Cargar cadena base (BWR ≈ 10.1×)',
+          buttonLabel: 'Cargar cadena base (BWR = 35.3×)',
           apply: (st, uiRef) => {
             st.shock_pct = 10;
             st.lt_sem = 2;
@@ -1093,17 +1115,17 @@
             st.pos_shared = false;
             st.waveAnim = null;
             st.playWeek = null;
-            if (uiRef) uiRef.flash('Cadena base cargada: BWR = 10.1× sin POS');
+            if (uiRef) uiRef.flash('Cadena base cargada: BWR = 35.3× sin POS');
           },
           challengeTitle: 'Reto 1 · Dispara la amplificación aguas arriba',
-          challengeText: 'Sin activar el <strong>POS compartido</strong>, sube el <code>Lead Time (L)</code> o la <code>consolidación de lote</code> hasta que el látigo en fábrica supere <strong><code>BWR ≥ 18.0×</code></strong>.',
+          challengeText: 'Sin activar el <strong>POS compartido</strong>, sube el <code>Lead Time (L)</code> o la <code>consolidación de lote</code> hasta que el látigo en fábrica supere <strong><code>BWR ≥ 80.0×</code></strong>.',
           check: st => {
             const bw = computeBullwhip(st);
-            return bw.bwr >= 18 && !bw.posShared;
+            return bw.bwr >= 80 && !bw.posShared;
           },
           feedback: st => {
             const bw = computeBullwhip(st);
-            return `POS: ${bw.posShared ? 'ON (desactívalo)' : 'OFF ✓'} · LT=${bw.ltSem} sem · Lote=${bw.batchU} sem · BWR = ${bw.bwr.toFixed(1)}× (meta ≥ 18.0×)`;
+            return `POS: ${bw.posShared ? 'ON (desactívalo)' : 'OFF ✓'} · LT=${bw.ltSem} sem · Lote=${bw.batchU} sem · BWR = ${bw.bwr.toFixed(1)}× (meta ≥ 80.0×)`;
           }
         },
         {
@@ -1111,8 +1133,8 @@
           title: 'Romper la miopía: visibilidad POS compartida',
           summary: 'Conectar la señal de caja real a los 4 eslabones corta el doble pronóstico.',
           body: `
-            <p>Al activar el <strong>Bus Aéreo POS</strong>, Mayorista, Distribuidor y Fábrica dejan de reaccionar a los pedidos distorsionados de su eslabón anterior y observan directamente la demanda real <code>D[t]</code> en tiempo real.</p>
-            <p>Con el bus verde encendido, las cuatro torres caen drásticamente de <code>10.1×</code> a apenas <code>1.42×</code> con el mismo shock de demanda.</p>
+            <p>Al activar el <strong>Bus Aéreo POS</strong>, Mayorista, Distribuidor y Fábrica dejan de pronosticar sobre los pedidos inflados de su cliente inmediato y proyectan sobre la demanda real <code>D[t]</code>.</p>
+            <p>Con el bus verde encendido, el látigo en fábrica cae de <code>35.3×</code> a apenas <code>7.6×</code> ante el mismo shock del <code>+10%</code>.</p>
           `,
           buttonLabel: 'Cargar escenario tradicional con shock +10%',
           apply: (st, uiRef) => {
@@ -1125,14 +1147,14 @@
             if (uiRef) uiRef.flash('Escenario tradicional (+10%): pulsa Activar POS compartido');
           },
           challengeTitle: 'Reto 2 · Visibilidad POS en vivo',
-          challengeText: 'Manteniendo un escalón de demanda de al menos <strong><code>+10%</code></strong>, activa el <strong>POS compartido</strong> para cortar la cascada y bajar el látigo a <strong><code>BWR ≤ 2.5×</code></strong>.',
+          challengeText: 'Manteniendo un escalón de demanda de al menos <strong><code>+10%</code></strong>, activa el <strong>POS compartido</strong> para cortar la cascada y bajar el látigo a <strong><code>BWR ≤ 12.0×</code></strong>.',
           check: st => {
             const bw = computeBullwhip(st);
-            return bw.shockPct >= 10 && bw.posShared && bw.bwr <= 2.5;
+            return bw.shockPct >= 10 && bw.posShared && bw.bwr <= 12.0;
           },
           feedback: st => {
             const bw = computeBullwhip(st);
-            return `Shock = +${bw.shockPct}% (req. ≥ 10%) · POS: ${bw.posShared ? 'COMPARTIDO ✓' : 'LOCAL (actívalo)'} · BWR = ${bw.bwr.toFixed(2)}× (meta ≤ 2.5×)`;
+            return `Shock = +${bw.shockPct}% (req. ≥ 10%) · POS: ${bw.posShared ? 'COMPARTIDO ✓' : 'LOCAL (actívalo)'} · BWR = ${bw.bwr.toFixed(2)}× (meta ≤ 12.0×)`;
           }
         },
         {
@@ -1140,10 +1162,10 @@
           title: 'Comprimir Lead Time (LT) y lotes',
           summary: 'El POS no basta si sigues acumulando pedidos en lotes grandes con entregas lentas.',
           body: `
-            <p>Incluso con el <strong>Bus POS</strong> encendido, si cada eslabón retiene pedidos durante varias semanas para llenar camiones completos (<code>lote = 3</code>) y tarda <code>LT = 3 sem</code> en reponer, la amplificación sigue en <code>3.9×</code>.</p>
-            <p>La cadena <strong>Lean / Pull</strong> combina visibilidad POS con reposición continua (<code>lote = 1 sem</code>) y entregas ágiles (<code>LT = 1 sem</code>).</p>
+            <p>Incluso con el <strong>Bus POS</strong> encendido, si cada eslabón retiene pedidos en consolidación (<code>lote = 3</code>) y tarda <code>LT = 3 sem</code> en reponer, el Order-Up-To amplifica la onda hasta <code>50.0×</code>.</p>
+            <p>La cadena <strong>Lean / Pull</strong> combina visibilidad POS con reposición continua (<code>lote = 1 sem</code>) y entregas ágiles (<code>LT = 1 sem</code>), bajando a <code>~3.5×</code>.</p>
           `,
-          buttonLabel: 'Cargar POS con LT=3 y lote=3 (BWR = 3.89×)',
+          buttonLabel: 'Cargar POS con LT=3 y lote=3 (BWR = 50.0×)',
           apply: (st, uiRef) => {
             st.shock_pct = 10;
             st.lt_sem = 3;
@@ -1151,17 +1173,17 @@
             st.pos_shared = true;
             st.waveAnim = null;
             st.playWeek = null;
-            if (uiRef) uiRef.flash('POS activo pero LT=3 y lote=3 mantienen BWR = 3.89×');
+            if (uiRef) uiRef.flash('POS activo pero LT=3 y lote=3 mantienen BWR = 50.0×');
           },
           challengeTitle: 'Reto 3 · Diseña una Cadena Lean',
-          challengeText: 'Con <strong><code>POS compartido</code></strong> activo, lleva <strong><code>LT = 1 sem</code></strong> y <strong><code>lote = 1 sem</code></strong> hasta alcanzar el mínimo estructural (<strong><code>BWR ≤ 1.15×</code></strong>).',
+          challengeText: 'Con <strong><code>POS compartido</code></strong> activo, lleva <strong><code>LT = 1 sem</code></strong> y <strong><code>lote = 1 sem</code></strong> hasta alcanzar el mínimo estructural (<strong><code>BWR ≤ 4.0×</code></strong>).',
           check: st => {
             const bw = computeBullwhip(st);
-            return bw.posShared && bw.ltSem === 1 && bw.batchU === 1 && bw.bwr <= 1.15;
+            return bw.posShared && bw.ltSem === 1 && bw.batchU === 1 && bw.bwr <= 4.0;
           },
           feedback: st => {
             const bw = computeBullwhip(st);
-            return `POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} (req. 1) · Lote=${bw.batchU} (req. 1) · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 1.15×)`;
+            return `POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} (req. 1) · Lote=${bw.batchU} (req. 1) · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 4.0×)`;
           }
         },
         {
@@ -1169,8 +1191,8 @@
           title: 'Prueba de estrés: gran shock (+25%) bajo control',
           summary: 'Un pico abrupto de mercado no tiene por qué quebrar la fábrica si el diseño es ágil.',
           body: `
-            <p>Un salto repentino del <code>+25%</code> en el mercado (por ejemplo, una campaña estacional) dispara el pico en fábrica a <code>157 u/sem</code> en modo tradicional.</p>
-            <p>Demuestra cómo la combinación de información directa (<strong>POS</strong>), entregas rápidas y flujo en lotes pequeños absorbe el escalón sin sobrepico dañino.</p>
+            <p>Un salto repentino del <code>+25%</code> en el mercado (por ejemplo, una campaña estacional) dispara el pico en fábrica a <code>244 u/sem</code> y quiebra inventarios en modo tradicional.</p>
+            <p>Combina señal directa (<strong>POS</strong>), entregas rápidas (<code>LT = 1</code>) y reposición continua (<code>lote = 1</code>) para absorber el shock sin quiebres ni sobrepico dañino.</p>
           `,
           buttonLabel: 'Cargar prueba de estrés (+25% tradicional)',
           apply: (st, uiRef) => {
@@ -1180,17 +1202,17 @@
             st.pos_shared = false;
             st.waveAnim = null;
             st.playWeek = null;
-            if (uiRef) uiRef.flash('Shock +25% tradicional: controla la cadena sin bajar el shock');
+            if (uiRef) uiRef.flash('Shock +25% tradicional: estabiliza con POS + LT=1 + lote=1');
           },
           challengeTitle: 'Reto 4 · Estabilidad ante shock ≥ +25%',
-          challengeText: 'Manteniendo un escalón fuerte de <strong><code>shock_pct ≥ +25%</code></strong>, logra estabilizar la fábrica en <strong><code>BWR ≤ 1.25×</code></strong>.',
+          challengeText: 'Manteniendo un escalón fuerte de <strong><code>shock_pct ≥ +25%</code></strong>, logra estabilizar la fábrica en <strong><code>BWR ≤ 5.0×</code></strong>.',
           check: st => {
             const bw = computeBullwhip(st);
-            return bw.shockPct >= 25 && bw.bwr <= 1.25;
+            return bw.shockPct >= 25 && bw.bwr <= 5.0;
           },
           feedback: st => {
             const bw = computeBullwhip(st);
-            return `Shock = +${bw.shockPct}% (req. ≥ 25%) · POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} · Lote=${bw.batchU} · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 1.25×)`;
+            return `Shock = +${bw.shockPct}% (req. ≥ 25%) · POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} · Lote=${bw.batchU} · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 5.0×)`;
           }
         }
       ],
@@ -1200,21 +1222,21 @@
         return `
           <div class="formula-box">
             <div class="formula-big">Cota Chen–Drezner–Ryan–Simchi-Levi (2000)</div>
-            <div>Por eslabón con promedio móvil / suavizamiento equivalente <code>p = ${bw.pWin}</code> y Lead Time <code>L = ${bw.ltSem} sem</code>:</div>
+            <div>Por eslabón con política Order-Up-To (<code>p = ${bw.pWin}</code> sem) y Lead Time <code>L = ${bw.ltSem} sem</code>:</div>
             <div style="margin-top:4px;"><code>Var(Q) / Var(D) ≥ 1 + 2L/p + 2L²/p²</code> = <strong>${bw.chenSingle.toFixed(2)}×</strong> por etapa</div>
           </div>
           <div class="formula-vars">
             <div class="formula-var">
               <strong>1. Cascada multiplicativa vs. POS compartido:</strong><br>
               ${bw.posShared
-                ? `Con <strong>POS compartido</strong>, los 4 eslabones observan <code>D[t]</code> directo (sin cascada): cota ≈ <strong>${bw.chenSingle.toFixed(2)}×</strong>.`
-                : `Sin POS, el error se multiplica en 4 etapas: <code>(${bw.chenSingle.toFixed(2)})⁴ = ${bw.chenChain.toFixed(1)}×</code> de cota teórica.`
+                ? `Con <strong>POS compartido</strong>, los 4 eslabones calculan <code>S = (L+1)·fc</code> con <code>D[t]</code> directo: cota ≈ <strong>${bw.chenSingle.toFixed(2)}×</strong>.`
+                : `Sin POS, cada etapa pronostica sobre el pedido anterior en 4 saltos: <code>(${bw.chenSingle.toFixed(2)})⁴ = ${bw.chenChain.toFixed(1)}×</code> de cota teórica.`
               }
             </div>
             <div class="formula-var">
-              <strong>2. Dinámica de esta simulación (T = 24 sem):</strong><br>
-              <code>α = ${bw.posShared ? '0.25' : '0.45'}</code> · <code>ganancia = ${(bw.posShared ? 0.10 : 0.31).toFixed(2)} × ${bw.ltSem} = ${((bw.posShared ? 0.10 : 0.31) * bw.ltSem).toFixed(2)}</code><br>
-              <code>Var(D) = ${bw.varD.toFixed(1)}</code> · <code>Var(Q₄) = ${bw.variances[4].toFixed(1)}</code> · <code>BWR = ${bw.bwr.toFixed(2)}×</code>
+              <strong>2. Balance físico de esta simulación (T = 24 sem):</strong><br>
+              Política: <code>S = (${bw.ltSem} + 1) · Promedio(p=${bw.pWin})</code> · Loteo = <code>${bw.batchU} sem</code><br>
+              <code>Var(D) = ${bw.varD.toFixed(1)}</code> · <code>Var(Q₄) = ${bw.variances[4].toFixed(1)}</code> · <code>BWR = ${bw.bwr.toFixed(2)}×</code> · Quiebres: <strong>${bw.stockoutCount}</strong>
             </div>
             <div class="formula-var">
               <strong>3. Las 4 causas de Lee–Padmanabhan–Whang (1997):</strong><br>
@@ -1244,13 +1266,13 @@
 
       insightHTML: st => {
         const bw = computeBullwhip(st);
-        if (bw.bwr <= 1.25 && bw.posShared) {
-          return `<strong>Cadena Lean sincronizada (BWR = ${bw.bwr.toFixed(2)}×):</strong> el bus POS comparte la demanda real <code>D[t]</code> en línea con todos los eslabones, <code>LT = ${bw.ltSem} sem</code> y <code>lote = ${bw.batchU} sem</code>; el pico en fábrica (${bw.maxQ4.toFixed(0)} u/sem) iguala prácticamente al mercado (${bw.maxD.toFixed(0)} u/sem).`;
+        if (bw.bwr <= 4.2 && bw.posShared) {
+          return `<strong>Cadena Lean sincronizada (BWR = ${bw.bwr.toFixed(2)}×):</strong> el bus POS comparte <code>D[t]</code> en línea, con <code>LT = ${bw.ltSem} sem</code>, <code>lote = ${bw.batchU} sem</code> y <strong>${bw.stockoutCount} quiebres</strong>; el pico en fábrica (${bw.maxQ4.toFixed(0)} u/sem) sigue de cerca al mercado (${bw.maxD.toFixed(0)} u/sem).`;
         }
         if (bw.posShared) {
-          return `<strong>Bus POS activo (BWR = ${bw.bwr.toFixed(2)}×):</strong> se eliminó el doble pronóstico en cascada entre eslabones, pero <code>LT = ${bw.ltSem} sem</code> y <code>lote = ${bw.batchU} sem</code> siguen creando pulsos. Comprime ambos a <code>1</code> para lograr fluidez Lean.`;
+          return `<strong>Bus POS activo (BWR = ${bw.bwr.toFixed(2)}×):</strong> se cortó el doble pronóstico en cascada, pero el horizonte <code>S=(${bw.ltSem}+1)·fc</code> y la consolidación cada <code>${bw.batchU} sem</code> aún amplifican los pedidos.`;
         }
-        return `<strong>Sin visibilidad POS (BWR = ${bw.bwr.toFixed(1)}×):</strong> un escalón de <code>+${bw.shockPct}%</code> en cliente (${bw.maxD.toFixed(0)} u/sem) escala paso a paso (${bw.ratios[1].toFixed(1)}× → ${bw.ratios[2].toFixed(1)}× → ${bw.ratios[3].toFixed(1)}× → <strong>${bw.ratios[4].toFixed(1)}×</strong>) hasta exigir <strong>${bw.maxQ4.toFixed(0)} u/sem</strong> en fábrica (+${bw.overshootPct.toFixed(1)}% de sobrepico).`;
+        return `<strong>Sin visibilidad POS (BWR = ${bw.bwr.toFixed(1)}×):</strong> un escalón de <code>+${bw.shockPct}%</code> (${bw.maxD.toFixed(0)} u/sem) escala en fábrica hasta <strong>${bw.maxQ4.toFixed(0)} u/sem</strong> (+${bw.overshootPct.toFixed(1)}% de sobrepico) con <strong>${bw.stockoutCount} quiebres</strong> de inventario.`;
       },
 
       extraHTML: st => buildLiveDiagrams(st),
@@ -1361,7 +1383,7 @@
           { at: [41, 38, 12], text: `LOTES (${bw.batchU} SEM)`, on: bw.batchU === 1 },
           { at: [42, 16, 54], text: bw.posShared ? 'BUS POS COMPARTIDO' : 'BUS POS CORTADO', on: bw.posShared },
           { at: [92, 29, 16], text: 'VÁLVULA PRONÓSTICO', on: bw.posShared },
-          { at: [126, 37, Math.min(34, 22 + h4 * 0.45)], text: `OLA FÁBRICA ${bw.bwr.toFixed(1)}×`, on: bw.bwr <= 1.25 },
+          { at: [126, 37, Math.min(34, 22 + h4 * 0.45)], text: `OLA FÁBRICA ${bw.bwr.toFixed(1)}×`, on: bw.bwr <= 4.2 },
         ];
       },
       surface: st => {
@@ -1377,7 +1399,7 @@
           { at: [42, 16, 54], text: bw.posShared ? 'BUS POS ON' : 'BUS POS OFF', on: bw.posShared },
           { at: [58, 37, z2], text: 'E2 MAYORISTA', on: bw.ratios[2] > 2.5 },
           { at: [92, 37, z3], text: 'E3 DISTRIBUIDOR', on: bw.ratios[3] > 4.5 },
-          { at: [126, 37, Math.min(38, z4)], text: 'E4 FÁBRICA', on: bw.bwr >= 5.0 || bw.bwr <= 1.25 },
+          { at: [126, 37, Math.min(38, z4)], text: 'E4 FÁBRICA', on: bw.bwr >= 25.0 || bw.bwr <= 4.2 },
         ];
       },
     });
@@ -1428,29 +1450,16 @@
           }
         },
         {
-          label: 'Cadena tradicional (látigo alto)',
+          label: 'Reiniciar caso base',
           onClick: (st, uiRef) => {
-            st.shock_pct = 15;
-            st.lt_sem = 3;
-            st.batch_u = 3;
+            st.shock_pct = 10;
+            st.lt_sem = 2;
+            st.batch_u = 2;
             st.pos_shared = false;
             st.waveAnim = null;
             st.playWeek = null;
             const bw = computeBullwhip(st);
-            uiRef.flash(`Cadena tradicional: BWR = ${bw.bwr.toFixed(1)}× · Pico ${bw.maxQ4.toFixed(0)} u/sem`);
-          }
-        },
-        {
-          label: 'Cadena Lean (POS + LT=1 + lote=1)',
-          onClick: (st, uiRef) => {
-            st.shock_pct = 10;
-            st.lt_sem = 1;
-            st.batch_u = 1;
-            st.pos_shared = true;
-            st.waveAnim = null;
-            st.playWeek = null;
-            const bw = computeBullwhip(st);
-            uiRef.flash(`Cadena Lean: BWR = ${bw.bwr.toFixed(2)}× · Sobrepico +${bw.overshootPct.toFixed(1)}%`);
+            uiRef.flash(`Caso base restaurado: BWR = ${bw.bwr.toFixed(1)}× · Quiebres: ${bw.stockoutCount}`);
           }
         }
       ],
