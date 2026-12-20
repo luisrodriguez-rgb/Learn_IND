@@ -39,44 +39,11 @@
       border-radius: 4px;
       background: #fbf9f3;
     }
-    .tr-method-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px 14px;
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px solid var(--rule);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .tr-method-btns {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .tr-method-btn {
-      font: inherit;
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--ink);
-      background: transparent;
-      border: 1px solid var(--rule);
-      border-radius: 4px;
-      padding: 3px 9px;
+    .tr-cell-enter {
       cursor: pointer;
-      transition: background .12s, color .12s, border-color .12s;
     }
-    .tr-method-btn:hover {
-      border-color: var(--ink);
-      background: rgba(35, 30, 22, 0.05);
-    }
-    .tr-method-btn[aria-pressed="true"] {
-      background: var(--ink);
-      color: var(--paper);
-      border-color: var(--ink);
+    .tr-cell-enter:hover rect:first-child {
+      stroke-width: 1.8;
     }
     .tr-check-strip {
       display: grid;
@@ -192,6 +159,7 @@
     const METHOD_META = {
       nw: { name: 'Esquina Noroeste', short: 'Noroeste' },
       mincost: { name: 'Costo Mínimo (Voraz)', short: 'Costo Mín.' },
+      pivot: { name: 'Pivote MODI', short: 'Pivote' },
       opt: { name: 'Óptimo exacto (MODI)', short: 'Óptimo MODI' },
     };
 
@@ -499,22 +467,58 @@
       return { u, v, delta, nonBasic, minDelta, bestEnter, cycle };
     }
 
+    function stepPivotMODI(sol, costs, ei, ej) {
+      const x = sol.x.map(r => r.slice());
+      const basis = sol.basis.map(r => r.slice());
+      const cyc = findEnteringCycle(basis, x, ei, ej);
+      if (!cyc || !cyc.cells || cyc.cells.length < 4) return null;
+      for (const c of cyc.cells) {
+        x[c.i][c.j] += c.sign * cyc.theta;
+      }
+      basis[ei][ej] = true;
+      let dropped = false;
+      for (const c of cyc.cells) {
+        if (c.sign === -1 && Math.abs(x[c.i][c.j]) < 1e-6 && !dropped) {
+          basis[c.i][c.j] = false;
+          x[c.i][c.j] = 0;
+          dropped = true;
+        }
+      }
+      if (!dropped) {
+        const fallback = cyc.cells.find(c => c.sign === -1);
+        if (fallback) {
+          basis[fallback.i][fallback.j] = false;
+        }
+      }
+      let cost = 0;
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 3; j++) cost += x[i][j] * costs[i][j];
+      }
+      return { x, basis, cost, theta: cyc.theta, cells: cyc.cells };
+    }
+
     function solveAll(st) {
       const { supplies, demands, costs } = getNetworkInputs(st);
       const nw = solveNW(supplies, demands, costs);
       const mc = solveMinCost(supplies, demands, costs);
       const opt = solveOpt(supplies, demands, costs);
 
-      const active = st.method === 'nw' ? nw : st.method === 'opt' ? opt : mc;
+      const active = st.customSol ? st.customSol : (st.method === 'nw' ? nw : st.method === 'opt' ? opt : mc);
       const modi = computeMODI(active, costs);
       const gap = active.cost - opt.cost;
       const savingsVsMC = mc.cost - opt.cost;
       const savingsVsNW = nw.cost - opt.cost;
 
+      let activeCycle = modi.cycle;
+      if (st.selectedCell && !active.basis[st.selectedCell.i][st.selectedCell.j]) {
+        activeCycle = findEnteringCycle(active.basis, active.x, st.selectedCell.i, st.selectedCell.j);
+      }
+
       return {
         supplies,
         demands,
         costs,
+        active,
         nwCost: nw.cost,
         mcCost: mc.cost,
         optCost: opt.cost,
@@ -527,7 +531,7 @@
         nonBasic: modi.nonBasic,
         minDelta: modi.minDelta,
         bestEnter: modi.bestEnter,
-        cycle: modi.cycle,
+        cycle: activeCycle,
         gap,
         savingsVsMC,
         savingsVsNW,
@@ -551,11 +555,10 @@
 
     function applyMethod(st, method, uiRef) {
       st.method = method;
+      st.customSol = null;
+      st.selectedCell = null;
       st.userInteracted = true;
       const m = solveAll(st);
-      if (method === 'mincost' && m.mcCost > m.optCost) {
-        st.sawGreedyTrap = true;
-      }
       triggerTruckSlide(st, uiRef);
       if (uiRef) {
         if (method === 'opt') {
@@ -563,6 +566,37 @@
         } else {
           uiRef.flash(`${METHOD_META[method].name}: ${fmtMoney(m.curCost)} (${m.gap > 0 ? '+' + fmtMoney(m.gap) + ' vs óptimo' : 'coincide con óptimo'})`);
         }
+      }
+    }
+
+    function runModiPivot(st, uiRef, enterI, enterJ) {
+      const m = solveAll(st);
+      if (m.minDelta >= 0 && enterI == null) {
+        uiRef && uiRef.flash(`Ya estás en el óptimo MODI (${fmtMoney(m.curCost)}): todos Δ_ij ≥ 0`);
+        return;
+      }
+      const target = (enterI != null && enterJ != null && !m.basis[enterI][enterJ])
+        ? { i: enterI, j: enterJ, delta: m.delta[enterI][enterJ] }
+        : m.bestEnter;
+      if (!target || target.delta >= 0) {
+        uiRef && uiRef.flash(`Esa celda tiene Δ ≥ 0 y no reduce el costo (${fmtMoney(m.curCost)})`);
+        return;
+      }
+      const stepped = stepPivotMODI(m.active, m.costs, target.i, target.j);
+      if (!stepped) return;
+      st.customSol = stepped;
+      st.selectedCell = null;
+      st.pivotsDone = (st.pivotsDone || 0) + 1;
+      st.inspectedNegDelta = true;
+      st.userInteracted = true;
+      const mNext = solveAll(st);
+      st.method = mNext.minDelta >= 0 ? 'opt' : 'pivot';
+      triggerTruckSlide(st, uiRef);
+      if (uiRef) {
+        const diffMsg = mNext.minDelta >= 0
+          ? `¡Óptimo alcanzado en ${fmtMoney(mNext.curCost)}!`
+          : `Nuevo costo ${fmtMoney(mNext.curCost)} (faltan +${fmtMoney(mNext.gap)} al óptimo)`;
+        uiRef.flash(`Pivote MODI P${target.i + 1}→D${target.j + 1} (θ=${stepped.theta} u): ${diffMsg}`);
       }
     }
 
@@ -924,8 +958,8 @@
           zBoxTop + 0.14,
           txtU,
           txtV,
-          `${qty}u`,
-          2.6,
+          `P${i + 1}→D${j + 1} ${qty}u`,
+          1.95,
           INK,
           800
         );
@@ -1072,7 +1106,10 @@
 
       s += clipTo(PLAT_TOP, shadowGroups.map(pts => castShadow(pts, 6)).join(''));
 
-      // 4. Líneas guía de flujo sobre las vías (trazos finos encima de las sombras para no taparlas)
+      // 4. Líneas guía de flujo y tarifas unitarias $c_ij sobre las vías
+      const lblFlip = camDot([1, 0, 0], CAM_R) < 0 ? -1 : 1;
+      const lU = [lblFlip, 0, 0];
+      const lV = [0, lblFlip, 0];
       for (let i = 0; i < 2; i++) {
         for (let j = 0; j < 3; j++) {
           const A = ORIGIN_ANCHORS[i][j];
@@ -1081,6 +1118,11 @@
           const col = active ? (i === 0 ? p1Mat.m : p2Mat.m) : '#aba394';
           const dash = active ? '' : 'stroke-dasharray="3 3"';
           s += `<path d="${pd([[A[0], A[1], 6.08], [B[0], B[1], 6.08]], false)}" fill="none" stroke="${col}" stroke-width="${active ? '1.35' : '0.8'}" ${dash} stroke-linecap="round"/>`;
+          if (vis([0, 0, 1])) {
+            const tx = A[0] + (B[0] - A[0]) * 0.14;
+            const ty = A[1] + (B[1] - A[1]) * 0.14;
+            s += txFace(tx, ty, 6.16, lU, lV, `$${m.costs[i][j]}`, 1.85, active ? '#231e16' : '#857d6e', 800);
+          }
         }
       }
 
@@ -1185,6 +1227,8 @@
           const qty = m.x[i][j];
           const unitCost = m.costs[i][j];
           const dVal = m.delta[i][j];
+          const cycMatch = m.cycle && m.cycle.cells ? m.cycle.cells.find(c => c.i === i && c.j === j) : null;
+          const isSelCell = st.selectedCell && st.selectedCell.i === i && st.selectedCell.j === j;
 
           let cellBg = '#fbf9f3';
           let cellStroke = '#d4cec0';
@@ -1194,8 +1238,19 @@
             cellBg = '#faece8';
             cellStroke = '#b4321e';
           }
+          if (isSelCell) {
+            cellStroke = '#231e16';
+          }
 
-          tableSvg += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${cellBg}" stroke="${cellStroke}" stroke-width="${!isBasic && dVal < 0 ? '1.3' : '1'}"/>`;
+          if (!isBasic) tableSvg += `<g class="tr-cell-enter" data-cell="${i}-${j}">`;
+          tableSvg += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${cellBg}" stroke="${cellStroke}" stroke-width="${isSelCell ? '2' : (!isBasic && dVal < 0 ? '1.3' : '1')}"/>`;
+
+          if (cycMatch) {
+            const signCol = cycMatch.sign > 0 ? '#0d6e52' : '#b4321e';
+            const signLbl = cycMatch.sign > 0 ? '+θ' : '−θ';
+            tableSvg += `<rect x="${x0 + 3}" y="${y0 + 3}" width="18" height="13" rx="2" fill="${signCol}"/>`;
+            tableSvg += `<text x="${x0 + 12}" y="${y0 + 12}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#fbf9f3">${signLbl}</text>`;
+          }
 
           // Cajita tarifa en esquina superior derecha
           tableSvg += `<rect x="${x1 - 29}" y="${y0 + 2}" width="27" height="15" rx="2" fill="#fbf9f3" stroke="#b9b2a4" stroke-width="0.9"/>`;
@@ -1210,15 +1265,26 @@
           } else {
             const dStr = dVal >= 0 ? `Δ = +${dVal}` : `Δ = −${Math.abs(dVal)}`;
             const dCol = dVal < 0 ? '#8c2a19' : (dVal > 0 ? '#24573e' : '#6c6558');
-            const subTxt = dVal < 0 ? `ahorra $${Math.abs(dVal)}/u` : 'sin mejora';
+            const subTxt = dVal < 0 ? (isSelCell ? 'clic → ciclo θ' : `ahorra $${Math.abs(dVal)}/u`) : 'sin mejora';
             tableSvg += `<text x="${cxMid}" y="${y0 + 34}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="800" fill="${dCol}">${dStr}</text>`;
             tableSvg += `<text x="${cxMid}" y="${y0 + 48}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.1" font-weight="600" fill="${dCol}">${subTxt}</text>`;
+            tableSvg += `</g>`;
           }
         }
 
         // Columna Oferta S_i
         tableSvg += `<rect x="${colX[4]}" y="${y0}" width="${colX[5] - colX[4]}" height="${h}" fill="#f6f2e8" stroke="#d4cec0" stroke-width="1"/>`;
         tableSvg += `<text x="${(colX[4] + colX[5]) / 2}" y="${y0 + 33}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="800" fill="#231e16">${m.supplies[i]} u</text>`;
+      }
+
+      // Polilínea del ciclo cerrado de compensación (+θ / −θ) por el canal lateral de las píldoras
+      if (m.cycle && m.cycle.cells && m.cycle.cells.length >= 4) {
+        const pts = m.cycle.cells.map(c => {
+          const cx = colX[c.j + 1] + 12;
+          const cy = rowY[c.i + 1] + 20;
+          return `${cx.toFixed(1)},${cy.toFixed(1)}`;
+        }).join(' ');
+        tableSvg += `<polygon points="${pts}" fill="none" stroke="#0d6e52" stroke-width="1.5" stroke-dasharray="4 2.5" stroke-opacity="0.78" pointer-events="none"/>`;
       }
 
       // Fila inferior Demanda D_j
@@ -1233,6 +1299,8 @@
       }
       tableSvg += `<rect x="${colX[4]}" y="${rowY[3]}" width="${colX[5] - colX[4]}" height="${rowY[4] - rowY[3]}" fill="#e7efe9" stroke="#d4cec0" stroke-width="1"/>`;
       tableSvg += `<text x="${(colX[4] + colX[5]) / 2}" y="${rowY[3] + 20}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#24573e">100 u</text>`;
+
+      // Nota: mantener la línea arriba seguida de panel derecho
 
       // Panel Derecho: Comparativa de Costos (x: 408..728)
       const bars = [
@@ -1288,25 +1356,12 @@
           <text x="428" y="214" font-family="ui-monospace,Menlo,monospace" font-size="9.0" font-weight="600" fill="${statusBoxStroke}">${statusLine2}</text>
         </svg>
 
-        <div class="tr-method-bar">
-          <span>Método de asignación activo:</span>
-          <div class="tr-method-btns" role="group" aria-label="Elegir método de transporte">
-            ${['nw', 'mincost', 'opt'].map(key => `
-              <button type="button" class="tr-method-btn" data-method="${key}" aria-pressed="${st.method === key}">${METHOD_META[key].name}</button>
-            `).join('')}
-          </div>
-        </div>
-
         <div class="tr-check-strip">
-          <div class="tr-check-pill ok">
-            <strong>Balance de red (ΣOferta = ΣDemanda)</strong>
-            P1(${m.supplies[0]}) + P2(${m.supplies[1]}) = ${m.totalSupply} u · D1(${m.demands[0]}) + D2(${m.demands[1]}) + D3(${m.demands[2]}) = ${m.totalDemand} u
-          </div>
           <div class="tr-check-pill ${isOptCert ? 'ok' : 'warn'}">
-            <strong>${isOptCert ? 'Certificado de Optimalidad (MODI)' : 'Ciclo de mejora disponible'}</strong>
+            <strong>${isOptCert ? 'Certificado de Optimalidad (MODI)' : 'Ciclo cerrado disponible (clic en celda Δ < 0)'}</strong>
             ${isOptCert
-              ? `Todos Δ_ij ≥ 0 · Ahorro de ${fmtMoney(m.savingsVsNW)} vs. Noroeste y ${fmtMoney(m.savingsVsMC)} vs. Costo Mínimo`
-              : `Ruta P${m.bestEnter.i + 1}→D${m.bestEnter.j + 1} (Δ = −$${Math.abs(m.bestEnter.delta)}/u) · mueve θ = ${m.cycle.theta} u y ahorra ${fmtMoney(Math.abs(m.bestEnter.delta) * m.cycle.theta)}`}
+              ? `Balance ${m.totalSupply}=${m.totalDemand} · Δ_ij ≥ 0 · Ahorro de ${fmtMoney(m.savingsVsNW)} vs. Noroeste y ${fmtMoney(m.savingsVsMC)} vs. Costo Mínimo`
+              : `Balance ${m.totalSupply}=${m.totalDemand} · P${m.bestEnter.i + 1}→D${m.bestEnter.j + 1} (Δ = −$${Math.abs(m.bestEnter.delta)}/u) mueve θ = ${m.cycle.theta} u y ahorra ${fmtMoney(Math.abs(m.bestEnter.delta) * m.cycle.theta)}`}
           </div>
         </div>
       `;
@@ -1325,7 +1380,10 @@
       c11: 14,
       c23: 18,
       truckSlide: 1,
-      sawGreedyTrap: false,
+      customSol: null,
+      selectedCell: null,
+      pivotsDone: 0,
+      inspectedNegDelta: false,
       userInteracted: false,
     };
 
@@ -1351,9 +1409,9 @@
           format: v => `${Math.round(v)} u (P2: ${100 - Math.round(v)} u)`,
           onChange: st => {
             normalizeNetworkState(st, 'o1');
+            st.customSol = null;
+            if (st.method === 'pivot') st.method = 'mincost';
             st.userInteracted = true;
-            const m = solveAll(st);
-            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
           },
         },
         {
@@ -1363,9 +1421,9 @@
           format: v => `${Math.round(v)} u`,
           onChange: st => {
             normalizeNetworkState(st, 'd1');
+            st.customSol = null;
+            if (st.method === 'pivot') st.method = 'mincost';
             st.userInteracted = true;
-            const m = solveAll(st);
-            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
           },
         },
         {
@@ -1375,9 +1433,9 @@
           format: (v, st) => `${Math.round(v)} u (D3: ${100 - Math.round(st.d1) - Math.round(v)} u)`,
           onChange: st => {
             normalizeNetworkState(st, 'd2');
+            st.customSol = null;
+            if (st.method === 'pivot') st.method = 'mincost';
             st.userInteracted = true;
-            const m = solveAll(st);
-            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
           },
         },
         {
@@ -1387,9 +1445,9 @@
           format: v => `$${Math.round(v)}/u`,
           onChange: st => {
             normalizeNetworkState(st, 'c11');
+            st.customSol = null;
+            if (st.method === 'pivot') st.method = 'mincost';
             st.userInteracted = true;
-            const m = solveAll(st);
-            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
           },
         },
         {
@@ -1399,9 +1457,9 @@
           format: v => `$${Math.round(v)}/u`,
           onChange: st => {
             normalizeNetworkState(st, 'c23');
+            st.customSol = null;
+            if (st.method === 'pivot') st.method = 'mincost';
             st.userInteracted = true;
-            const m = solveAll(st);
-            if (st.method === 'mincost' && m.mcCost > m.optCost) st.sawGreedyTrap = true;
           },
         },
       ],
@@ -1410,19 +1468,19 @@
         {
           id: 'l1_nw',
           title: 'Heurística ciega (Esquina Noroeste)',
-          summary: 'Asigna por orden geográfico de tabla sin mirar tarifas ni costos.',
+          summary: 'Construye el árbol generador de m+n−1=4 rutas sin mirar tarifas.',
           body: `
             <p>La regla de la <strong>Esquina Noroeste</strong> empieza en la celda superior izquierda (<code>P1 → D1</code>) y avanza por filas y columnas hasta agotar ofertas y demandas (<code>100 u = 100 u</code>).</p>
-            <p>Aunque construye siempre una solución básica factible de <code>m + n − 1 = 4</code> rutas, ignora por completo el costo por unidad de cada flete.</p>
+            <p>Garantiza exactamente <code>m + n − 1 = 4</code> rutas básicas sin ciclos para poder resolver los <code>m + n = 5</code> potenciales duales (fijando <code>u_1 = 0</code>), pero ignora por completo el precio por kilómetro de cada flete.</p>
           `,
-          buttonLabel: 'Cargar Esquina Noroeste (caso base)',
+          buttonLabel: 'Restaurar escenario base (en Costo Mínimo)',
           apply: (st, uiRef) => {
             st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
             normalizeNetworkState(st);
-            applyMethod(st, 'nw', uiRef);
+            applyMethod(st, 'mincost', uiRef);
           },
           challengeTitle: 'Reto 1 · Evalúa la heurística ciega',
-          challengeText: 'Selecciona <strong>Esquina Noroeste</strong>, verifica que el balance de red es <code>100 = 100</code> e inspecciona la brecha de sobrecosto frente al óptimo.',
+          challengeText: 'Cambia el despacho a <strong>Esquina Noroeste</strong> para verificar su árbol de 4 rutas (<code>100 = 100</code>) y mide cuánto sobrecosto genera frente al óptimo.',
           check: st => {
             const m = solveAll(st);
             return st.method === 'nw' && m.totalSupply === 100 && m.totalDemand === 100 && m.gap > 0;
@@ -1440,48 +1498,52 @@
             <p>El método de <strong>Costo Mínimo</strong> busca la tarifa unitaria más baja primero: en el caso base llena <code>P2 → D2 ($7) = 35 u</code> y agota pronto la Planta <code>P2</code>.</p>
             <p>Eso deja sin capacidad a <code>P2</code> para atender <code>D1 ($10)</code> y obliga a usar <code>P1 → D1 ($14)</code>, quedando atrapado en <strong>$1,205</strong> cuando el óptimo es <strong>$1,155</strong>.</p>
           `,
-          buttonLabel: 'Cargar Costo Mínimo (caso base $1,205)',
+          buttonLabel: 'Cargar caso base desde Noroeste',
           apply: (st, uiRef) => {
             st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
+            st.inspectedNegDelta = false;
             normalizeNetworkState(st);
-            applyMethod(st, 'mincost', uiRef);
+            applyMethod(st, 'nw', uiRef);
           },
           challengeTitle: 'Reto 2 · Detecta la ruta con ahorro pendiente',
-          challengeText: 'Selecciona <strong>Costo Mínimo (Voraz)</strong> en el escenario base (o en un caso con <code>Costo Mínimo &gt; Óptimo</code>) y localiza qué ruta vacía muestra un costo reducido <code>Δ_ij &lt; 0</code>.',
+          challengeText: 'Activa <strong>Costo Mínimo (Voraz)</strong> y <strong>haz clic en la celda vacía con <code>Δ_ij &lt; 0</code></strong> dentro de la matriz para trazar su ciclo cerrado de compensación <code>(+θ / −θ)</code>.',
           check: st => {
             const m = solveAll(st);
-            return st.method === 'mincost' && m.mcCost > m.optCost && m.minDelta < 0 && !!st.sawGreedyTrap;
+            return st.method === 'mincost' && m.mcCost > m.optCost && m.minDelta < 0 && !!st.inspectedNegDelta;
           },
           feedback: st => {
             const m = solveAll(st);
             const ent = m.bestEnter ? `Δ_${m.bestEnter.i + 1}${m.bestEnter.j + 1} = −$${Math.abs(m.bestEnter.delta)}/u` : 'todos Δ ≥ 0';
-            return `Costo Mínimo: ${fmtMoney(m.mcCost)} vs Óptimo ${fmtMoney(m.optCost)} · Menor Δ: ${ent}`;
+            return `Método: ${METHOD_META[st.method].short} · ${ent} · Inspección en matriz: ${st.inspectedNegDelta ? 'OK ✓' : 'haz clic en celda Δ < 0'}`;
           },
         },
         {
           id: 'l3_modi',
-          title: 'Certificado de optimalidad (MODI)',
-          summary: 'Cuando toda celda no básica tiene Δ_ij ≥ 0, ningún desvío ahorra dinero.',
+          title: 'Pivote paso a paso y certificado (MODI)',
+          summary: 'Desplaza θ unidades por el ciclo cerrado hasta que todo Δ_ij sea ≥ 0.',
           body: `
-            <p>El método <strong>MODI (Distribución Modificada)</strong> asigna potenciales duales <code>u_i</code> y <code>v_j</code> sobre las 4 rutas activas (<code>u_i + v_j = c_ij</code>) y calcula el costo reducido de cada ruta vacía: <code>Δ_ij = c_ij − u_i − v_j</code>.</p>
-            <p>Activa <strong>Rayos X</strong> para inspeccionar los haces MODI sobre la maqueta 3D: pasan de <span style="color:#8c2a19;font-weight:700">rojo</span> (ahorro pendiente) a <span style="color:#24573e;font-weight:700">verde</span> cuando <code>todos Δ_ij ≥ 0</code>.</p>
+            <p>El método <strong>MODI</strong> calcula <code>u_i + v_j = c_ij</code> en rutas activas y evalúa cada ruta vacía mediante <code>Δ_ij = c_ij − u_i − v_j</code>. Si <code>Δ_ij &lt; 0</code>, reasignar <code>θ</code> unidades por su ciclo alternante (<code>+θ / −θ</code>) reduce el costo exacto en <code>|Δ|·θ</code>.</p>
+            <p>Usa <strong>Pivote MODI (+θ/−θ)</strong> paso a paso desde Noroeste hasta agotar mejoras y activa <strong>Rayos X</strong> para ver todos los haces en <span style="color:#24573e;font-weight:700">verde</span>.</p>
           `,
-          buttonLabel: 'Preparar comparación en Costo Mínimo',
+          buttonLabel: 'Reiniciar en Esquina Noroeste para pivotear',
           apply: (st, uiRef) => {
             st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
+            st.pivotsDone = 0;
+            st.inspectedNegDelta = false;
             normalizeNetworkState(st);
-            applyMethod(st, 'mincost', uiRef);
+            applyMethod(st, 'nw', uiRef);
+            if (uiRef && uiRef.setXR) uiRef.setXR(false, true);
           },
-          challengeTitle: 'Reto 3 · Certifica el óptimo en Rayos X',
-          challengeText: 'Resuelve con <strong>Resolver Óptimo (MODI)</strong> y activa el interruptor <strong>Rayos X</strong> en la escena 3D para comprobar los haces en verde (<code>todos Δ_ij ≥ 0</code>).',
+          challengeTitle: 'Reto 3 · Pivota hasta el óptimo y verifica Rayos X',
+          challengeText: 'Ejecuta al menos un <strong>Pivote MODI (+θ/−θ)</strong> hasta llegar al óptimo (<code>Δ_ij ≥ 0</code>) y enciende <strong>Rayos X</strong> para comprobar los haces verdes.',
           check: st => {
             const m = solveAll(st);
-            return st.method === 'opt' && m.minDelta >= 0 && (st.xrT >= 0.5 || st.xr >= 0.5);
+            return m.minDelta >= 0 && (st.pivotsDone || 0) >= 1 && (st.xrT >= 0.5 || st.xr >= 0.5);
           },
           feedback: st => {
             const m = solveAll(st);
             const xrOn = st.xrT >= 0.5 || st.xr >= 0.5;
-            return `Método: ${METHOD_META[st.method].short} · mín(Δ_ij) = +${m.minDelta} $/u · Rayos X: ${xrOn ? 'activo ✓' : 'apagado'}`;
+            return `Pivotes: ${st.pivotsDone || 0} (req. ≥ 1) · mín(Δ_ij) = ${m.minDelta >= 0 ? '+' + m.minDelta : m.minDelta} $/u · Rayos X: ${xrOn ? 'activo ✓' : 'apagado'}`;
           },
         },
         {
@@ -1499,10 +1561,10 @@
             applyMethod(st, 'opt', uiRef);
           },
           challengeTitle: 'Reto 4 · Activa la ruta P1 → D1 bajo $1,050',
-          challengeText: 'Reduce el flete <code>c11</code> (<code>P1 → D1</code>) y resuelve con <strong>Óptimo (MODI)</strong> hasta lograr <strong><code>x_11 ≥ 25 u</code></strong> y un costo óptimo total <strong><code>≤ $1,050</code></strong>.',
+          challengeText: 'Baja el deslizador de flete <strong><code>c11 (P1 → D1)</code></strong> y reoptimiza con <strong>Resolver Óptimo</strong> o <strong>Pivote MODI</strong> hasta lograr <strong><code>x_11 ≥ 25 u</code></strong> y costo total <strong><code>≤ $1,050</code></strong>.',
           check: st => {
             const m = solveAll(st);
-            return st.method === 'opt' && m.x[0][0] >= 25 && m.curCost <= 1050;
+            return m.minDelta >= 0 && m.x[0][0] >= 25 && m.curCost <= 1050;
           },
           feedback: st => {
             const m = solveAll(st);
@@ -1664,16 +1726,23 @@
       ],
     });
 
-    /* ---------- Delegación en Diagrama Vivo (botones de método y clic en nodos) ---------- */
+    /* ---------- Delegación en Diagrama Vivo (clic en celdas y nodos) ---------- */
     const extraContainer = document.getElementById('lab-extra');
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
         if (!ui) return;
-        const mBtn = e.target.closest('[data-method]');
-        if (mBtn) {
-          const targetMethod = mBtn.dataset.method;
-          if (METHOD_META[targetMethod] && ui.st.method !== targetMethod) {
-            applyMethod(ui.st, targetMethod, ui);
+        const cBtn = e.target.closest('[data-cell]');
+        if (cBtn) {
+          const [ci, cj] = cBtn.dataset.cell.split('-').map(n => parseInt(n, 10));
+          const m = solveAll(ui.st);
+          if (!m.basis[ci][cj]) {
+            ui.st.selectedCell = { i: ci, j: cj };
+            const dVal = m.delta[ci][cj];
+            if (dVal < 0) ui.st.inspectedNegDelta = true;
+            const cyc = findEnteringCycle(m.basis, m.x, ci, cj);
+            ui.flash(dVal < 0
+              ? `Ciclo P${ci + 1}→D${cj + 1} (Δ = −$${Math.abs(dVal)}/u): θ = ${cyc.theta} u · pulsa "Pivote MODI" para ejecutar`
+              : `Ruta P${ci + 1}→D${cj + 1} (Δ = +${dVal} $/u): no conviene entrar en la base`);
             ui.render();
           }
           return;
@@ -1713,7 +1782,7 @@
           { at: [21, 69, 15], text: 'RACKS Y CINTA P2', on: m.x[1].some(v => v > 0) },
           { at: [72, 46, 24], text: modiTag, on: true },
           { at: [122, 46, 15], text: 'RACKS RECEPCION', on: true },
-          { at: [108, 46, 7], text: 'BUS DUAL (U, V)', on: true },
+          { at: [108, 46, 7], text: `U=[${m.u.join(',')}] V=[${m.v.join(',')}]`, on: true },
         ];
       },
       surface: st => {
@@ -1766,18 +1835,15 @@
           onClick: (st, uiRef) => applyMethod(st, 'mincost', uiRef),
         },
         {
-          label: 'Resolver Óptimo (MODI)',
-          onClick: (st, uiRef) => applyMethod(st, 'opt', uiRef),
+          label: 'Pivote MODI (+θ/−θ)',
+          onClick: (st, uiRef) => {
+            const sel = st.selectedCell;
+            runModiPivot(st, uiRef, sel ? sel.i : null, sel ? sel.j : null);
+          },
         },
         {
-          label: 'Flete barato P1→D1 ($7)',
-          onClick: (st, uiRef) => {
-            st.c11 = 7;
-            st.userInteracted = true;
-            const m = solveAll(st);
-            triggerTruckSlide(st, uiRef);
-            uiRef.flash(`Tarifa P1→D1 = $7/u · ${METHOD_META[st.method].short}: ${fmtMoney(m.curCost)} (óptimo ${fmtMoney(m.optCost)})`);
-          },
+          label: 'Resolver Óptimo (MODI)',
+          onClick: (st, uiRef) => applyMethod(st, 'opt', uiRef),
         },
       ],
 
@@ -1823,10 +1889,6 @@
         if (q.has('c11')) st.c11 = +q.get('c11');
         if (q.has('c23')) st.c23 = +q.get('c23');
         normalizeNetworkState(st);
-        const m = solveAll(st);
-        if (q.has('method') && st.method === 'mincost' && m.mcCost > m.optCost) {
-          st.sawGreedyTrap = true;
-        }
       },
 
       onRender: () => window.__lab && window.__lab.sync(),
