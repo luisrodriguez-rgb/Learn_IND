@@ -172,7 +172,7 @@
       const marginMs = tWindowMs - tRespMs;
       const captureEff = eStop
         ? 0
-        : (marginMs >= 0 ? 100 : Math.max(15, (tWindowMs / tRespMs) * 100));
+        : (marginMs >= 0 ? 100 : 0);
       const escapedPct = eStop
         ? 0
         : (defPct / 100) * (1 - captureEff / 100) * 100;
@@ -185,7 +185,8 @@
       const i02 = sampleType === 'altura_err';
       const i03 = !eStop;
       const q00 = i03;
-      const q01 = i03 && i00 && (i01 || i02) && (marginMs >= 0);
+      const q01Logic = i03 && i00 && (i01 || i02);
+      const q01 = q01Logic && (marginMs >= 0);
 
       return {
         velPpm,
@@ -205,6 +206,7 @@
         i02,
         i03,
         q00,
+        q01Logic,
         q01,
       };
     }
@@ -220,7 +222,10 @@
     function startBurstSim(st, uiRef) {
       if (!uiRef) return;
       const myId = ++burstAnimId;
-      const dur = (typeof navigator !== 'undefined' && navigator.webdriver) ? 1.8 : 3.2;
+      const sc0 = computeScada(st);
+      const dur = (typeof navigator !== 'undefined' && navigator.webdriver)
+        ? 1.5
+        : clampNum(240 / sc0.velPpm, 1.4, 4.2);
       st.burstActive = true;
       st.burstT = 0;
       uiRef.animate(dt => {
@@ -267,19 +272,28 @@
       }
 
       const bt = clampNum(st.burstT || 0, 0, 1);
-      const defs = [
-        { id: 'b0', kind: 'ok', off: 0.00 },
-        { id: 'b1', kind: 'metal_err', off: 0.23 },
-        { id: 'b2', kind: 'ok', off: 0.46 },
-        { id: 'b3', kind: 'altura_err', off: 0.69 },
-      ];
-      const travelSpan = 0.36;
+      const nDef = Math.max(1, Math.min(4, Math.round(6 * sc.defPct / 100)));
+      const defSlots = new Set();
+      for (let dIdx = 0; dIdx < nDef; dIdx++) {
+        defSlots.add(Math.min(5, Math.floor(((dIdx + 0.5) * 6) / nDef)));
+      }
+      let defSeen = 0;
+      const defs = Array.from({ length: 6 }, (_, i) => {
+        let kind = 'ok';
+        if (defSlots.has(i)) {
+          kind = (defSeen % 2 === 0) ? 'metal_err' : 'altura_err';
+          defSeen++;
+        }
+        return { id: `b${i}`, kind, off: i * 0.14 };
+      });
+      const travelSpan = 0.28;
       const pieces = [];
       let i00Lit = false;
       let i01Lit = false;
       let i02Lit = false;
       let q01Lit = false;
       let pistonExt = 0;
+      let missedArrived = false;
 
       for (const item of defs) {
         const u = (bt - item.off) / travelSpan;
@@ -313,6 +327,7 @@
               pz = py <= 61 ? 18.1 : 18.1 - clampNum((py - 61) / 11, 0, 1) * 8.2;
             }
           } else {
+            if (uc >= 0.85) missedArrived = true;
             // Desborde de tiempo de escaneo: el pistón reacciona tarde cuando la pieza ya pasó!
             if (uc >= uDiv + 0.11 && uc <= uDiv + 0.25) {
               const latePhase = clampNum((uc - (uDiv + 0.11)) / 0.14, 0, 1);
@@ -333,7 +348,7 @@
         i02Lit,
         q01Lit,
         pistonExt,
-        missedDef: sc.marginMs < 0,
+        missedDef: missedArrived,
         pieces,
       };
     }
@@ -1175,7 +1190,7 @@
           <text x="190" y="62" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="${wRung1Mid}">Peldaño 1 · Arranque seguro banda</text>
           ${drawCoil(304, 68, 'Q0.0', sc.q00 ? 'MOTOR ON' : 'OFF', sc.q00, sc.eStop)}
 
-          <!-- PELDAÑO 2 (y=114): I0.3 · I0.0 · (I0.1 || I0.2) · T_win -> Q0.1 Pistón -->
+          <!-- PELDAÑO 2 (y=114): I0.3 · I0.0 · (I0.1 || I0.2) -> Q0.1 Pistón -->
           <line x1="24" y1="114" x2="54" y2="114" stroke="${c24V}" stroke-width="2.0"/>
           <line x1="54" y1="114" x2="100" y2="114" stroke="${wRung2A}" stroke-width="2.0"/>
           <line x1="100" y1="114" x2="134" y2="114" stroke="${wRung2B}" stroke-width="2.0"/>
@@ -1186,16 +1201,15 @@
           <line x1="134" y1="138" x2="168" y2="138" stroke="${wRung2B}" stroke-width="1.8"/>
           <line x1="168" y1="138" x2="202" y2="138" stroke="${wOrBot}" stroke-width="1.8"/>
           <line x1="202" y1="94" x2="202" y2="138" stroke="${wOrOut}" stroke-width="1.8"/>
-          <line x1="202" y1="114" x2="246" y2="114" stroke="${wOrOut}" stroke-width="2.0"/>
-          <line x1="246" y1="114" x2="344" y2="114" stroke="${wQ01}" stroke-width="2.0" ${sc.q01 ? '' : 'stroke-dasharray="4 3"'}/>
+          <line x1="202" y1="114" x2="344" y2="114" stroke="${wOrOut}" stroke-width="2.0" ${sc.q01Logic ? '' : 'stroke-dasharray="4 3"'}/>
 
           ${drawContact(54, 114, 'I0.3', sc.i03, true)}
           ${drawContact(100, 114, 'I0.0', sc.i00, false)}
           ${drawContact(168, 94, 'I0.1', sc.i01, false)}
           ${drawContact(168, 138, 'I0.2', sc.i02, false)}
-          ${drawContact(246, 114, 'T_win', sc.marginMs >= 0, false)}
-          ${drawCoil(304, 114, 'Q0.1', sc.q01 ? 'DISPARO' : (sc.marginMs < 0 && (sc.i01 || sc.i02) ? 'TARDE!' : 'OFF'), sc.q01, !sc.eStop && (sc.i01 || sc.i02) && sc.marginMs < 0)}
-          <text x="246" y="96" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" font-weight="700" fill="${wOrOut}">Peldaño 2</text>
+          ${drawCoil(304, 114, 'Q0.1', sc.q01 ? 'DISPARO' : (sc.q01Logic ? 'TARDE!' : 'OFF'), sc.q01Logic, sc.q01Logic && sc.marginMs < 0)}
+          <text x="252" y="106" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" font-weight="700" fill="${wOrOut}">Peldaño 2</text>
+          <text x="252" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="${sc.marginMs >= 0 ? '#24573e' : '#8c2a19'}">Físico: ${sc.marginMs >= 0 ? 'T_resp ≤ T_win ✓' : 'TARDE (&gt; T_win)'}</text>
 
           <!-- Regla y Ciclo de Escaneo PLC (3 Fases) -->
           <line x1="20" y1="162" x2="350" y2="162" stroke="#d4cec0" stroke-width="0.9"/>
@@ -1263,17 +1277,6 @@
           <rect x="386" y="209" width="332" height="23" rx="3" fill="${statusBannerBg}" stroke="${statusBannerInk}" stroke-width="1"/>
           <text x="552" y="224" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="${statusBannerInk}">${statusBannerTxt}</text>
         </svg>
-
-        <div class="scada-check-strip">
-          <div class="scada-check-pill ${(!sc.eStop && sc.marginMs >= 0) ? 'ok' : 'warn'}">
-            <strong>Determinismo <span class="sym">PLC vs. Ventana</span></strong>
-            2×${sc.scanMs} + 40 = ${sc.tRespMs} ms frente a T_win = ${sc.tWindowMs.toFixed(0)} ms · ${sc.eStop ? 'Paro E-STOP activo' : (sc.marginMs >= 0 ? `Margen +${Math.round(sc.marginMs)} ms ✓` : `Desborde ${Math.abs(Math.round(sc.marginMs))} ms`)}
-          </div>
-          <div class="scada-check-pill">
-            <strong>Estado Tabla <span class="sym">I/O (OPC-UA)</span></strong>
-            I0.0=${+sc.i00} · I0.1=${+sc.i01} · I0.2=${+sc.i02} · I0.3=${+sc.i03} → Q0.0=${+sc.q00} · Q0.1=${+sc.q01}
-          </div>
-        </div>
       `;
     }
 
@@ -1284,7 +1287,7 @@
       stepLabel: 'Pieza 3 de 3',
       title: 'Automatización Industrial: PLC, Sensores y SCADA',
       subtitle: 'Sincroniza el tiempo de escaneo del PLC con la velocidad de banda, valida la lógica Ladder de sensores I/O y protege la celda con Paro de Emergencia cableado.',
-      intuition: 'Un PLC no responde instantáneamente: lee entradas (I/O), ejecuta el diagrama Ladder y actualiza salidas en ciclos finitos (Scan). En el peor caso tarda 2·Scan + actuador; si ese tiempo supera la ventana física de la pieza frente al pistón, el rechazo llega tarde y el defecto escapa al cliente.',
+      intuition: 'Un PLC no responde instantáneamente: lee entradas I/O (lenguaje Ladder IEC 61131-3), ejecuta la lógica y actualiza salidas en ciclos finitos (Scan), reportando alarmas a una pantalla HMI o sistema SCADA (Supervisión y Adquisición de Datos) vía buses industriales como OPC-UA o Modbus. Si 2·Scan + actuador supera la ventana física, el pistón llega tarde y el defecto escapa.',
       prev: { label: 'Pieza 20 · Confiabilidad y Curva P-F', href: '02-confiabilidad-mantenimiento.html' },
       next: null,
       getUI: () => ui,
@@ -1317,7 +1320,7 @@
           summary: 'Comprueba por qué un tiempo de escaneo lento desborda la ventana física de rechazo.',
           body: `
             <p>En el caso base (<code>60 pzas/min</code> → <code>1,000 ms/pieza</code>), la pieza permanece frente al pistón solo el <code>28%</code> del paso: una ventana útil de <strong><code>280 ms</code></strong>.</p>
-            <p>Con <code>Scan = 140 ms</code>, el peor caso de doble lectura más <code>40 ms</code> de electroválvula suma <strong><code>320 ms</code></strong> (<code>−40 ms</code> de margen). La captura cae al <strong><code>87.5%</code></strong> y escapan defectuosas.</p>
+            <p>Con <code>Scan = 140 ms</code>, el peor caso de doble lectura más <code>40 ms</code> de electroválvula suma <strong><code>320 ms</code></strong> (<code>−40 ms</code> de margen): la orden llega tarde cuando la pieza ya salió del desviador y la <strong>captura cae a <code>0%</code></strong>.</p>
           `,
           buttonLabel: 'Cargar caso base (Scan = 140 ms con fuga)',
           apply: (st, uiRef) => {
@@ -1327,7 +1330,7 @@
             st.e_stop = false;
             st.sample_type = 'ok';
             st.burstActive = false;
-            if (uiRef) uiRef.flash('Caso base: T_resp = 320 ms > T_win = 280 ms (87.5% captura)');
+            if (uiRef) uiRef.flash('Caso base: T_resp = 320 ms > T_win = 280 ms (0% captura en peor caso)');
           },
           challengeTitle: 'Reto 1 · Elimina la fuga por latencia',
           challengeText: 'Baja el ciclo de escaneo (<code>Scan</code>) hasta lograr un margen de seguridad <strong><code>≥ 60 ms</code></strong> y <strong><code>100%</code> de captura</strong> sin Paro de Emergencia.',
@@ -1371,31 +1374,31 @@
         },
         {
           id: 'l3_sensors_q01',
-          title: 'Verificación de sensores y disparo lógico Q0.1',
-          summary: 'Valida la compuerta lógica I0.0 · (I0.1 ‖ I0.2) · T_win en el Peldaño 2 del Ladder.',
+          title: 'Verificación de sensores y disparo a tiempo Q0.1',
+          summary: 'Valida la compuerta lógica I0.0 · (I0.1 ‖ I0.2) en Ladder y sincroniza Scan para expulsar dentro de T_win.',
           body: `
             <p>El arco integra tres tecnologías complementarias: presencia fotoeléctrica (<code>I0.0</code>), detección inductiva metálica (<code>I0.1</code>) y barrera óptica de altura (<code>I0.2</code>).</p>
-            <p>En el Peldaño 2, la bobina del pistón <code>Q0.1</code> solo se energiza si la banda está habilitada (<code>I0.3</code>), hay pieza (<code>I0.0</code>), al menos un sensor de falla dispara (<code>I0.1 ‖ I0.2</code>) y el PLC llega dentro de <code>T_win</code>.</p>
+            <p>La bobina <code>Q0.1</code> se energiza en el Peldaño 2 según <code>I0.3 · I0.0 · (I0.1 + I0.2)</code>, pero en planta la pieza solo cae al rechazo si además llegas antes de expirar la ventana física <code>T_win</code>.</p>
           `,
-          buttonLabel: 'Cargar línea lista con pieza OK (Scan 60 ms)',
+          buttonLabel: 'Cargar línea desincronizada (70 ppm, Scan 120 ms, OK)',
           apply: (st, uiRef) => {
-            st.vel_ppm = 60;
-            st.scan_ms = 60;
+            st.vel_ppm = 70;
+            st.scan_ms = 120;
             st.def_pct = 10;
             st.e_stop = false;
             st.sample_type = 'ok';
             st.burstActive = false;
-            if (uiRef) uiRef.flash('Pulsa "Probar pieza defectuosa (Desviar)" para disparar I0.1/I0.2 → Q0.1');
+            if (uiRef) uiRef.flash('Inyecta un defecto y baja Scan hasta disparar Q0.1 dentro de T_win (240 ms)');
           },
-          challengeTitle: 'Reto 3 · Dispara la electroválvula Q0.1',
-          challengeText: 'Carga una pieza con defecto (<strong><code>metal</code> o <code>altura</code></strong>), mantén la banda en marcha y logra disparar correctamente <strong><code>Q0.1 = ON</code></strong>.',
+          challengeTitle: 'Reto 3 · Detecta la falla y sincroniza la expulsión Q0.1',
+          challengeText: 'Carga una pieza con defecto (<strong><code>metal</code> o <code>altura</code></strong>) y reduce <strong><code>Scan</code></strong> hasta lograr el disparo efectivo a tiempo (<strong><code>Q0.1 = DISPARO</code></strong> dentro de <code>T_win</code>).',
           check: st => {
             const sc = computeScada(st);
             return !sc.eStop && sc.sampleType !== 'ok' && sc.q01 === true;
           },
           feedback: st => {
             const sc = computeScada(st);
-            return `Banda=${sc.eStop ? 'E-STOP' : 'RUN'} · Pieza=${sc.sampleType === 'ok' ? 'OK (carga defecto)' : sc.sampleType} · Ventana=${sc.marginMs >= 0 ? 'OK' : 'DESBORDE'} · Q0.1=${sc.q01 ? 'ON ✓' : 'OFF'}`;
+            return `Banda=${sc.eStop ? 'E-STOP' : 'RUN'} · Pieza=${sc.sampleType === 'ok' ? 'OK (carga defecto)' : sc.sampleType} · Ventana=${sc.marginMs >= 0 ? 'A TIEMPO ✓' : 'TARDE (baja Scan)'} · Q0.1=${sc.q01 ? 'DISPARO ✓' : 'OFF/TARDE'}`;
           },
         },
         {
@@ -1406,7 +1409,7 @@
             <p>La seta roja <code>E-STOP</code> (entrada <code>I0.3</code>) se cablea en lógica <strong>Normalmente Cerrada (NC)</strong> en serie con ambos peldaños de potencia.</p>
             <p>Esta arquitectura a prueba de fallos (<em>fail-safe</em>) garantiza que al presionar la seta —o incluso si se corta un conductor de 24V— caen de inmediato el contactor del motor (<code>Q0.0 = OFF</code>) y el solenoide neumático (<code>Q0.1 = OFF</code>).</p>
           `,
-          buttonLabel: 'Cargar celda activa expulsando falla',
+          buttonLabel: 'Cargar celda activa expulsando falla (Rayos X apagado)',
           apply: (st, uiRef) => {
             st.vel_ppm = 80;
             st.scan_ms = 30;
@@ -1414,17 +1417,18 @@
             st.e_stop = false;
             st.sample_type = 'metal_err';
             st.burstActive = false;
-            if (uiRef) uiRef.flash('Celda activa: pulsa "Paro de Emergencia (E-STOP)" o la seta roja 3D');
+            if (uiRef) uiRef.setXR(false);
+            if (uiRef) uiRef.flash('Activa E-STOP y abre Rayos X para verificar el corte en KM1');
           },
-          challengeTitle: 'Reto 4 · Enclavamiento seguro E-STOP',
-          challengeText: 'Activa el <strong>Paro de Emergencia (<code>E-STOP</code>)</strong> y verifica el corte total de potencia en ambas salidas: <strong><code>Q0.0 = OFF</code> y <code>Q0.1 = OFF</code></strong>.',
+          challengeTitle: 'Reto 4 · Enclavamiento seguro E-STOP en Rayos X',
+          challengeText: 'Activa el <strong>Paro de Emergencia (<code>E-STOP</code>)</strong> y enciende <strong>Rayos X</strong> para confirmar el corte total en contactor y lógica: <strong><code>Q0.0 = OFF</code> y <code>Q0.1 = OFF</code></strong>.',
           check: st => {
             const sc = computeScada(st);
-            return sc.eStop === true && sc.q00 === false && sc.q01 === false;
+            return sc.eStop === true && sc.q00 === false && sc.q01Logic === false && (st.xr || 0) >= 0.6;
           },
           feedback: st => {
             const sc = computeScada(st);
-            return `E-STOP=${sc.eStop ? 'ACTIVO ✓' : 'INACTIVO'} · I0.3=${+sc.i03} · Q0.0=${sc.q00 ? 'ON' : 'OFF'} · Q0.1=${sc.q01 ? 'ON' : 'OFF'}`;
+            return `E-STOP=${sc.eStop ? 'ACTIVO ✓' : 'INACTIVO'} · Rayos X=${(st.xr || 0) >= 0.6 ? 'ON ✓' : 'OFF'} · Q0.0=${sc.q00 ? 'ON' : 'OFF'} · Q0.1=${sc.q01Logic ? 'ON' : 'OFF'}`;
           },
         },
       ],
@@ -1449,13 +1453,13 @@
             </div>
             <div class="formula-var">
               <strong>3. Eficiencia de Captura y Fuga al Cliente:</strong><br>
-              <code>η_captura</code> = <strong>${sc.captureEff.toFixed(1)}%</strong> (${sc.eStop ? 'E-STOP detenido' : (sc.marginMs >= 0 ? 'determinista' : 'T_win / T_resp')})<br>
+              <code>η_captura</code> = <strong>${sc.captureEff.toFixed(1)}%</strong> (${sc.eStop ? 'E-STOP detenido' : (sc.marginMs >= 0 ? 'determinista (T_resp ≤ T_win)' : 'fuga física (T_resp > T_win)')})<br>
               <code>% Escape = ${sc.defPct}% · (1 − ${(sc.captureEff / 100).toFixed(3)})</code> = <strong>${sc.escapedPct.toFixed(2)}%</strong>
             </div>
             <div class="formula-var">
-              <strong>4. Ecuaciones Booleanas Ladder (IEC 61131-3):</strong><br>
-              <code>Q0.0 = I0.3</code> → <strong>${sc.q00 ? 'TRUE (Motor RUN)' : 'FALSE (STOP)'}</strong><br>
-              <code>Q0.1 = I0.3 · I0.0 · (I0.1 + I0.2) · [Margen ≥ 0]</code> → <strong>${sc.q01 ? 'TRUE' : 'FALSE'}</strong>
+              <strong>4. Ecuaciones Ladder (IEC 61131-3) &amp; Buses SCADA / HMI:</strong><br>
+              <code>Q0.0 = I0.3</code> (Motor banda) · <code>Q0.1_lógica = I0.3 · I0.0 · (I0.1 + I0.2)</code> → <strong>${sc.q01Logic ? 'TRUE' : 'FALSE'}</strong><br>
+              <small>HMI (Interfaz Hombre-Máquina) y SCADA supervisan vía protocolos estándar <strong>OPC-UA</strong> / <strong>Modbus</strong> bajo norma <strong>IEC 61131-3</strong>.</small>
             </div>
           </div>
           <div class="kpi-strip">
@@ -1710,18 +1714,6 @@
               uiRef.flash(`¡Desvío Q0.1 ejecutado! ${sampleLabel(sc.sampleType)} expulsada en ${sc.tRespMs} ms ≤ ${sc.tWindowMs.toFixed(0)} ms`);
             } else {
               uiRef.flash(`¡FUGA! ${sampleLabel(sc.sampleType)} detectada, pero ${sc.tRespMs} ms > ${sc.tWindowMs.toFixed(0)} ms`);
-            }
-          },
-        },
-        {
-          label: 'Optimizar PLC (Scan 30 ms)',
-          onClick: (st, uiRef) => {
-            st.scan_ms = 30;
-            const sc = computeScada(st);
-            if (sc.eStop) {
-              uiRef.flash(`Scan bajado a 30 ms (T_resp=100 ms), pero E-STOP sigue enclavado`);
-            } else {
-              uiRef.flash(`PLC optimizado (Scan=30 ms → T_resp=${sc.tRespMs} ms): Margen ${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms · Captura ${sc.captureEff.toFixed(1)}%`);
             }
           },
         },
