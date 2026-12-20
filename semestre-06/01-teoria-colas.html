@@ -374,7 +374,10 @@
       const k = ease(st.xr || 0);
       const qRes = solveMMC(st.lam, st.mu, st.c);
       const stMeta = statusFor(qRes);
-      const nQueue = qRes.saturated ? 12 : Math.min(12, Math.max(0, Math.round(qRes.Lq)));
+      const fullBoxes = qRes.saturated ? 12 : Math.min(12, Math.max(0, Math.floor(qRes.Lq)));
+      const fracTail = qRes.saturated ? 0 : (qRes.Lq - Math.floor(qRes.Lq));
+      const hasFracBox = !qRes.saturated && fullBoxes < 12 && fracTail >= 0.15;
+      const nQueue = fullBoxes + (hasFracBox ? 1 : 0);
       const burstT = st.burst ? st.burst.t : null;
 
       let s = '';
@@ -533,13 +536,19 @@
         }
         parts.push({ box: [[12.2, 55.8, 22], [17.8, 66.2, 27]], svg: act('llegadas', hdr) });
 
-        // Unidad entrando por la compuerta durante el pulso de ráfaga (t = 0..1)
+        // Múltiples unidades entrando por la compuerta durante el pulso proporcional a λ
         if (burstT !== null) {
-          const px = 11.5 + 10.5 * ease(burstT);
-          parts.push({
-            box: [[px - 2.0, 59.5, 7.6], [px + 2.0, 62.9, 11.4]],
-            svg: parcelSvg(px, 61.2, 7.6, matOf('#f4b829'), 4.0, 3.4, 3.8, '#ffffff')
-          });
+          const nBurst = clampVal(Math.round(qRes.lam / 6), 1, 5);
+          for (let bi = 0; bi < nBurst; bi++) {
+            const tt = clampVal((burstT - bi * 0.12) / 0.52, 0, 1);
+            if (tt <= 0 || tt >= 1) continue;
+            const px = 11.5 + 11.0 * ease(tt);
+            const py = 59.5 + (bi % 2) * 3.0;
+            parts.push({
+              box: [[px - 1.8, py - 1.4, 7.6], [px + 1.8, py + 1.4, 11.0]],
+              svg: parcelSvg(px, py, 7.6, matOf('#f4b829'), 3.6, 2.8, 3.4, '#ffffff')
+            });
+          }
         }
       }
 
@@ -569,13 +578,15 @@
         addBarrierLine(36.9, [24, 42, 60, 75], [[24, 42], [42, 60]]);
       }
 
-      // 6c. Cajas/unidades físicas 3D esperando en la fila única (0..12)
+      // 6c. Cajas físicas 3D esperando en la fila única (enteras + caja fraccionaria para Lq)
       for (let si = 0; si < nQueue; si++) {
         const [sx, sy] = QUEUE_SLOTS[si];
-        let uSvg = parcelSvg(sx, sy, 7.55, stMeta.pkgMat, 4.6, 4.0, 4.3);
-        let topZ = 11.85;
+        const isFrac = hasFracBox && si === fullBoxes;
+        const boxH = isFrac ? (1.1 + 3.2 * fracTail) : 4.3;
+        const baseBox = parcelSvg(sx, sy, 7.55, stMeta.pkgMat, isFrac ? 4.1 : 4.6, isFrac ? 3.5 : 4.0, boxH);
+        let uSvg = isFrac ? `<g opacity="${f(0.48 + 0.45 * fracTail)}">${baseBox}</g>` : baseBox;
+        let topZ = 7.55 + boxH;
         if (qRes.saturated && si < 6) {
-          // En saturación se apilan unidades excedentes en cabecera
           uSvg += parcelSvg(sx, sy, 11.85, M_CRITPKG, 3.8, 3.3, 3.2, '#ffe8e6');
           topZ = 15.05;
         }
@@ -631,14 +642,20 @@
           parts.push({ box: [[xa, 30.2, 7.5], [xb, 32.8, 11.2]], svg: act('enrutador', rSvg) });
         }
 
-        // Pulso sobre el riel durante ráfaga (z=12.4..14.0, por encima de 11.2)
+        // Paquetes distribuidos sobre el riel según tráfico activo a = λ/μ
         if (burstT !== null) {
-          const targetCx = (BAY_XS[Math.min(qRes.c - 1, Math.floor(burstT * qRes.c))][0] + BAY_XS[Math.min(qRes.c - 1, Math.floor(burstT * qRes.c))][1]) / 2;
-          const bx = 67 + (targetCx - 67) * ease(burstT);
-          parts.push({
-            box: [[bx - 1.3, 30.5, 12.2], [bx + 1.3, 32.5, 14.2]],
-            svg: cyl(bx, 31.5, 12.2, 14.2, 1.15, matOf(stMeta.ledCol), toneI, 0.6, 12)
-          });
+          const nFeed = Math.min(qRes.c, Math.max(1, Math.round(qRes.lam / 8)));
+          for (let fi = 0; fi < nFeed; fi++) {
+            const biTarget = fi % qRes.c;
+            const targetCx = (BAY_XS[biTarget][0] + BAY_XS[biTarget][1]) / 2;
+            const tt = clampVal((burstT - fi * 0.14) / 0.72, 0, 1);
+            if (tt <= 0) continue;
+            const bx = 67 + (targetCx - 67) * ease(tt);
+            parts.push({
+              box: [[bx - 1.3, 30.5, 12.2], [bx + 1.3, 32.5, 14.2]],
+              svg: cyl(bx, 31.5, 12.2, 14.2, 1.15, matOf(stMeta.ledCol), toneI, 0.6, 12)
+            });
+          }
         }
 
         // 4 derivaciones hacia cada bahía (y=28.1..30.1)
@@ -727,8 +744,9 @@
           parts.push({ box: [[bx0 + 1.6, 21.5, 7.5], [bx1 - 1.6, 26.2, 14.5]], svg: act('bahias', cSvg) });
         }
 
-        // 6) Paquete siendo atendido sobre el mostrador (z=14.5..18.5) si bahía abierta
-        if (isOpen) {
+        // 6) Paquete siendo atendido sobre el mostrador según ocupación media (a = λ/μ)
+        const busyBays = isOpen ? Math.min(qRes.c, Math.max(qRes.a >= 0.35 ? 1 : 0, Math.round(qRes.a))) : 0;
+        if (isOpen && bi < busyBays) {
           parts.push({
             box: [[cx - 2.1, 22.0, 14.5], [cx + 2.1, 25.6, 18.5]],
             svg: act('bahias', parcelSvg(cx, 23.8, 14.5, stMeta.pkgMat, 4.2, 3.6, 4.0))
@@ -736,13 +754,13 @@
         }
 
         // 7) Frente de bahía (y=26.4..27.8):
-        //    - Abierta: solo dintel superior iluminado (z=27.2..31.0)
-        //    - Cerrada (k > c): cortina metálica completa (z=7.5..31.0) con franja gris y candado
+        //    - Abierta: dintel con tiempo de servicio 1/μ en minutos
+        //    - Cerrada (k > c): cortina metálica completa con franja gris y candado
         if (isOpen) {
           let topSign = ghostBox(bx0 + 1.6, 26.4, 27.2, bx1 - 1.6, 27.8, 31.0, bayMat, k, 0.85, tone);
           if (vis([0, 1, 0])) {
             topSign += shape([[bx0 + 2.4, 27.88, 27.7], [bx1 - 2.4, 27.88, 27.7], [bx1 - 2.4, 27.88, 30.5], [bx0 + 2.4, 27.88, 30.5]], '#1d2a26', 0.65);
-            topSign += txY(cx, 27.96, 28.4, `${bayLabel} ON`, 2.2, stMeta.ledCol, 800);
+            topSign += txY(cx, 27.96, 28.4, `${bayLabel} ${(60 / qRes.mu).toFixed(0)}m`, 2.05, stMeta.ledCol, 800);
           }
           parts.push({ box: [[bx0 + 1.6, 26.4, 27.2], [bx1 - 1.6, 27.8, 31.0]], svg: act('bahias', topSign) });
         } else {
@@ -1088,7 +1106,7 @@
             st.c = 2;
           },
           challengeTitle: 'Reto 1 · Entra en la zona de explosión',
-          challengeText: 'Sube la utilización al rango crítico (<code>0.90 ≤ ρ &lt; 1.00</code>, p. ej. pulsando <strong>Saturar al 95%</strong>) para observar cómo <code>Lq</code> se dispara por encima de <strong>15 clientes</strong>.',
+          challengeText: 'Sube la tasa de llegadas <code>λ</code> o reduce <code>μ</code> con los deslizadores hasta ubicar la utilización en <code>0.90 ≤ ρ &lt; 1.00</code> y ver crecer <code>Lq</code> por encima de <strong>15 clientes</strong>.',
           check: st => {
             const qRes = solveMMC(st.lam, st.mu, st.c);
             return !qRes.saturated && qRes.rho >= 0.90 && qRes.rho < 1.0 && qRes.Lq > 15;
@@ -1139,11 +1157,12 @@
           challengeText: 'Con demanda alta (<code>λ ≥ 20 /h</code>), activa <strong>Rayos X</strong> y sube a <code>c ≥ 3</code> servidores para recuperar estabilidad con <strong><code>Wq ≤ 4.0 min</code></strong> y <strong><code>ρ &lt; 80%</code></strong>.',
           check: st => {
             const qRes = solveMMC(st.lam, st.mu, st.c);
-            return (st.xr || 0) >= 0.6 && st.lam >= 20 && st.c >= 3 && !qRes.saturated && qRes.Wq_min <= 4.0 && qRes.rho < 0.80;
+            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
+            return xrOn && st.lam >= 20 && st.c >= 3 && !qRes.saturated && qRes.Wq_min <= 4.0 && qRes.rho < 0.80;
           },
           feedback: st => {
             const qRes = solveMMC(st.lam, st.mu, st.c);
-            const xrOn = (st.xr || 0) >= 0.6 ? 'Sí' : 'No';
+            const xrOn = ((st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5) ? 'Sí ✓' : 'No';
             const wqTxt = qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min`;
             return `Rayos X: ${xrOn} · λ=${st.lam}/h (≥20) · c=${st.c} (≥3) · Wq=${wqTxt} (≤4.0) · ρ=${(qRes.rho * 100).toFixed(1)}% (<80%)`;
           }
@@ -1154,7 +1173,7 @@
           summary: 'Cumple un acuerdo de nivel de servicio (SLA) de espera sin sobredimensionar.',
           body: `
             <p>Un centro de despacho recibe una demanda pico de <code>λ = 24 /h</code> con servidores de <code>μ = 10 /h</code>.</p>
-            <p>Fíjate en el gráfico comparativo derecho: con <code>c = 3</code> el sistema ya es estable (<code>ρ = 80%</code>), pero todavía incumple la meta de espera rápida <code>Wq ≤ 5.0 min</code> (da <code>6.5 min</code>). Decide cuántos servidores se requieren.</p>
+            <p>Cuidado: lograr un sistema estable (<code>ρ &lt; 100%</code>) no garantiza cumplir el acuerdo de espera rápida <code>Wq ≤ 5.0 min</code>. Prueba distintos valores de <code>c</code> en la comparativa y dimensiona las bahías necesarias.</p>
           `,
           buttonLabel: 'Cargar demanda pico (λ=24, μ=10, c=2)',
           apply: (st) => {
@@ -1193,7 +1212,8 @@
               <code>a = λ / μ = ${qRes.a.toFixed(2)}</code> · <code>ρ = λ / (c·μ) = ${(qRes.rho * 100).toFixed(1)}%</code>
             </div>
             <div class="formula-var">
-              <strong>2. Probabilidad de esperar (Erlang-C):</strong><br>
+              <strong>2. Probabilidad de esperar (Erlang-C) y sistema vacío (<span class="sym">P₀</span>):</strong><br>
+              <code>P₀ = [Σ_{k=0}^{c-1} (aᵏ/k!) + (aᶜ/c!)/(1−ρ)]⁻¹</code> = <strong>${(qRes.P0 * 100).toFixed(1)}%</strong><br>
               <code>P(espera) = [(aᶜ / c!) / (1 − ρ)] · P₀</code> = <strong>${(qRes.P_wait * 100).toFixed(1)}%</strong>
             </div>
             <div class="formula-var">
@@ -1398,23 +1418,11 @@
           }
         },
         {
-          label: 'Saturar al 95% (ρ=0.95)',
+          label: 'Abrir / Cerrar 1 bahía (c)',
           onClick: (st, uiRef) => {
-            st.lam = 19;
-            st.mu = 10;
-            st.c = 2;
+            st.c = (st.c % 4) + 1;
             const qRes = solveMMC(st.lam, st.mu, st.c);
-            uiRef.flash(`ρ = 95.0% (λ=19, μ=10, c=2) · Lq = ${qRes.Lq.toFixed(2)} · Wq = ${qRes.Wq_min.toFixed(1)} min`);
-          }
-        },
-        {
-          label: 'Comparar M/M/1 rápido (c=1, μ=20)',
-          onClick: (st, uiRef) => {
-            st.lam = 16;
-            st.mu = 20;
-            st.c = 1;
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            uiRef.flash(`M/M/1 rápido (c=1, μ=20, ρ=80%): Lq=${qRes.Lq.toFixed(2)} · Wq=${qRes.Wq_min.toFixed(1)}m · W=${qRes.W_min.toFixed(1)}m`);
+            uiRef.flash(`Bahías abiertas: c=${st.c} · ρ=${(qRes.rho * 100).toFixed(1)}% · ${qRes.saturated ? 'COLAPSO' : 'Wq=' + qRes.Wq_min.toFixed(1) + ' min'}`);
           }
         },
         {
