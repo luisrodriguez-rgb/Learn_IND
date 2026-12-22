@@ -397,6 +397,11 @@
     const store = loadStore();
     const pieceStore = store[cfg.id] || { done: [], total: totalLessons, quiz: {} };
     const doneSet = new Set(Array.isArray(pieceStore.done) ? pieceStore.done : []);
+    let cycle = null; // ciclo guiado opcional (shared/lab-cycle.js)
+    if (cfg.cycle) {
+      const ids = new Set(cfg.lessons.map((l) => l.id));
+      [...doneSet].forEach((id) => { if (!ids.has(id)) doneSet.delete(id); });
+    }
     const quizAnswers = (pieceStore.quiz && typeof pieceStore.quiz === 'object') ? { ...pieceStore.quiz } : {};
 
     const validTabs = hasQuiz ? ['lessons', 'formula', 'parts', 'quiz'] : ['lessons', 'formula', 'parts'];
@@ -450,13 +455,13 @@
                   <div class="lab-kicker">${cfg.kicker || cfg.semester}</div>
                   <h1>${cfg.title}</h1>
                   <p class="lab-subtitle">${cfg.subtitle || ''}</p>
-                  <div class="lab-intuition">
+                  ${cfg.cycle ? '' : `<div class="lab-intuition">
                     <div class="lab-intuition-head">
                       <img class="lab-intuition-ava" src="../assets/mascot-inge.png" alt="Inge">
                       <strong>Intuición industrial · Guía de Inge</strong>
                     </div>
                     <div>${cfg.intuition || ''}</div>
-                  </div>
+                  </div>`}
                 </div>
 
                 <div class="lab-tabs ${hasQuiz ? 'has-quiz' : ''}" role="tablist">
@@ -568,6 +573,7 @@
     function persistProgress() {
       const all = loadStore();
       all[cfg.id] = { done: [...doneSet], total: totalLessons, quiz: quizAnswers };
+      if (cycle) all[cfg.id].cycle = cycle.data;
       saveStore(all);
       updateSidebarProgress();
     }
@@ -650,6 +656,7 @@
     let lastInsightStr = '';
 
     function selectLesson(idx, shouldApply = false) {
+      if (cycle) return cycle.select(idx);
       activeIdx = Math.max(0, Math.min(totalLessons - 1, idx));
       interactedSinceStep = false;
       applyGuardUntil = shouldApply ? performance.now() + 900 : 0;
@@ -747,10 +754,11 @@
       if (!ui || !ui.st) return;
       const st = ui.st;
 
-      renderLessons(st);
+      if (cycle) cycle.render(ui);
+      else renderLessons(st);
 
       if (cfg.formulaHTML) {
-        const html = cfg.formulaHTML(st);
+        const html = cfg.formulaHTML(st, cycle);
         if (html !== lastFormulaStr) {
           lastFormulaStr = html;
           panels.formula.innerHTML = html;
@@ -790,6 +798,22 @@
     }
 
     setTab(activeTab);
+
+    if (cfg.cycle && window.LabCycle) {
+      cycle = window.LabCycle.create({
+        cfg,
+        root,
+        panelEl: panels.lessons,
+        doneSet,
+        saved: pieceStore.cycle,
+        startIdx: activeIdx,
+        persist: persistProgress,
+        setPill: (done, total) => {
+          progPill.textContent = `${done}/${total} retos`;
+          progPill.classList.toggle('all-done', done === total);
+        },
+      });
+    }
 
     window.__lab = {
       sync,

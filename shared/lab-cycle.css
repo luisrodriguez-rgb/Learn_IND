@@ -1,0 +1,221 @@
+/* ============================================================
+   lab-cycle.css — Láminas con ciclo guiado (ver lab-cycle.js)
+   Todo cuelga de body.lab-cycle: no afecta a las demás láminas.
+   ============================================================ */
+
+/* La cabecera se compacta para que la pregunta quede a la vista */
+.lab-cycle .lab-banner-strip,
+.lab-cycle .lab-kicker { display: none; }
+.lab-cycle .lab-subtitle { margin-bottom: 0; }
+.lab-cycle .lab-topbar { margin-bottom: 12px; padding-bottom: 8px; }
+.lab-cycle .lab-right { gap: 12px; }
+
+/* Escena: fuera los controles decorativos; la vista pasa a la esquina */
+.lab-cycle .cf-card { padding: 10px 16px 8px; }
+.lab-cycle .cf-host { position: relative; }
+.lab-cycle .cf-host header { margin-bottom: 4px; }
+.lab-cycle .cf-host header span { display: none; }
+.lab-cycle .cf-host .controls {
+  position: absolute;
+  left: 0;
+  bottom: 6px;
+  width: auto;
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.lab-cycle .cf-host .controls .ctl { display: none; }
+.lab-cycle .cf-host .controls .ctl:nth-child(3) { display: block; }
+.lab-cycle .cf-host .controls .ctl label { display: none; }
+.lab-cycle .cf-host .controls button { font-size: 11.5px; background: rgba(246, 244, 236, .9); }
+.lab-cycle .cf-host .controls button[aria-pressed=true] { background: var(--ink); }
+/* El texto de Rayos X no pasa por debajo de los botones de vista ni del zoom */
+.lab-cycle .cf-host .mcap { min-height: 0; margin: 0; padding: 0 130px 0 205px; }
+.lab-cycle.lab-free .cf-host .mcap:not(:empty) { padding: 0 60px 44px; }
+.lab-cycle:not(.lab-free) .cf-host .actions { display: none; }
+
+/* Banco de trabajo: una sola decisión, pegada a la escena */
+.lab-cycle .lab-right > .cf-card { order: 1; }
+.lab-cycle .lab-right > .lab-params { order: 2; }
+.lab-cycle .lab-right > .lab-extra { order: 3; }
+.lab-cycle .lab-right > .lab-insight { order: 4; }
+.lab-cycle:not(.lab-free) .lab-params-title,
+.lab-cycle:not(.lab-free) .params-grid { display: none; }
+.lab-cycle.lab-free .cy-bench { display: none; }
+.lab-cycle .lab-params { padding: 12px 16px; }
+
+.cy-data {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--ui-ink-soft);
+}
+.cy-data div { display: flex; gap: 6px; }
+.cy-data dt { color: var(--ui-muted); }
+.cy-data dd { margin: 0; font-weight: 700; color: var(--ui-ink); }
+
+.cy-row { display: flex; align-items: center; gap: 16px; }
+.cy-controls { flex: 1 1 auto; min-width: 0; display: flex; gap: 20px; align-items: flex-end; }
+.cy-control { flex: 1 1 0; min-width: 0; }
+.cy-seg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.cy-seg button {
+  padding: 7px 12px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 7px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cy-seg button[aria-checked=true] { border-color: var(--ui-brand); background: var(--ui-brand-soft); box-shadow: inset 0 0 0 1px var(--ui-brand); font-weight: 700; }
+.cy-seg button:disabled { opacity: .55; cursor: default; }
+.cy-seg button:focus-visible { outline: 2px solid var(--ui-brand); outline-offset: 2px; }
+.cy-control input { width: 100%; accent-color: var(--ui-brand); }
+.cy-control input:disabled { opacity: .45; }
+.cy-left {
+  flex: none;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cy-result {
+  margin: 9px 0 0;
+  min-height: 2.9em;
+  font-size: 13.2px;
+  line-height: 1.45;
+  color: var(--ui-ink);
+}
+
+.cy-main {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-brand-btn-hover);
+  border-radius: 7px;
+  background: var(--ui-brand-btn);
+  color: #fff;
+  font: 700 13px/1.25 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.cy-main:hover:not(:disabled) { background: var(--ui-brand-btn-hover); }
+.cy-main:disabled {
+  background: var(--ui-surface-3);
+  border-color: var(--ui-border-strong);
+  color: var(--ui-muted);
+  cursor: default;
+}
+.cy-try { width: auto; flex: none; }
+
+/* Panel: las cuatro etapas */
+.cy-track {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--ui-muted);
+}
+.cy-track li { padding-bottom: 4px; border-bottom: 2px solid var(--ui-border); }
+.cy-track li.past { color: var(--ui-ok); border-color: var(--ui-ok); }
+.cy-track li.now { color: var(--ui-ink); font-weight: 800; border-color: var(--ui-ink); }
+
+.cy-stage:focus { outline: none; }
+.cy-q { margin: 0 0 11px; font-size: 14px; font-weight: 700; line-height: 1.45; color: var(--ui-ink); }
+.cy-opts { display: grid; gap: 7px; margin-bottom: 12px; }
+.cy-opt {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 7px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.cy-opt:hover { border-color: var(--ui-brand); }
+.cy-opt.sel { border-color: var(--ui-brand); background: var(--ui-brand-soft); box-shadow: inset 0 0 0 1px var(--ui-brand); }
+.cy-num { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; font-size: 13.5px; color: var(--ui-ink-soft); }
+.cy-num input {
+  width: 110px;
+  padding: 9px 11px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 7px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.cy-hint { margin: 9px 0 0; font-size: 12.3px; line-height: 1.45; color: var(--ui-muted); }
+.cy-note { margin: 0 0 12px; padding: 9px 11px; border-radius: 7px; font-size: 13px; line-height: 1.45; }
+.cy-note.bad { background: var(--ui-warn-bg); color: var(--ui-warn); }
+.cy-note.ok { background: var(--ui-ok-bg); color: var(--ui-ok); }
+.cy-compare { margin: 0 0 14px; font-size: 13px; line-height: 1.45; color: var(--ui-ink); }
+.cy-compare span { display: block; font-size: 11.5px; color: var(--ui-muted); }
+.cy-compare span + span, .cy-compare span:nth-of-type(2) { margin-top: 7px; }
+.cy-concept {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 13.3px;
+  line-height: 1.5;
+  color: var(--ui-ink-soft);
+}
+.cy-concept p { margin: 0 0 8px; }
+.cy-concept p:last-child { margin: 0; }
+.cy-formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ui-brand-ink);
+}
+.lab-cycle .lesson-foot .cy-next { background: var(--ui-ink); border-color: var(--ui-ink); color: var(--ui-bg); }
+.lab-cycle .lesson-foot .cy-next:hover { background: var(--ui-brand-btn); color: #fff; }
+.cy-free {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cy-free:hover { border-color: var(--ui-brand); color: var(--ui-brand); }
+.cy-chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 9px; }
+.cy-chart { display: block; width: 100%; height: auto; background: #fbf9f3; border: 1px solid var(--rule); border-radius: 5px; }
+.cy-badge { font-size: 12.5px; font-weight: 700; color: var(--ok-ink); }
+.cy-badge.warn { color: var(--warn-ink); }
+.cy-chart-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+
+.cy-main:focus-visible, .cy-opt:focus-visible, .cy-free:focus-visible, .cy-num input:focus-visible, .cy-control input:focus-visible {
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+}
+
+/* Celular y tableta: primero la pregunta, luego la escena con su control */
+@media (max-width: 980px) {
+  .lab-cycle .lab-right { order: 0; }
+}
+@media (max-width: 600px) {
+  .lab-cycle .cf-host .controls { position: static; margin-top: 4px; }
+  .lab-cycle .cf-host .mcap,
+  .lab-cycle.lab-free .cf-host .mcap:not(:empty) { padding: 0; }
+  .lab-cycle .cf-host .zchip { top: 0; bottom: auto; }
+  /* El aviso va al pie de la escena para no tapar la cifra */
+  .lab-cycle .cf-host .toast { top: auto !important; bottom: 76px; max-width: 100%; }
+  .lab-cycle .cy-row { flex-wrap: wrap; gap: 10px 14px; }
+  .lab-cycle .cy-controls { flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 10px; }
+  .lab-cycle .cy-try { flex: 1; }
+}
