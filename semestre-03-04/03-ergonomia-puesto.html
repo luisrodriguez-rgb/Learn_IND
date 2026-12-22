@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ergonomía y Diseño de Puesto de Trabajo — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .erg-extra-head {
       display: flex;
@@ -132,6 +133,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -209,6 +211,7 @@
       },
     };
 
+    // Factor de frecuencia de la ecuación NIOSH revisada para tareas de hasta 1 hora
     const FM_TABLE = [
       [0.5, 0.97],
       [1.0, 0.94],
@@ -337,6 +340,56 @@
         reachPenaltyS,
         effCyclesMin,
         kgPerHour,
+      };
+    }
+
+    /* ---------- Ciclo guiado (shared/lab-cycle.js) ----------
+       Mientras no se resuelve el experimento, los resultados solo cambian al hacer una prueba. */
+    const { guided: isGuided, narrow: isNarrow } = LabCycle;
+    const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const f1 = v => (Math.round(v * 10) / 10).toString();
+
+    // Paso 3: cada cambio parte de 14 kg a 50 cm, mesa a 105 cm y 5 levantamientos por minuto
+    const CAMBIOS = {
+      nada: { corto: 'igual', frase: 'Sin cambios', set: {} },
+      acercar: { corto: 'acercar', frase: 'Acercar la caja de 50 a 35 cm', set: { dist_h: 35 } },
+      bajar: { corto: 'bajar', frase: 'Bajar la mesa de 105 a 90 cm', set: { altura_cm: 90 } },
+      ritmo: { corto: 'ritmo', frase: 'Pasar de 5 a 3 levantamientos por minuto', set: { frec_min: 3 } },
+      peso: { corto: 'aligerar', frase: 'Pasar de 14 a 12 kg por caja', set: { peso_kg: 12 } },
+    };
+    const PRESU = 3400; // paso 4
+    const costoPlan = (h, fr) => 10 * (55 - h) ** 2 + 120 * (5 - fr) ** 2;
+
+    /* Estado del puesto que corresponde a la decisión del paso */
+    function caseState(st) {
+      if (!isGuided(st)) return st;
+      if (st.cy.step === 1) {
+        const fino = st.foco === 'precision';
+        return { ...st, tarea: st.foco, altura_cm: fino ? st.altP : st.altF, peso_kg: fino ? 2 : 15 };
+      }
+      if (st.cy.step === 2) return { ...st, ...CAMBIOS[st.cambio].set };
+      return st;
+    }
+    const cambioDe = c => computeErgo({ dist_h: 50, altura_cm: 105, frec_min: 5, peso_kg: 14, tarea: 'ligero', ...CAMBIOS[c].set });
+    const planDe = (h, fr) => computeErgo({ dist_h: h, altura_cm: 96, frec_min: fr, peso_kg: 12, tarea: 'ligero' });
+    const limiteA = h => computeErgo({ dist_h: h, altura_cm: 75, frec_min: 1, peso_kg: 12, tarea: 'fuerza' }).rwl;
+
+    /* Colores y rótulos de la escena: en los pasos, el riesgo solo se pinta si esa decisión ya se probó */
+    function viewErgo(st0) {
+      const st = caseState(st0);
+      const e = computeErgo(st);
+      if (!isGuided(st0)) return { ...e, badge: e.task.code, band: true };
+      const { step, last, reveal } = st0.cy;
+      const known = step !== 1 && (reveal || (last && Object.keys(last.v).every(k => last.v[k] === st0[k])));
+      const plain = { zoneKey: 'none', zoneColor: '#6c6558', zone: '' };
+      return {
+        ...e,
+        ...plain,
+        ...(known ? {} : { riskKey: 'none', riskHex: '#6c6558' }),
+        optOk: step === 1 && reveal && e.optOk,
+        veilFlag: step !== 1 || !reveal,
+        band: step === 1 && reveal,
+        badge: step === 0 ? 'EMPAQUE' : step === 1 ? (st0.foco === 'precision' ? 'SOLDAR' : 'CAJAS') : `${e.frec}/MIN`,
       };
     }
 
@@ -536,7 +589,7 @@
         // Rótulo de tipo de tarea actual en centro-frente
         const badgeFill = ergo.optOk ? '#d7ebdf' : '#fff4d6';
         s += shape([[86.15, 67, z0 + 0.9], [86.15, 95, z0 + 0.9], [86.15, 95, z1 - 0.9], [86.15, 67, z1 - 0.9]], badgeFill, 0.75);
-        s += tx(86.28, 81, z0 + 1.75, ergo.task.code, 2.9, INK, 800);
+        s += tx(86.28, 81, z0 + 1.75, ergo.badge, 2.9, INK, 800);
       }
       if (vis([-1, 0, 0])) {
         s += shape([[17.88, 69, z0 + 1.1], [17.88, 93, z0 + 1.1], [17.88, 93, z1 - 1.1], [17.88, 69, z1 - 1.1]], '#e3e0d2', 0.7);
@@ -598,7 +651,7 @@
       const x0 = xCenter - 4.5, x1 = xCenter + 4.5;
       const y0 = yc - 5.5, y1 = yc + 5.5;
       const z0 = zTop + 0.65, z1 = zTop + 4.4;
-      const trayMat = ergo.zoneKey === 'normal'
+      const trayMat = ergo.zoneKey === 'none' ? M_STEEL : ergo.zoneKey === 'normal'
         ? matOf('#7fc49c')
         : ergo.zoneKey === 'max'
           ? matOf('#e6be6c')
@@ -641,7 +694,7 @@
       const y0 = Y_C - hw, y1 = Y_C + hw;
       const z0 = zTop, z1 = zTop + hBox;
 
-      const bandMat = ergo.riskKey === 'ok'
+      const bandMat = ergo.riskKey === 'none' ? M_CARDBOARD : ergo.riskKey === 'ok'
         ? M_BOX_SAFE
         : ergo.riskKey === 'caution'
           ? M_BOX_CAUTION
@@ -716,7 +769,7 @@
       s += box(px - 1.6, py - 1.6, Z_FLOOR + 2.5, px + 1.6, py + 1.6, zCut, M_STEEL, toneI, 0.95);
       const zMinOpt = Z_FLOOR + ergo.task.min;
       const zMaxOpt = Math.min(zCut, Z_FLOOR + ergo.task.max);
-      if (zMaxOpt > zMinOpt) {
+      if (ergo.band && zMaxOpt > zMinOpt) {
         s += box(px - 2.15, py - 2.15, zMinOpt, px + 2.15, py + 2.15, zMaxOpt, matOf('#6bc18d'), toneI, 0.85);
       }
       for (let hCm = 75; hCm <= 115; hCm += 5) {
@@ -734,11 +787,11 @@
       let s = box(px - 1.6, py - 1.6, z0, px + 1.6, py + 1.6, z1, M_STEEL, toneI, 0.95);
       const zMinOpt = Math.max(z0, Z_FLOOR + ergo.task.min);
       const zMaxOpt = Math.min(z1, Z_FLOOR + ergo.task.max);
-      if (zMaxOpt > zMinOpt) {
+      if (ergo.band && zMaxOpt > zMinOpt) {
         s += box(px - 2.15, py - 2.15, zMinOpt, px + 2.15, py + 2.15, zMaxOpt, matOf('#6bc18d'), toneI, 0.85);
       }
       // Puntero móvil de altura actual del tablero centrado en z1 (zTop) apuntando al borde del banco (-y)
-      const flagMat = ergo.optOk ? matOf('#3aa169') : matOf('#df7748');
+      const flagMat = ergo.veilFlag ? M_BRASS : ergo.optOk ? matOf('#3aa169') : matOf('#df7748');
       s += box(px - 2.5, py - 2.5, z1 - 1.5, px + 2.5, py + 2.5, z1 + 1.0, flagMat, toneI, 0.9);
       s += box(px - 1.1, py - 9.5, z1 - 0.9, px + 1.1, py - 2.5, z1 + 0.7, flagMat, toneI, 0.75);
       return act('codo', s);
@@ -749,7 +802,7 @@
       let s = box(px - 1.6, py - 1.6, zStart, px + 1.6, py + 1.6, 128, M_STEEL, toneI, 0.95);
       const zMinOpt = Math.max(zStart, Z_FLOOR + ergo.task.min);
       const zMaxOpt = Z_FLOOR + ergo.task.max;
-      if (zMaxOpt > zMinOpt) {
+      if (ergo.band && zMaxOpt > zMinOpt) {
         s += box(px - 2.15, py - 2.15, zMinOpt, px + 2.15, py + 2.15, zMaxOpt, matOf('#6bc18d'), toneI, 0.85);
       }
       for (let hCm = 75; hCm <= 115; hCm += 5) {
@@ -836,9 +889,10 @@
     }
 
     /* ---------- Escena completa ---------- */
-    function makeScene(st, m) {
+    function makeScene(st0, m) {
+      const st = caseState(st0);
       const k = ease(st.xr || 0);
-      const ergo = computeErgo(st);
+      const ergo = viewErgo(st0);
       const zTop = Z_FLOOR + ergo.altura;
       const zApron = zTop - 9;
       const xLoad = X_SPINE - ergo.distH;
@@ -995,6 +1049,8 @@
       reachTested: false,
       reachPulse: 0,
       userInteracted: false,
+      altF: 96, altP: 96, foco: 'fuerza', // paso 2: altura de la mesa en cada tarea
+      cambio: 'nada',                     // paso 3
     };
 
     let ui = null;
@@ -1015,9 +1071,96 @@
           st.reachPulse = p < 1 ? Math.sin(p * Math.PI) : 0;
           return p < 1;
         }, { camOnly: true });
-        uiRef.flash(`Alcance H=${ergo.distH} cm: Zona ${ergo.zone} · ${ergo.zoneHint}`);
+        if (!isGuided(st)) uiRef.flash(`Alcance H=${ergo.distH} cm: Zona ${ergo.zone} · ${ergo.zoneHint}`);
       }
     }
+
+    /* ---------- Gráficas de los pasos guiados: solo lo que el estudiante ya probó ---------- */
+    const uniq = (trials, key) => [...new Map(trials.map(t => [key(t), t])).values()];
+    const OKC = '#2f8f5b', BADC = '#cf5038', WARNC = '#d6972c';
+    function guidedChart(st) {
+      const { step, trials, reveal, last } = st.cy;
+      if (step === 0) {
+        const seen = uniq(trials, t => t.x);
+        return LabCycle.chart({
+          title: 'Peso máximo recomendado según la distancia',
+          x: { min: 25, max: 63, ticks: [25, 30, 40, 50, 60], label: isNarrow() ? '' : 'cm desde el cuerpo' },
+          y: { min: 0, max: 25, ticks: [0, 5, 10, 15, 20, 25], fmt: v => `${v} kg` },
+          hline: [{ at: 12, color: '#a63228' }],
+          series: reveal ? [{ color: '#3b74b8', points: Array.from({ length: 39 }, (_, i) => [25 + i, limiteA(25 + i)]) }] : [],
+          dots: [
+            { x: 30, y: limiteA(30), color: '#857d6e', text: '18' },
+            ...(reveal
+              ? [{ x: st.dist_h, y: limiteA(st.dist_h), color: '#f4b829', strong: true, text: st.dist_h === 30 ? '' : f1(limiteA(st.dist_h)) }]
+              : seen.filter(t => t.x !== 30).map(t => ({ x: t.x, y: limiteA(t.x), color: '#231e16', strong: t.x === last.x, text: f1(limiteA(t.x)) }))),
+          ],
+          legend: [{ name: 'límite', color: '#231e16' }, { name: 'caja de 12 kg', color: '#a63228' }],
+        });
+      }
+      if (step === 1) {
+        const row = { fuerza: 1, precision: 2 };
+        const mark = (task, v, strong) => ({ x: v, y: row[task], color: postura(task, v).ok ? OKC : BADC, strong, text: `${v}` });
+        const pts = reveal ? [mark('fuerza', st.altF, true), mark('precision', st.altP, true)]
+          : [...uniq(trials, t => t.v.altF).map(t => mark('fuerza', t.v.altF, t.v.altF === last.v.altF)),
+            ...uniq(trials, t => t.v.altP).map(t => mark('precision', t.v.altP, t.v.altP === last.v.altP))];
+        return LabCycle.chart({
+          title: 'Alturas de mesa que probaste',
+          x: { min: 74, max: 116, ticks: [75, 85, 95, 105, 115], label: isNarrow() ? 'cm' : 'altura de la mesa, cm' },
+          y: { min: 0, max: 3, ticks: [1, 2], fmt: v => (v === 1 ? 'cajas' : 'soldar') },
+          vline: [{ at: ELBOW_CM, color: '#4a77b5', text: 'codo' }],
+          series: reveal ? [{ color: '#a9d8bd', width: 16, points: [[80, 1], [90, 1]] }, { color: '#a9d8bd', width: 16, points: [[104, 2], [112, 2]] }] : [],
+          dots: pts,
+          legend: [{ name: 'bien', color: OKC }, { name: 'mal', color: BADC }],
+        });
+      }
+      if (step === 2) {
+        const keys = Object.keys(CAMBIOS);
+        const seen = reveal ? keys : ['nada', ...uniq(trials, t => t.x).map(t => t.x).filter(k => k !== 'nada')];
+        return LabCycle.chart({
+          title: 'Índice de riesgo con cada cambio',
+          x: { min: -0.5, max: 4.5, ticks: keys.map((k, i) => [i, CAMBIOS[k].corto]) },
+          y: { min: 0, max: 2, ticks: [0, 0.5, 1, 1.5, 2] },
+          hline: [{ at: 1, color: '#0d6e52' }],
+          series: seen.map(k => ({ color: k === st.cambio && reveal ? '#f4b829' : '#b9b2a2', width: 26, points: [[keys.indexOf(k), 0], [keys.indexOf(k), cambioDe(k).LI]] })),
+          dots: seen.map(k => ({ x: keys.indexOf(k), y: cambioDe(k).LI, color: '#231e16', text: cambioDe(k).LI.toFixed(2) })),
+          legend: [{ name: 'hasta 1 es aceptable', color: '#0d6e52' }],
+        });
+      }
+      const tone = (h, fr) => (planDe(h, fr).LI > 1 ? BADC : costoPlan(h, fr) > PRESU ? WARNC : OKC);
+      const plans = reveal ? [{ h: st.dist_h, fr: st.frec_min }] : uniq(trials, t => `${t.v.dist_h}|${t.v.frec_min}`).map(t => ({ h: t.v.dist_h, fr: t.v.frec_min }));
+      const fs = Array.from({ length: 41 }, (_, i) => 1 + i * 0.1);
+      return LabCycle.chart({
+        title: 'Planes que probaste, con su índice de riesgo',
+        x: { min: 25, max: 56, ticks: [25, 30, 35, 40, 45, 50, 55], label: isNarrow() ? '' : 'distancia, cm' },
+        y: { min: 0, max: 6, ticks: [1, 2, 3, 4, 5], fmt: v => `${v}/min` },
+        series: reveal ? [
+          { color: BADC, points: fs.map(fr => [55 / planDe(55, fr).LI, fr]) },
+          { color: WARNC, points: fs.map(fr => [55 - Math.sqrt(Math.max(0, PRESU - 120 * (5 - fr) ** 2) / 10), fr]) },
+        ] : [],
+        dots: [{ x: 55, y: 5, color: '#857d6e', text: isNarrow() ? '' : 'hoy 1.53' }, ...plans.map((p, i) => ({ x: p.h, y: p.fr, color: tone(p.h, p.fr), strong: i === plans.length - 1, text: planDe(p.h, p.fr).LI.toFixed(2) }))],
+        legend: reveal
+          ? [{ name: 'riesgo a la derecha', color: BADC }, { name: 'caro a la izquierda', color: WARNC }]
+          : [{ name: 'riesgo', color: BADC }, { name: 'caro', color: WARNC }, { name: 'cumple', color: OKC }],
+      });
+    }
+
+    /* Frases de resultado de cada paso */
+    function postura(task, v) {
+      const t = TASKS[task];
+      const ok = v >= t.min && v <= t.max;
+      const txt = task === 'precision'
+        ? (ok ? 'se ve de cerca sin doblar el cuello' : v < t.min ? 'queda baja y hay que doblar el cuello para ver' : 'queda alta y hay que levantar los hombros')
+        : (ok ? 'se empuja con el peso del cuerpo' : v > t.max ? 'queda alta y toda la fuerza la hacen los hombros' : 'queda baja y hay que doblar la espalda');
+      return { ok, txt, corto: ok ? 'Bien' : v < t.min ? 'Mesa baja' : 'Mesa alta' };
+    }
+    const distLine = h => `A <strong>${h} cm</strong> del cuerpo, el máximo recomendado es <strong>${f1(limiteA(h))} kg</strong>.`;
+    const postLine = (a, p) => `Mover cajas con la mesa a <strong>${a} cm</strong>: ${postura('fuerza', a).txt}. Soldar a <strong>${p} cm</strong>: ${postura('precision', p).txt}.`;
+    const cambioLine = c => `${CAMBIOS[c].frase}: el límite queda en ${f1(cambioDe(c).rwl)} kg y el índice en <strong>${cambioDe(c).LI.toFixed(2)}</strong>.`;
+    const planLine = (h, fr) => `A ${h} cm y ${fr} por minuto, el límite es ${f1(planDe(h, fr).rwl)} kg y el índice <strong>${planDe(h, fr).LI.toFixed(2)}</strong>. Gastas <strong>$${fmtInt(costoPlan(h, fr))}</strong>.`;
+    const loadCase = (st, extra) => {
+      pulseAnimId++;
+      Object.assign(st, { tarea: 'ligero', altura_cm: 86, dist_h: 50, peso_kg: 12, frec_min: 3, altF: 96, altP: 96, foco: 'fuerza', cambio: 'nada', reachPulse: 0, reachTested: false }, extra);
+    };
 
     /* ---------- Panel pedagógico (mountLab) ---------- */
     mountLab({
@@ -1025,8 +1168,8 @@
       semester: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
       stepLabel: 'Pieza 3 de 3',
       title: 'Ergonomía y Diseño de Puesto de Trabajo',
-      subtitle: 'Ajusta altura del banco, alcances (Barnes) y carga horizontal para proteger la columna sin perder productividad.',
-      intuition: 'Trabajar cómodo no es lujo: alejar una caja 25 cm o bajar demasiado el plano multiplica el momento biomecánico sobre la zona lumbar L5/S1. Un puesto bien diseñado duplica la carga segura (RWL) sin bajar el ritmo de planta.',
+      subtitle: 'Decide dónde poner la caja y la mesa para que levantar no lastime la espalda.',
+      cycle: true,
       prev: { label: 'Pieza 5 · Estudio de Tiempos', href: '02-estudio-tiempos.html' },
       next: { label: 'Pieza 7 · Programación Lineal', href: '../semestre-05/01-programacion-lineal.html' },
       getUI: () => ui,
@@ -1074,119 +1217,185 @@
         },
       ],
 
+      freeSetup: st => loadCase(st),
+
       lessons: [
         {
-          id: 'l1_alcance_barnes',
-          title: 'Zonas de alcance (Normal vs. Máximo)',
-          summary: 'Ubicar herramientas dentro del antebrazo evita extender hombros y tronco.',
-          body: `
-            <p>Según los principios de economía de movimientos de <strong>Barnes</strong>, la <strong>Zona Normal</strong> (<code>≤ 35 cm</code>) se barre cómodamente con el antebrazo sin separar los codos del cuerpo.</p>
-            <p>Entre <code>36</code> y <code>55 cm</code> entras en <strong>Alcance Máximo</strong>; superar <code>55 cm</code> obliga al operario a inclinar el tronco en cada ciclo.</p>
-          `,
-          buttonLabel: 'Cargar estación con alcance lejano (54 cm)',
-          apply: st => {
-            st.tarea = 'ligero';
-            st.altura_cm = 96;
-            st.dist_h = 54;
-            st.peso_kg = 8;
-            st.frec_min = 2;
-            st.reachTested = false;
-            st.userInteracted = true;
+          id: 'c06_distancia',
+          title: '¿Cuánto importa alejar la caja?',
+          story: '<p>En una mesa de empaque se levantan cajas de <strong>12 kg</strong>. Para cada posición hay un peso máximo recomendado. A <strong>30 cm</strong> del cuerpo, ese límite es de 18 kg. Hoy la caja está a 60 cm, para dejar espacio libre delante.</p>',
+          setup: st => loadCase(st, { tarea: 'fuerza', altura_cm: 75, frec_min: 1, dist_h: 60 }),
+          data: [['Caja', '12 kg'], ['Límite a 30 cm', '18 kg'], ['Ritmo', '1 por minuto']],
+          control: { key: 'dist_h', label: 'Distancia de la caja al cuerpo', min: 25, max: 63, step: 1, format: v => `${v} cm` },
+          predict: {
+            q: 'A 30 cm el límite es de 18 kg. ¿Cuál será a 60 cm, donde está hoy la caja?',
+            unit: 'kg',
+            actual: 'A 60 cm el límite es de 9 kg, la mitad. La caja de 12 kg lo supera.',
           },
-          challengeTitle: 'Reto 1 · Lleva las bandejas al alcance normal',
-          challengeText: 'Acerca la distancia horizontal a <strong><code>dist_h ≤ 35 cm</code></strong> (dentro del arco verde) y pulsa el botón <strong>Probar alcance actual</strong> sobre la escena 3D.',
-          check: st => st.dist_h <= 35 && !!st.reachTested,
-          feedback: st => {
-            const e = computeErgo(st);
-            return `Distancia H = ${e.distH} cm (${e.zone}) · Prueba en 3D: ${st.reachTested ? 'Realizada ✓' : 'Pulsa "Probar alcance actual"'}`;
-          }
+          goal: 'Deja la caja lo más lejos posible sin que sus 12 kg superen el límite. Puedes quedarte corto por 2 cm.',
+          trial: {
+            label: 'Medir el límite',
+            max: 4,
+            out: 'Compara el límite con los 12 kg de la caja: si es menor, acércala; si es bastante mayor, aléjala.',
+            start: 'Elige una distancia y mide cuánto peso se recomienda ahí.',
+            run: st => ({ lim: limiteA(st.dist_h), hit: st.dist_h >= 43 && limiteA(st.dist_h) >= 12 }),
+            ok: t => t.hit,
+            text: t => `${distLine(t.x)} ${t.lim < 12 ? `La caja se pasa por ${f1(12 - t.lim)} kg: está muy lejos.` : `Sobran ${f1(t.lim - 12)} kg: puedes alejarla más.`}`,
+            live: st => distLine(st.dist_h),
+            after: (st, uiRef) => triggerReachTest(st, uiRef),
+          },
+          explain: {
+            q: 'La caja pesa lo mismo cerca que lejos. ¿Por qué lejos el límite baja a la mitad?',
+            options: [
+              { t: 'Porque lejos la caja pesa más', why: 'La caja sigue en 12 kg. Lo que cambia es el esfuerzo que hace la espalda para sostenerla.' },
+              { t: 'Porque la distancia actúa como palanca', ok: true },
+              { t: 'Porque se tarda más en alcanzarla', why: 'El ritmo es el mismo, una por minuto. Piensa en sostener algo con el brazo estirado.' },
+            ],
+            concept: '<p>La espalda sostiene la caja como una palanca: al doble de distancia, el doble de esfuerzo. La ecuación de NIOSH, un instituto de salud laboral de Estados Unidos, lo resume en un factor:</p><p class="cy-formula">HM = 25 / H</p><p>H es la distancia en centímetros entre el cuerpo y las manos. HM multiplica al límite y vale máximo 1, a 25 cm o menos.</p>',
+          },
+          apply: [
+            { q: 'Un costal tomado a 25 cm del cuerpo tiene un límite de 20 kg. ¿Cuál es el límite si se toma a 50 cm?', unit: 'kg', answer: 10, tol: 0.2, hint: 'La distancia se duplica. ¿Qué le pasa al límite?', solution: 'El doble de distancia deja la mitad del límite: 20 · 25 / 50 = 10 kg.' },
+            { q: 'Un motor tomado a 40 cm tiene un límite de 12 kg. ¿Cuál es el límite si se acerca a 30 cm?', unit: 'kg', answer: 16, tol: 0.3, hint: 'El límite cambia en proporción inversa: multiplica por 40 y divide entre 30.', solution: '12 · 40 / 30 = 16 kg.' },
+            { q: 'Una bolsa tomada a 60 cm tiene un límite de 8 kg. ¿Cuál es el límite si se acerca a 40 cm?', unit: 'kg', answer: 12, tol: 0.24, hint: 'El límite cambia en proporción inversa: multiplica por 60 y divide entre 40.', solution: '8 · 60 / 40 = 12 kg.' },
+          ],
         },
         {
-          id: 'l2_altura_tarea',
-          title: 'Altura del plano según tipo de tarea',
-          summary: 'La altura óptima no es única: depende del codo (102 cm) y la exigencia visual o de fuerza.',
-          body: `
-            <p>Tomando como referencia la altura de codo del operario (<code>102 cm</code>):</p>
-            <ul>
-              <li><strong>Precisión</strong>: <code>104–112 cm</code> (<code>+2 a +10 cm</code> sobre codo) para acercar el detalle visual.</li>
-              <li><strong>Ensamble ligero</strong>: <code>92–100 cm</code> (<code>−10 a −2 cm</code> bajo codo) para antebrazos horizontales.</li>
-              <li><strong>Fuerza</strong>: <code>80–90 cm</code> (<code>−22 a −12 cm</code> bajo codo) para aprovechar el peso corporal.</li>
-            </ul>
-          `,
-          buttonLabel: 'Cargar tarea de precisión en banco bajo',
-          apply: st => {
-            st.tarea = 'precision';
-            st.altura_cm = 84;
-            st.dist_h = 34;
-            st.peso_kg = 6;
-            st.frec_min = 2;
-            st.userInteracted = true;
+          id: 'c06_altura',
+          title: '¿A qué altura va la mesa?',
+          story: '<p>La misma persona hace dos tareas: por la mañana <strong>mueve cajas pesadas</strong> y por la tarde <strong>suelda piezas pequeñas</strong>. Su codo queda a 102 cm del piso. Hoy la mesa está a 96 cm para todo, y le duele el cuerpo.</p>',
+          setup: st => loadCase(st, { dist_h: 30, frec_min: 2 }),
+          data: [['Codo', '102 cm del piso'], ['Mesa hoy', '96 cm']],
+          control: [
+            { key: 'altF', label: 'Mesa para cajas', min: 76, max: 114, step: 2, format: v => `${v} cm`, onChange: st => { st.foco = 'fuerza'; } },
+            { key: 'altP', label: 'Mesa para soldar', min: 76, max: 114, step: 2, format: v => `${v} cm`, onChange: st => { st.foco = 'precision'; } },
+          ],
+          predict: {
+            q: '¿Cómo pondrías la mesa para cada tarea?',
+            options: ['Igual en las dos, a la altura del codo', 'Más alta para las cajas que para soldar', 'Más baja para las cajas que para soldar'],
+            actual: 'Más baja para las cajas y más alta para soldar. A la altura del codo no queda bien ninguna de las dos.',
           },
-          challengeTitle: 'Reto 2 · Ajusta la altura al rango de la tarea',
-          challengeText: 'Manteniendo seleccionada la tarea <strong>Precisión</strong> (<code>104–112 cm</code>), mueve el deslizador <strong>Altura del plano (V)</strong> hasta entrar en la banda verde.',
-          check: st => st.tarea === 'precision' && isOptimalHeight(st),
-          feedback: st => {
-            const e = computeErgo(st);
-            const delta = e.optOk
-              ? 'En rango óptimo ✓'
-              : (e.altura < e.task.min ? `sube +${e.task.min - e.altura} cm` : `baja −${e.altura - e.task.max} cm`);
-            return `Tarea: ${e.task.label} · Rango óptimo: ${e.task.min}–${e.task.max} cm · Actual: ${e.altura} cm (${delta})`;
-          }
+          goal: 'Encuentra una altura de mesa que funcione para las cajas y otra que funcione para soldar.',
+          trial: {
+            label: 'Probar las dos',
+            max: 5,
+            out: 'Las cajas se empujan hacia abajo. Las piezas pequeñas se miran de cerca. Compara cada mesa con el codo.',
+            start: 'Elige las dos alturas y prueba qué postura obliga cada una.',
+            run: st => ({ hit: postura('fuerza', st.altF).ok && postura('precision', st.altP).ok }),
+            ok: t => t.hit,
+            text: t => postLine(t.v.altF, t.v.altP),
+            live: st => postLine(st.altF, st.altP),
+          },
+          explain: {
+            q: '¿Por qué mover cajas pide una mesa más baja que soldar?',
+            options: [
+              { t: 'Deja empujar con el peso del cuerpo', ok: true },
+              { t: 'La caja pesa menos cerca del piso', why: 'El peso no cambia con la altura. Mira qué parte del cuerpo hace la fuerza cuando la mesa queda alta.' },
+              { t: 'Desde arriba se ve mejor la pieza', why: 'Ver de cerca es lo que pide soldar, y por eso esa mesa va más alta.' },
+            ],
+            concept: '<p>La referencia es el <strong>codo</strong> de quien trabaja, no una medida fija:</p><p class="cy-formula">mesa = codo + ajuste</p><p>El ajuste es de +2 a +10 cm para trabajo fino, de −10 a −2 cm para armar piezas ligeras y de −22 a −12 cm para trabajo de fuerza. Son guías de partida: cada persona afina la suya, y por eso ayuda una mesa regulable.</p>',
+          },
+          apply: [
+            { q: 'Una relojera tiene el codo a 95 cm del piso y hace trabajo fino. ¿Cuál es la altura mínima recomendada para su mesa?', unit: 'cm', answer: 97, tol: 0.5, hint: 'El trabajo fino va de 2 a 10 cm por encima del codo.', solution: '95 + 2 = 97 cm.' },
+            { q: 'Un carpintero tiene el codo a 108 cm del piso y hace trabajo de fuerza. ¿Cuál es la altura máxima recomendada para su mesa?', unit: 'cm', answer: 96, tol: 0.5, hint: 'El trabajo de fuerza va de 22 a 12 cm por debajo del codo.', solution: '108 − 12 = 96 cm.' },
+            { q: 'Una persona con el codo a 100 cm del piso arma piezas ligeras. ¿Cuál es la altura mínima recomendada para su mesa?', unit: 'cm', answer: 90, tol: 0.5, hint: 'El armado ligero va de 10 a 2 cm por debajo del codo.', solution: '100 − 10 = 90 cm.' },
+          ],
         },
         {
-          id: 'l3_palanca_hm',
-          title: 'El brazo de palanca lumbar (HM)',
-          summary: 'Alejar la carga de la columna castiga el RWL mucho más que la altura.',
-          body: `
-            <p>En la ecuación NIOSH, el multiplicador horizontal es <code>HM = min(1, 25 / H)</code>. El momento biomecánico en el disco L5/S1 crece proporcionalmente con <code>H</code>.</p>
-            <p>Pasar de <code>H = 58 cm</code> (<code>HM = 0.43</code>) a <code>H = 25 cm</code> (<code>HM = 1.00</code>) duplica con creces la carga límite segura (<code>RWL</code>).</p>
-          `,
-          buttonLabel: 'Simular palanca larga (H = 58 cm) + Rayos X',
-          apply: (st, uiRef) => {
-            st.tarea = 'ligero';
-            st.altura_cm = 96;
-            st.dist_h = 58;
-            st.peso_kg = 12;
-            st.frec_min = 2;
-            st.userInteracted = true;
-            if (uiRef) uiRef.setXR(true);
+          id: 'c06_que_cambio',
+          title: '¿Qué cambio ayuda más?',
+          story: '<p>En otro puesto se levantan cajas de <strong>14 kg</strong> y el límite es de 8.4 kg. El <strong>índice de riesgo</strong> divide el peso entre el límite: da 1.67, y lo aceptable es hasta 1. Hay dinero para <strong>un solo cambio</strong> y los cuatro cuestan lo mismo.</p>',
+          setup: st => loadCase(st, { dist_h: 50, altura_cm: 105, frec_min: 5, peso_kg: 14, cambio: 'nada' }),
+          data: [['Distancia', '50 cm'], ['Mesa', '105 cm'], ['Ritmo', '5 por minuto'], ['Caja', '14 kg']],
+          control: {
+            key: 'cambio',
+            label: 'Cambio que harías',
+            choices: [['nada', 'Ninguno'], ['bajar', 'Mesa a 90 cm'], ['ritmo', '3 por min'], ['acercar', 'Caja a 35 cm'], ['peso', '12 kg']],
           },
-          challengeTitle: 'Reto 3 · Reduce el brazo de palanca',
-          challengeText: 'Mantén activo <strong>Rayos X</strong> para inspeccionar el vector biomecánico <code>H</code> y acerca la carga hasta <strong><code>dist_h ≤ 28 cm</code></strong> (<code>HM ≥ 0.89</code>).',
-          check: st => st.xr >= 0.6 && st.dist_h <= 28,
-          feedback: st => {
-            const e = computeErgo(st);
-            return `Rayos X: ${st.xr >= 0.6 ? 'Activo ✓' : 'Apagado'} · H = ${e.distH} cm (HM = ${e.HM.toFixed(2)}) · RWL = ${e.rwl.toFixed(1)} kg`;
-          }
+          predict: {
+            q: '¿Cuál de los cuatro cambios crees que baja más el índice de riesgo?',
+            options: ['Bajar la mesa 15 cm', 'Levantar 3 por minuto en vez de 5', 'Acercar la caja 15 cm', 'Quitar 2 kg a cada caja'],
+            actual: 'Acercar la caja 15 cm: el índice baja de 1.67 a 1.17. Los demás lo dejan entre 1.43 y 1.59.',
+          },
+          goal: 'Encuentra el cambio que deja el índice de riesgo más bajo.',
+          trial: {
+            label: 'Aplicar el cambio',
+            max: 3,
+            out: 'Mira los índices que ya mediste y piensa cuál de los factores está más castigado hoy.',
+            start: 'Hoy el índice es 1.67. Elige un cambio y aplícalo.',
+            run: st => ({ li: cambioDe(st.cambio).LI, hit: st.cambio === 'acercar' }),
+            ok: t => t.hit,
+            text: t => `${cambioLine(t.x)} ${t.x === 'nada' ? 'Prueba uno de los cambios.' : 'Hay otro cambio que lo baja más.'}`,
+            live: st => cambioLine(st.cambio),
+            after: (st, uiRef) => triggerReachTest(st, uiRef),
+          },
+          explain: {
+            q: 'Acercar la caja 15 cm y bajar la mesa 15 cm la mueven lo mismo. ¿Por qué acercarla ayuda mucho más?',
+            options: [
+              { t: 'La mesa ya estaba a la altura ideal', why: 'La altura con mayor límite es 75 cm y la mesa estaba a 105. Aun así, bajarla cambió poco.' },
+              { t: 'Con la mesa baja se trabaja más rápido', why: 'El ritmo siguió en 5 por minuto en los dos casos.' },
+              { t: 'Cada cm de altura cambia poco el límite', ok: true },
+            ],
+            concept: '<p>El límite recomendado parte de 23 kg y se multiplica por un factor por cada condición. El más pequeño es el que más conviene mejorar.</p><p class="cy-formula">RWL = 23 · HM · VM · FM</p><p class="cy-formula">LI = peso / RWL</p><p>RWL es el límite y LI el índice de riesgo. HM es la distancia, VM la altura y FM el ritmo. Aquí valían 0.50, 0.91 y 0.80. Vale para tareas de hasta 1 hora, sin girar el cuerpo, con buen agarre y moviendo la caja 25 cm o menos hacia arriba o hacia abajo.</p>',
+          },
+          apply: [
+            { q: 'Un bulto de 15 kg tiene un límite de 10 kg a 60 cm del cuerpo. Se acerca a 40 cm. ¿Cuál es el nuevo índice de riesgo?', unit: 'índice de riesgo', answer: 1, tol: 0.02, hint: 'Primero calcula el nuevo límite: 10 · 60 / 40. Luego divide el peso entre ese límite.', solution: 'Límite: 10 · 60 / 40 = 15 kg. Índice: 15 / 15 = 1.' },
+            { q: 'Una caja de 18 kg tiene un límite de 12 kg a 50 cm del cuerpo. Se acerca a 25 cm. ¿Cuál es el nuevo índice de riesgo?', unit: 'índice de riesgo', answer: 0.75, tol: 0.015, hint: 'Primero calcula el nuevo límite: 12 · 50 / 25. Luego divide el peso entre ese límite.', solution: 'Límite: 12 · 50 / 25 = 24 kg. Índice: 18 / 24 = 0.75.' },
+            { q: 'Un equipo de 9 kg tiene un límite de 5 kg a 60 cm del cuerpo. Se acerca a 40 cm. ¿Cuál es el nuevo índice de riesgo?', unit: 'índice de riesgo', answer: 1.2, tol: 0.024, hint: 'Primero calcula el nuevo límite: 5 · 60 / 40. Luego divide el peso entre ese límite.', solution: 'Límite: 5 · 60 / 40 = 7.5 kg. Índice: 9 / 7.5 = 1.2.' },
+          ],
         },
         {
-          id: 'l4_rediseno_seguro',
-          title: 'Reto de Rediseño Seguro (LI ≤ 1.00)',
-          summary: 'Protege la espalda sin reducir la masa del producto manejado.',
-          body: `
-            <p>En planta muchas veces no puedes partir la caja: debes manejar <strong><code>12 kg</code> o más</strong> manteniendo el puesto dentro de zona segura (<code>LI ≤ 1.00</code>).</p>
-            <p>Combina geometría de alcance (<code>H</code>), altura ergonómica de tarea (<code>V</code>) y cadencia de levantamiento (<code>frec_min</code>).</p>
-          `,
-          buttonLabel: 'Cargar puesto crítico (14 kg, LI = 1.88)',
-          apply: st => {
-            st.tarea = 'ligero';
-            st.altura_cm = 78;
-            st.dist_h = 56;
-            st.peso_kg = 14;
-            st.frec_min = 5;
-            st.userInteracted = true;
+          id: 'c06_rediseno',
+          title: '¿Cómo rediseñar el puesto?',
+          story: '<p>Una línea levanta cajas de <strong>12 kg</strong> que no se pueden partir. Están a 55 cm y se levantan 5 por minuto: el índice es 1.53. Puedes <strong>acercar la caja</strong> con rieles o <strong>bajar el ritmo</strong> contratando apoyo. En ambos, cada paso adicional cuesta más que el anterior.</p>',
+          setup: st => loadCase(st, { altura_cm: 96, dist_h: 55, frec_min: 5, peso_kg: 12 }),
+          data: [['Caja', '12 kg'], ['Mesa', '96 cm'], ['Presupuesto', '$3,400']],
+          control: [
+            { key: 'dist_h', label: 'Distancia', min: 25, max: 55, step: 1, format: v => `${v} cm · $${fmtInt(costoPlan(v, 5))}` },
+            { key: 'frec_min', label: 'Ritmo', min: 1, max: 5, step: 0.5, format: v => `${v}/min · $${fmtInt(costoPlan(55, v))}` },
+          ],
+          predict: {
+            q: 'Con $3,400, ¿qué haría falta para bajar el índice a 1?',
+            options: ['Basta con acercar la caja', 'Basta con bajar el ritmo', 'Hacen falta los dos cambios'],
+            actual: 'Hacen falta los dos. Con ese dinero, solo acercar llega a 1.03 y solo bajar el ritmo llega a 1.30.',
           },
-          challengeTitle: 'Reto 4 · Rediseña un puesto seguro para carga pesada',
-          challengeText: 'Manteniendo una carga exigente de <strong><code>peso_kg ≥ 12 kg</code></strong>, ajusta <code>dist_h</code>, <code>altura_cm</code> y <code>frec_min</code> hasta lograr <strong><code>LI ≤ 1.00</code></strong> y altura dentro del rango óptimo de la tarea actual.',
-          check: st => st.peso_kg >= 12 && computeErgo(st).LI <= 1.00 && isOptimalHeight(st),
-          feedback: st => {
-            const e = computeErgo(st);
-            return `Carga: ${e.peso} kg (req. ≥ 12) · LI = ${e.LI.toFixed(2)} (meta ≤ 1.00) · Altura: ${e.altura} cm (óptimo ${e.task.min}–${e.task.max} cm)`;
-          }
+          goal: 'Lleva el índice de riesgo a 1 o menos sin gastar más de $3,400.',
+          trial: {
+            label: 'Evaluar el plan',
+            max: 6,
+            out: 'Mira tus puntos: los rojos necesitan más cambio; los amarillos gastan de más en uno de los dos.',
+            start: 'Combina distancia y ritmo, y evalúa el plan.',
+            run: st => { const li = planDe(st.dist_h, st.frec_min).LI, costo = costoPlan(st.dist_h, st.frec_min); return { li, costo, hit: li <= 1 && costo <= PRESU }; },
+            ok: t => t.hit,
+            text: t => `${planLine(t.v.dist_h, t.v.frec_min)} ${[t.li > 1 ? 'El riesgo sigue alto.' : '', t.costo > PRESU ? `Te pasas por $${fmtInt(t.costo - PRESU)}.` : ''].filter(Boolean).join(' ')}`,
+            live: st => planLine(st.dist_h, st.frec_min),
+            after: (st, uiRef) => triggerReachTest(st, uiRef),
+          },
+          explain: {
+            q: '¿Por qué los dos cambios juntos logran lo que ninguno logra solo?',
+            options: [
+              { t: 'Juntos hacen que la caja pese menos', why: 'La caja sigue en 12 kg. Lo que subió es el límite recomendado.' },
+              { t: 'Se paga solo la parte barata de cada uno', ok: true },
+              { t: 'El ritmo pesa más que la distancia', why: 'Mueve solo el ritmo hasta 1 por minuto: el índice se queda en 1.30.' },
+            ],
+            concept: '<p>Los factores se multiplican, así que dos mejoras medianas pueden dar tanto como una grande:</p><p class="cy-formula">LI = peso / (23 · HM · VM · FM)</p><p>LI es el índice de riesgo; HM, VM y FM son los factores de distancia, altura y ritmo. La meta es LI ≤ 1. Eso protege a la mayoría de las personas sanas, pero no elimina todo el riesgo.</p>',
+          },
+          apply: [
+            { q: 'Una caja se toma a 40 cm del cuerpo. El factor de altura es 1 y el de ritmo es 0.80. ¿Cuál es el límite recomendado?', unit: 'kg', answer: 11.5, tol: 0.25, hint: 'Primero el factor de distancia, 25 / 40. Luego multiplica los tres factores por 23.', solution: '23 · 0.625 · 1 · 0.80 = 11.5 kg.' },
+            { q: 'Una caja se toma a 50 cm del cuerpo. El factor de altura es 1 y el de ritmo es 0.60. ¿Cuál es el límite recomendado?', unit: 'kg', answer: 6.9, tol: 0.15, hint: 'Primero el factor de distancia, 25 / 50. Luego multiplica los tres factores por 23.', solution: '23 · 0.50 · 1 · 0.60 = 6.9 kg.' },
+            { q: 'Una caja se toma a 25 cm del cuerpo. El factor de altura es 0.90 y el de ritmo es 0.80. ¿Cuál es el límite recomendado?', unit: 'kg', answer: 16.6, tol: 0.35, hint: 'A 25 cm el factor de distancia es 1. Multiplica los tres factores por 23.', solution: '23 · 1 · 0.90 · 0.80 = 16.6 kg.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c06_distancia', name: 'Factor de distancia', formula: 'HM = 25 / H', note: 'H en centímetros. Vale máximo 1.' },
+            { id: 'c06_altura', name: 'Altura de la mesa', formula: 'mesa = codo + ajuste', note: 'Positivo para trabajo fino, negativo para trabajo de fuerza.' },
+            { id: 'c06_que_cambio', name: 'Límite recomendado', formula: 'RWL = 23 · HM · VM · FM', note: 'VM = 1 − 0.003 · |V − 75|, con V la altura en cm.' },
+            { id: 'c06_rediseno', name: 'Índice de riesgo', formula: 'LI = peso / RWL', note: 'La meta es 1 o menos.' },
+          ]);
+        }
         const e = computeErgo(st);
         const sign = e.diffElbow >= 0 ? '+' : '−';
         return `
@@ -1234,6 +1443,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const e = computeErgo(st);
         const sign = e.diffElbow >= 0 ? '+' : '−';
         const mults = [
@@ -1253,6 +1463,7 @@
       },
 
       extraHTML: st => {
+        if (isGuided(st)) return guidedChart(st);
         const e = computeErgo(st);
         // Coordenadas Panel Izquierdo (x: 12..354, Vista en Planta · Zonas Barnes)
         const pxScale = 1.75;
@@ -1425,89 +1636,74 @@
 
       quiz: [
         {
-          id: 'q1_barnes',
-          q: '¿Por qué los métodos de trabajo (Barnes) recomiendan ubicar las piezas de mayor rotación dentro del Alcance Normal (≤ 35 cm) y no en el Alcance Máximo (36–55 cm)?',
-          options: [
-            'Porque en el alcance normal el operario trabaja con movimiento natural del antebrazo sin extender el hombro ni inclinar el tronco, reduciendo fatiga y tiempo de ciclo.',
-            'Porque más allá de 35 cm la altura del codo cambia automáticamente a 115 cm.',
-            'Porque el alcance máximo duplica el peso físico de las herramientas.'
-          ],
-          answer: 0,
-          explain: 'La zona normal (≤ 35 cm) permite alcanzar bandejas y piezas girando solo el antebrazo alrededor del codo, sin hiperextender el hombro ni reclutar la musculatura lumbar.'
-        },
-        {
-          id: 'q2_altura_codo',
-          q: 'Para un operario con codo a 102 cm, ¿qué altura de banco corresponde a un trabajo de precisión vs. un trabajo de fuerza?',
-          options: [
-            'Ambos deben ir exactamente a 102 cm para no modificar el multiplicador vertical VM.',
-            'Precisión por encima del codo (104–112 cm) para acercar la tarea a la vista; fuerza por debajo (80–90 cm) para usar el peso del cuerpo.',
-            'Fuerza por encima del codo (104–112 cm) y precisión muy por debajo (80–90 cm).'
-          ],
+          id: 'c06_q1_veinte',
+          q: 'Un objeto tomado a 40 cm del cuerpo tiene un límite de 14 kg. ¿Cuál sería el límite si se pudiera tomar a 20 cm?',
+          options: ['28 kg, el doble que a 40 cm', '22.4 kg, igual que a 25 cm', '14 kg, igual que a 40 cm'],
           answer: 1,
-          explain: 'Las tareas de precisión (+2..+10 cm sobre el codo) acercan los detalles a los ojos y estabilizan los antebrazos; las tareas de fuerza (−22..−12 cm bajo codo) permiten empujar o levantar apoyando el peso corporal.'
+          explain: 'El factor de distancia es 25 / H, pero vale máximo 1. Por debajo de 25 cm ya no mejora: 14 · 40 / 25 = 22.4 kg.',
         },
         {
-          id: 'q3_palanca_niosh',
-          q: 'Manteniendo altura V y frecuencia constantes, ¿por qué acercar horizontalmente la carga de H = 50 cm a H = 25 cm duplica el Peso Límite Recomendado (RWL)?',
-          options: [
-            'Porque en NIOSH el multiplicador horizontal es HM = min(1, 25 / H): pasa de 0.50 a 1.00 al reducir a la mitad el momento de palanca sobre L5/S1.',
-            'Porque la constante de carga LC sube de 23 kg a 46 kg cuando la caja está cerca.',
-            'Porque al acercar la caja se anula la penalización por frecuencia FM.'
-          ],
+          id: 'c06_q2_tarima',
+          q: 'Una mesa fija queda 8 cm por debajo del codo y sirve para armar piezas ligeras. Ahora se usará para trabajo de fuerza. ¿Qué arreglo tiene sentido?',
+          options: ['Una tarima de 8 cm bajo los pies', 'Una tabla de 8 cm sobre la mesa', 'Dejarla igual, porque ya está bajo el codo'],
           answer: 0,
-          explain: 'El momento mecánico sobre la articulación lumbar L5/S1 es proporcional al brazo de palanca horizontal H. Al reducir H de 50 cm a 25 cm, HM = 25 / H pasa de 0.50 a 1.00, duplicando RWL = 23 × HM × VM × FM.'
-        }
+          explain: 'La tarima sube el codo y deja la mesa 16 cm por debajo, dentro del rango de fuerza (12 a 22 cm). La tabla la dejaría a la altura del codo.',
+        },
+        {
+          id: 'c06_q3_mitad',
+          q: 'Una tarea tiene un índice de riesgo de 2. ¿Cuál de estos cambios lo lleva a 1?',
+          options: ['Bajar el ritmo de 4 a 2 por minuto', 'Bajar la mesa de 110 a 80 cm', 'Acercar la carga de 60 a 30 cm'],
+          answer: 2,
+          explain: 'A la mitad de distancia, el límite se duplica y el índice se divide entre 2. El ritmo pasaría su factor de 0.84 a 0.91 y la mesa de 0.90 a 0.99: ayudan, pero poco.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Superficie regulable',
-          role: 'Tablero y faldón que suben o bajan entre 75 y 115 cm para alinear el plano con el tipo de tarea.',
+          name: 'Mesa regulable',
+          role: 'Sube o baja entre 75 y 115 cm para quedar a la altura que pide cada tarea.',
           focus: (st, uiRef) => {
-            const e = computeErgo(st);
             uiRef.camTo(38, 36);
-            uiRef.flash(`Mesa a ${e.altura} cm · Óptimo ${e.task.short}: ${e.task.min}–${e.task.max} cm`);
+            uiRef.flash(`Mesa a ${caseState(st).altura_cm} cm del piso`);
           }
         },
         {
           badge: '02',
-          name: 'Actuador y columnas',
-          role: '4 patas telescópicas sincronizadas por motor, barra de torsión y husillos roscados visibles en Rayos X.',
-          focus: (st, uiRef) => {
+          name: 'Motor y columnas',
+          role: 'Un motor gira cuatro tornillos largos a la vez, y así las cuatro patas suben parejas.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(132, 34);
             uiRef.setXR(true);
-            uiRef.flash(`Husillos elevadores sincronizados · V = ${st.altura_cm} cm`);
+            uiRef.flash('Cuatro tornillos elevan la mesa');
           }
         },
         {
           badge: '03',
-          name: 'Arcos de alcance Barnes',
-          role: 'Zonas proyectadas sobre el tablero: Normal (≤ 35 cm, verde) y Máximo (≤ 55 cm, ocre).',
-          focus: (st, uiRef) => {
-            const e = computeErgo(st);
+          name: 'Arcos sobre la mesa',
+          role: 'El arco verde (35 cm) se alcanza moviendo solo el antebrazo. El ocre (55 cm) pide estirar el brazo; más allá hay que inclinar el tronco.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(45, 54);
-            uiRef.flash(`Alcance H=${e.distH} cm → Zona ${e.zone}`);
+            uiRef.flash('Arcos de alcance: 35 y 55 cm');
           }
         },
         {
           badge: '04',
-          name: 'Bandejas y caja de carga H',
-          role: 'Se deslizan desde el borde frontal según dist_h; el tamaño y color de la caja reflejan peso y riesgo LI.',
+          name: 'Caja y bandejas',
+          role: 'La caja se acerca o se aleja del cuerpo. Su borde toma color según el riesgo: verde, amarillo o rojo.',
           focus: (st, uiRef) => {
-            const e = computeErgo(st);
+            const s = caseState(st);
             uiRef.camTo(62, 42);
-            uiRef.flash(`Carga ${e.peso} kg a H=${e.distH} cm · LI=${e.LI.toFixed(2)} (${e.riskLabel})`);
+            uiRef.flash(`Caja de ${s.peso_kg} kg a ${s.dist_h} cm del cuerpo`);
           }
         },
         {
           badge: '05',
-          name: 'Indicador antropométrico de codo',
-          role: 'Regla vertical lateral con marca fija de codo (102 cm) y banda verde dinámica para la tarea activa.',
-          focus: (st, uiRef) => {
-            const e = computeErgo(st);
+          name: 'Regla del codo',
+          role: 'La marca azul señala la altura del codo de esta persona, 102 cm. El cursor sigue la altura de la mesa.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(18, 32);
-            uiRef.flash(`Codo 102 cm · Rango ${e.task.short}: ${e.task.min}–${e.task.max} cm`);
+            uiRef.flash('Codo a 102 cm del piso');
           }
         },
       ],
@@ -1519,29 +1715,29 @@
       getSt: () => (ui ? ui.st : initState),
       B: SCENE_BOUNDS,
       inside: st => {
-        const e = computeErgo(st);
+        const e = viewErgo(st);
         const zTop = Z_FLOOR + e.altura;
         const xLoad = X_SPINE - e.distH;
         const hBox = boxHeightForWeight(e.peso);
         return [
-          { at: [84, 32, zTop], text: 'MESA REGULABLE', on: e.optOk },
-          { at: [81, 132, Math.min(62, zTop - 26)], text: 'HUSILLO ELEVADOR', on: true },
-          { at: [75, 105, zTop + 0.3], text: 'ARCO NORMAL 35cm', on: e.distH <= 35 },
-          { at: [xLoad, Y_C, zTop + hBox], text: 'CARGA H', on: e.LI > 1.0 },
+          { at: [81, 30, 48], text: 'MESA REGULABLE', on: e.optOk },
+          { at: [81, 132, Math.min(62, zTop - 26)], text: 'COLUMNA', on: true },
+          ...(isGuided(st) ? [] : [{ at: [75, 105, zTop + 0.3], text: 'ARCO NORMAL 35cm', on: e.distH <= 35 }]),
+          { at: [xLoad, Y_C, zTop + hBox], text: 'CAJA', on: !isGuided(st) && e.LI > 1.0 },
           { at: [POST_X, POST_Y, Z_FLOOR + ELBOW_CM], text: 'CODO 102cm', on: e.optOk },
         ];
       },
       surface: st => {
-        const e = computeErgo(st);
+        const e = viewErgo(st);
         const zTop = Z_FLOOR + e.altura;
         const xLoad = X_SPINE - e.distH;
         const hBox = boxHeightForWeight(e.peso);
         return [
-          { at: [84, 32, zTop], text: 'MESA REGULABLE', on: e.optOk },
-          { at: [81, 132, 38], text: 'HUSILLO ELEVADOR', on: false },
-          { at: [75, 105, zTop + 0.3], text: 'ARCO NORMAL 35cm', on: e.distH <= 35 || (st.reachPulse || 0) > 0.05 },
-          { at: [xLoad, Y_C, zTop + hBox], text: 'CARGA H', on: e.distH > 35 },
-          { at: [POST_X, POST_Y, Z_FLOOR + ELBOW_CM], text: 'CODO 102cm', on: true },
+          { at: [81, 30, 48], text: 'MESA REGULABLE', on: e.optOk },
+          { at: [81, 132, 38], text: 'COLUMNA', on: false },
+          ...(isGuided(st) ? [] : [{ at: [75, 105, zTop + 0.3], text: 'ARCO NORMAL 35cm', on: e.distH <= 35 || (st.reachPulse || 0) > 0.05 }]),
+          { at: [xLoad, Y_C, zTop + hBox], text: 'CAJA', on: !isGuided(st) && e.distH > 35 },
+          { at: [POST_X, POST_Y, Z_FLOOR + ELBOW_CM], text: 'CODO 102cm', on: false },
         ];
       },
     });
@@ -1550,7 +1746,7 @@
     if (extraContainer) {
       extraContainer.addEventListener('click', (ev) => {
         const btn = ev.target.closest('[data-task]');
-        if (!btn || !ui || !TASKS[btn.dataset.task]) return;
+        if (!btn || !ui || isGuided(ui.st) || !TASKS[btn.dataset.task]) return;
         ui.st.tarea = btn.dataset.task;
         ui.st.userInteracted = true;
         const nextT = getTask(ui.st);
@@ -1572,11 +1768,42 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const e = computeErgo(st);
         return `Tarea ${e.task.short} · V=${e.altura}cm · H=${e.distH}cm (${e.zone}) · RWL=${e.rwl.toFixed(1)}kg · LI=${e.LI.toFixed(2)} (${e.riskLabel})`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const { step, last, reveal } = st.cy;
+          const small = true;
+          if (step === 0) {
+            const h = reveal ? st.dist_h : last && last.x;
+            return [
+              { label: h ? `Límite a ${h} cm` : 'Límite', value: h ? `${f1(limiteA(h))} kg` : '—' },
+              { label: 'La caja pesa', value: '12 kg', small },
+            ];
+          }
+          if (step === 1) {
+            const v = reveal ? st : last && last.v;
+            return [
+              { label: v ? `Cajas a ${v.altF} cm` : 'Mover cajas', value: v ? postura('fuerza', v.altF).corto : '—', small },
+              { label: v ? `Soldar a ${v.altP} cm` : 'Soldar', value: v ? postura('precision', v.altP).corto : '—', small },
+            ];
+          }
+          if (step === 2) {
+            const g = cambioDe(reveal ? st.cambio : last ? last.x : 'nada');
+            return [
+              { label: 'Índice de riesgo', value: g.LI.toFixed(2) },
+              { label: 'Límite', value: `${f1(g.rwl)} kg`, small },
+            ];
+          }
+          const p = reveal ? st : last ? last.v : { dist_h: 55, frec_min: 5 };
+          return [
+            { label: 'Índice de riesgo', value: planDe(p.dist_h, p.frec_min).LI.toFixed(2) },
+            { label: 'Gasto', value: `$${fmtInt(costoPlan(p.dist_h, p.frec_min))}`, small },
+          ];
+        }
         const e = computeErgo(st);
         return [
           { label: 'ÍNDICE NIOSH (LI)', value: e.LI.toFixed(2) },
@@ -1641,10 +1868,11 @@
     });
 
     xrMount(() => ui, st => {
-      const e = computeErgo(st);
       if (st.xr <= 0.5) return '';
-      return `Rayos X activo: 4 husillos roscados y barra de torsión moviendo el banco a ${e.altura} cm · Vector palanca H = ${e.distH} cm (${e.zone}) · LI = ${e.LI.toFixed(2)} (${e.riskLabel}).`;
+      return 'Rayos X: se ven los tornillos que suben la mesa y la distancia H entre la espalda y la caja.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui);
 
     if (window.__lab) window.__lab.sync();
   })();
