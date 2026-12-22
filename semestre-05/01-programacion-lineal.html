@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Programación Lineal, Región Factible y Precio Sombra — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .lp-extra-head {
       display: flex;
@@ -96,6 +97,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -381,6 +383,62 @@
       };
     }
 
+    /* ---------- Ciclo guiado (shared/lab-cycle.js) ----------
+       Mientras no se resuelve el experimento, la escena no marca el óptimo ni los precios sombra. */
+    const { guided: isGuided, narrow: isNarrow } = LabCycle;
+    const money = v => `${v < -0.5 ? '−' : ''}$${Math.abs(Math.round(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+    const usoDe = (x1, x2) => [2 * x1 + x2, x1 + 2 * x2, x1 + x2];
+    const BASE = { c1: 40, c2: 60, b1: 36, b2: 32, b3: 21 };
+    const mejor = o => { const g = solveLP({ ...BASE, ...o }); return { v: Math.round(g.opt[0]), b: Math.round(g.opt[1]), z: g.optZ }; };
+
+    // Paso 3: ampliaciones que cuestan lo mismo. La válvula deja $50 y hay 40 h de CNC.
+    const TALLER3 = { c1: 50, b1: 40 };
+    const AMPLIA = {
+      nada: { corto: 'nada', frase: 'Sin ampliar', set: {} },
+      cnc: { corto: 'CNC', frase: 'Con 3 h más de CNC', set: { b1: 43 } },
+      acero: { corto: 'acero', frase: 'Con 3 kg más de acero', set: { b3: 24 } },
+      ensamble: { corto: 'ensamble', frase: 'Con 3 h más de ensamble', set: { b2: 35 } },
+      todo: { corto: 'los tres', frase: 'Con una unidad más de cada recurso', set: { b1: 41, b2: 33, b3: 22 } },
+    };
+    const mejorCon = a => mejor({ ...TALLER3, ...AMPLIA[a].set });
+    // Paso 4: horas extra de ensamble a $12
+    const COSTO_H = 12;
+    const mejorExtra = h => { const g = mejor({ b2: 32 + h }); return { ...g, sube: g.z - 1060, neto: g.z - 1060 - COSTO_H * h }; };
+
+    /* Lo que se dibuja: en libre es el modelo completo; en los pasos, el plan de la última prueba */
+    function viewLP(st) {
+      if (!isGuided(st)) return solveLP(st);
+      const { step, last, reveal } = st.cy;
+      let caso, plan, medido;
+      if (step === 0) {
+        caso = BASE;
+        plan = [st.x1, st.x2];
+        medido = reveal ? plan : last ? [last.v.x1, last.v.x2] : [0, 16];
+      } else {
+        const v = reveal ? st : last && last.v;
+        let r;
+        if (step === 1) { caso = { ...BASE, c1: st.c1 }; r = mejor({ c1: v ? v.c1 : 40 }); }
+        else if (step === 2) { caso = { ...BASE, ...TALLER3, ...AMPLIA[st.amp].set }; r = mejorCon(v ? v.amp : 'nada'); }
+        else { caso = { ...BASE, b2: 32 + st.extra }; r = mejorExtra(v ? v.extra : 0); }
+        plan = medido = [r.v, r.b];
+      }
+      const lp = solveLP(caso);
+      const uso = usoDe(...medido);
+      return {
+        ...lp,
+        guided: true,
+        veil: !reveal,
+        sel: plan,
+        selZ: lp.c1 * plan[0] + lp.c2 * plan[1],
+        selUsed: uso,
+        fuera: usoDe(...plan).some((u, i) => u > lp.bs[i] + 1e-6),
+        isAtOpt: reveal && Math.hypot(plan[0] - lp.opt[0], plan[1] - lp.opt[1]) < 1e-5,
+        ...(reveal ? {} : { lambdas: [0, 0, 0], maxLambda: 0, maxLambdaIdx: -1 }),
+      };
+    }
+    // Altura del techo del prisma: plano mientras no se resuelve el paso, para no señalar el mejor plan
+    const roofZ = lp => (x1, x2) => lp.veil ? Z_PLATE + 11 : Z_PLATE + 5.0 + (12.5 / Math.max(1060, lp.optZ)) * (lp.c1 * x1 + lp.c2 * x2);
+
     function hasSlackWaste(st, lp) {
       return (
         (st.b1 > 36 && lp.slacks[0] > 2.0) ||
@@ -397,6 +455,7 @@
     }
 
     function currentMarkerPos(st, lp) {
+      if (lp.guided) return lp.sel;
       if (st.markerAnim && isFinite(st.markerX1) && isFinite(st.markerX2)) {
         return [st.markerX1, st.markerX2];
       }
@@ -493,8 +552,9 @@
       const isBottleneck = slackOpt < 0.05 && lambda > 1e-4;
       const isTightZero = slackOpt < 0.05 && lambda <= 1e-4;
 
-      const coreMat = isBottleneck ? M_NECK : (isTightZero ? M_AMBER : M_SLACK);
-      const beaconCol = isBottleneck ? '#e2483d' : (isTightZero ? '#f4b829' : '#5a9a79');
+      const sePasa = used > cap + 1e-6, lleno = used > cap - 0.05;
+      const coreMat = lp.guided ? (sePasa || (!lp.veil && lleno) ? M_NECK : lp.veil ? M_AMBER : M_SLACK) : isBottleneck ? M_NECK : (isTightZero ? M_AMBER : M_SLACK);
+      const beaconCol = lp.guided ? (sePasa || (!lp.veil && lleno) ? '#e2483d' : lp.veil ? '#b4bdc0' : '#5a9a79') : isBottleneck ? '#e2483d' : (isTightZero ? '#f4b829' : '#5a9a79');
       const beaconMat = matOf(beaconCol);
 
       const x0 = 14, x1 = 28;
@@ -626,7 +686,7 @@
         g += floorAxisLabel([x1 - 2.4, OY_LP + SP_LP * 12.5, z1 + 0.06], [0, 1, 0], [-1, 0, 0], 'x2 (Bombas)');
         // Rótulo lateral en el canto frontal (+y) de la placa
         if (vis([0, 1, 0])) {
-          g += txY(OX_LP + SP_LP * 12.5, y1 + 0.16, 4.7, 'PLANO FACTIBLE (x1, x2)', 2.15, INK, 800);
+          g += txY(OX_LP + SP_LP * 12.5, y1 + 0.16, 4.7, lp.guided ? 'PLANES POSIBLES' : 'PLANO FACTIBLE (x1, x2)', 2.15, INK, 800);
         }
         return g;
       };
@@ -642,7 +702,7 @@
             ins += rod([38, yEntry, 4.8], [ox, oy, 4.8], 0.72, M_NECK, toneI, 0.65, 0.72, 10);
           }
         }
-        ins += rod([ox, oy, 4.8], [ox, oy, 6.2], 0.9, M_AMBER, toneI, 0.7, 0.9, 12);
+        if (!lp.veil) ins += rod([ox, oy, 4.8], [ox, oy, 6.2], 0.9, M_AMBER, toneI, 0.7, 0.9, 12);
         return ins;
       };
 
@@ -670,8 +730,8 @@
       if (nV < 3) return null;
 
       // Escala vertical suave: garantiza que dot(n_roof, CAM_V) > 0 en todo el rango de parámetros
-      const zScale = 12.5 / Math.max(1060, lp.optZ);
-      const zRoof = (x1, x2) => Z_PLATE + 5.0 + zScale * (lp.c1 * x1 + lp.c2 * x2);
+      const zScale = lp.veil ? 0 : 12.5 / Math.max(1060, lp.optZ);
+      const zRoof = roofZ(lp);
 
       const botPts = verts.map(([x1, x2]) => [...lpToXY(x1, x2), Z_PLATE]);
       const topPts = verts.map(([x1, x2]) => [...lpToXY(x1, x2), zRoof(x1, x2)]);
@@ -725,7 +785,7 @@
         if (!roofVis) return '';
         let rf = shape(topPts, tone(nRoof, M_ROOF), 1.05);
         // Líneas de nivel de isoutilidad sobre el techo (30%, 60% y Z del vértice actual)
-        const isoLevels = [0.35 * lp.optZ, 0.70 * lp.optZ, lp.selZ];
+        const isoLevels = lp.veil ? [] : [0.35 * lp.optZ, 0.70 * lp.optZ, lp.selZ];
         let isoSvg = '';
         for (let li = 0; li < isoLevels.length; li++) {
           const zVal = isoLevels[li];
@@ -754,7 +814,7 @@
         // Puntos de vértices sobre la superficie del techo y anillo ★ en el óptimo
         for (let i = 0; i < nV; i++) {
           const tp = P(...topPts[i]);
-          const isOpt = i === lp.optIdx;
+          const isOpt = !lp.veil && i === lp.optIdx;
           rf += `<circle cx="${f(tp[0])}" cy="${f(tp[1])}" r="${isOpt ? 2.6 : 1.7}" fill="${isOpt ? '#f4b829' : '#231e16'}" stroke="#fbf9f3" stroke-width="0.7"/>`;
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${rf}</g>` : rf;
@@ -801,6 +861,8 @@
           }
         }
 
+        if (lp.veil) return ins + byDepth(internalParts);
+
         // 3) Columna vertical luminosa en el vértice óptimo ★
         internalParts.push({
           box: [[ox - 1.4, oy - 1.4, Z_PLATE], [ox + 1.4, oy + 1.4, oz + 1.2]],
@@ -825,18 +887,18 @@
       const renderMarker = () => {
         const [mx1, mx2] = currentMarkerPos(st, lp);
         const [mx, my] = lpToXY(mx1, mx2);
-        const mz = zRoof(mx1, mx2);
+        const mz = lp.fuera ? Z_PLATE : zRoof(mx1, mx2);
         const ringPts = [];
         for (let i = 0; i < 20; i++) {
           const ang = (i / 20) * 2 * Math.PI;
           const rx1 = mx1 + 1.65 * Math.cos(ang);
           const rx2 = mx2 + 1.65 * Math.sin(ang);
           const [px, py] = lpToXY(rx1, rx2);
-          ringPts.push([px, py, zRoof(rx1, rx2) + 0.12]);
+          ringPts.push([px, py, (lp.fuera ? Z_PLATE : zRoof(rx1, rx2)) + 0.12]);
         }
-        const beaconMat = lp.isAtOpt ? M_AMBER : M_NECK;
-        const capMat = lp.isAtOpt ? M_SLACK : M_NECK;
-        let mk = `<path d="${pd(ringPts)}" fill="${lp.isAtOpt ? '#f4b829' : '#e2483d'}" fill-opacity="0.28" stroke="${INK}" stroke-width="0.8"/>`;
+        const beaconMat = lp.guided || lp.isAtOpt ? M_AMBER : M_NECK;
+        const capMat = lp.isAtOpt ? M_SLACK : lp.guided ? M_AMBER : M_NECK;
+        let mk = `<path d="${pd(ringPts)}" fill="${lp.guided || lp.isAtOpt ? '#f4b829' : '#e2483d'}" fill-opacity="0.28" stroke="${INK}" stroke-width="0.8"/>`;
         mk += cyl(mx, my, mz, mz + 2.0, 2.5, DARK, toneI, 0.9, 18);
         mk += cyl(mx, my, mz + 2.0, mz + 8.2, 1.25, beaconMat, toneI, 0.85, 16);
         mk += cyl(mx, my, mz + 8.2, mz + 10.6, 2.1, capMat, toneI, 0.9, 16);
@@ -850,17 +912,26 @@
       const minY = Math.min(...botPts.map(p => p[1]));
       const maxY = Math.max(...botPts.map(p => p[1]));
 
+      // Un plan que no cabe queda fuera del prisma: se dibuja detrás si esa pared no mira a la cámara
+      let detras = false;
+      if (lp.fuera) {
+        const roto = RES_META.filter(rm => rm.a1 * lp.sel[0] + rm.a2 * lp.sel[1] > lp.bs[rm.idx] + 1e-6);
+        detras = roto.every(rm => !vis(norm([rm.a1, rm.a2, 0])));
+      }
+      const mkAtras = detras ? renderMarker() : '';
+      const mkFrente = detras ? '' : renderMarker();
+
       let s = '';
       if (k <= 0.02) {
-        s = nearSides(0.95) + roofSurface(1) + hullInk([...botPts, ...topPts], 1.85) + renderMarker();
+        s = mkAtras + nearSides(0.95) + roofSurface(1) + hullInk([...botPts, ...topPts], 1.85) + mkFrente;
       } else {
         const nearA = 1 - 0.72 * k;
-        s = `<g opacity="${f(0.42 * k)}">${farSides()}</g>`
+        s = mkAtras + `<g opacity="${f(0.42 * k)}">${farSides()}</g>`
           + `<g opacity="${f(k)}">${renderInternalXR()}</g>`
           + `<g opacity="${f(nearA)}">${nearSides(0.85)}</g>`
           + roofSurface(nearA)
           + hullInk([...botPts, ...topPts], 1.85)
-          + renderMarker();
+          + mkFrente;
       }
 
       return {
@@ -952,7 +1023,7 @@
 
     /* ---------- Escena 3D completa ---------- */
     function makeScene(st, palMat) {
-      const lp = solveLP(st);
+      const lp = viewLP(st);
       const k = ease(st.xr || 0);
 
       let s = '';
@@ -969,11 +1040,11 @@
       }
       // Placa + prisma central
       shItems.push([[38, 16, 4], [98, 76, 6]]);
-      const zScale = 12.5 / Math.max(1060, lp.optZ);
+      const zRoof = roofZ(lp);
       const prismShPts = [];
       for (const [vx1, vx2] of lp.vertices) {
         const [px, py] = lpToXY(vx1, vx2);
-        const pz = Z_PLATE + 5.0 + zScale * (lp.c1 * vx1 + lp.c2 * vx2);
+        const pz = zRoof(vx1, vx2);
         prismShPts.push([px, py, Z_PLATE], [px, py, pz]);
       }
       if (prismShPts.length) shItems.push(prismShPts);
@@ -1336,7 +1407,10 @@
       prevB: { b1: 36, b2: 32, b3: 21 },
       markerAnim: null,
       markerX1: 10,
-      markerX2: 11
+      markerX2: 11,
+      x1: 0, x2: 16,   // paso 1: plan que elige el estudiante
+      amp: 'nada',     // paso 3
+      extra: 0         // paso 4
     };
 
     function handleCapacitySliderChange(st, changedKey) {
@@ -1378,14 +1452,115 @@
 
     let ui = null;
 
+    /* ---------- Gráficas de los pasos guiados: solo lo que el estudiante ya probó ---------- */
+    const uniq = (trials, key) => [...new Map(trials.map(t => [key(t), t])).values()];
+    const OKC = '#2f8f5b', BADC = '#cf5038', INKC = '#231e16', GRAYC = '#857d6e';
+    function guidedChart(st) {
+      const { step, trials, reveal, last } = st.cy;
+      if (step === 0) {
+        const cabe = (a, b) => usoDe(a, b).every((u, i) => u <= [36, 32, 21][i]);
+        const planes = reveal ? [{ a: st.x1, b: st.x2, strong: true }] : uniq(trials, t => `${t.v.x1}|${t.v.x2}`).map(t => ({ a: t.v.x1, b: t.v.x2, strong: t.v.x1 === last.v.x1 && t.v.x2 === last.v.x2 }));
+        return LabCycle.chart({
+          title: 'Planes que probaste y los tres límites',
+          x: { min: 0, max: 21, ticks: [0, 5, 10, 15, 20], label: isNarrow() ? '' : 'válvulas al día' },
+          y: { min: 0, max: 22, ticks: [0, 5, 10, 15, 20], fmt: v => `${v} bom.` },
+          series: [
+            { color: '#1d4f91', points: [[7, 22], [18, 0]] },
+            { color: '#b5472f', points: [[0, 16], [21, 5.5]] },
+            { color: '#2f7a55', points: [[0, 21], [21, 0]] },
+            ...(reveal ? [{ color: '#d6972c', dash: true, points: [[0, 1060 / 60], [21, 220 / 60]] }] : []),
+          ],
+          dots: [
+            ...(planes.some(p => p.a === 0 && p.b === 16) ? [] : [{ x: 0, y: 16, color: GRAYC, text: isNarrow() || reveal ? '' : 'hoy' }]),
+            ...planes.map(p => ({ x: p.a, y: p.b, color: cabe(p.a, p.b) ? INKC : BADC, strong: p.strong, text: reveal ? '' : cabe(p.a, p.b) ? money(40 * p.a + 60 * p.b) : 'no cabe' })),
+            ...(reveal ? [{ x: 10, y: 11, color: '#f4b829', strong: true, text: 'mejor: $1,060' }] : []),
+          ],
+          legend: [{ name: 'CNC', color: '#1d4f91' }, { name: 'ensamble', color: '#b5472f' }, { name: 'acero', color: '#2f7a55' }, ...(reveal ? [{ name: 'planes de $1,060', color: '#d6972c' }] : [])],
+        });
+      }
+      if (step === 1) {
+        const pts = reveal ? [{ c: st.c1, strong: true }] : [{ c: 40 }, ...uniq(trials, t => t.x).filter(t => t.x !== 40).map(t => ({ c: t.x, strong: t.x === last.x }))];
+        const esHoy = c => mejor({ c1: c }).v === 10;
+        return LabCycle.chart({
+          title: 'Ganancia del mejor plan en cada prueba',
+          x: { min: 34, max: 102, ticks: [40, 50, 60, 70, 80, 90, 100], label: isNarrow() ? '' : '$ que deja cada válvula' },
+          y: { min: 800, max: 2000, ticks: [800, 1200, 1600, 2000], fmt: money },
+          series: reveal ? [
+            { color: GRAYC, points: [[40, 1060], [100, 1660]] },
+            { color: '#3b74b8', points: [[40, 960], [100, 1860]] },
+          ] : [],
+          dots: pts.map(p => ({ x: p.c, y: mejor({ c1: p.c }).z, color: esHoy(p.c) ? GRAYC : '#3b74b8', strong: p.strong, text: `${mejor({ c1: p.c }).v} y ${mejor({ c1: p.c }).b}` })),
+          legend: reveal
+            ? [{ name: '10 válvulas y 11 bombas', color: GRAYC }, { name: '15 y 6', color: '#3b74b8' }]
+            : [{ name: 'plan de hoy', color: GRAYC }, { name: 'otro plan', color: '#3b74b8' }],
+        });
+      }
+      if (step === 2) {
+        const keys = Object.keys(AMPLIA).slice(1);
+        const seen = reveal ? keys : uniq(trials, t => t.x).map(t => t.x).filter(k => k !== 'nada');
+        const sube = k => mejorCon(k).z - 1160;
+        return LabCycle.chart({
+          title: 'Cuánto sube la ganancia con cada ampliación',
+          x: { min: -0.6, max: 3.6, ticks: keys.map((k, i) => [i, AMPLIA[k].corto]) },
+          y: { min: 0, max: 150, ticks: [0, 50, 100, 150], fmt: money },
+          series: seen.map(k => ({ color: k === st.amp && reveal ? '#f4b829' : '#b9b2a2', width: 28, points: [[keys.indexOf(k), 0], [keys.indexOf(k), sube(k)]] })),
+          dots: seen.map(k => ({ x: keys.indexOf(k), y: sube(k), color: INKC, text: money(sube(k)) })),
+          legend: [],
+        });
+      }
+      const seen = reveal ? [{ h: st.extra, strong: true }] : uniq(trials, t => t.x).map(t => ({ h: t.x, strong: t.x === last.x }));
+      return LabCycle.chart({
+        title: 'Lo que queda después de pagar las horas',
+        x: { min: 0, max: 21, ticks: [0, 5, 10, 15, 20], label: isNarrow() ? '' : 'horas extra compradas' },
+        y: { min: -60, max: 120, ticks: [-40, 0, 40, 80, 120], fmt: money },
+        hline: [{ at: 0, color: GRAYC }],
+        series: reveal ? [{ color: '#3b74b8', points: Array.from({ length: 21 }, (_, h) => [h, mejorExtra(h).neto]) }] : [],
+        dots: seen.map(p => ({ x: p.h, y: mejorExtra(p.h).neto, color: mejorExtra(p.h).neto < 0 ? BADC : INKC, strong: p.strong, text: money(mejorExtra(p.h).neto) })),
+        legend: [],
+      });
+    }
+
+    /* Frases de resultado de cada paso */
+    const listar = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} y ${a[a.length - 1]}`;
+    const REC = ['h de CNC', 'h de ensamble', 'kg de acero'];
+    function planLine(a, b) {
+      const dif = usoDe(a, b).map((u, i) => [36, 32, 21][i] - u);
+      const falta = dif.map((d, i) => (d < 0 ? `${-d} ${REC[i]}` : '')).filter(Boolean);
+      if (falta.length) return `<strong>${a} válvulas y ${b} bombas</strong> no caben en el día: faltan ${listar(falta)}.`;
+      const sobra = dif.map((d, i) => (d > 0 ? `${d} ${REC[i]}` : '')).filter(Boolean);
+      return `<strong>${a} válvulas y ${b} bombas</strong> ganan <strong>${money(40 * a + 60 * b)}</strong>. Sin usar: ${listar(sobra)}.`;
+    }
+    const margenLine = c => {
+      const g = mejor({ c1: c });
+      return c === 60
+        ? 'Con <strong>$60</strong> por válvula empatan dos planes: 10 válvulas y 11 bombas, o 15 y 6. Los dos ganan $1,260.'
+        : `Con <strong>$${c}</strong> por válvula, el mejor plan es <strong>${g.v} válvulas y ${g.b} bombas</strong> y gana ${money(g.z)}.`;
+    };
+    const ampliaLine = a => {
+      const g = mejorCon(a);
+      return `${AMPLIA[a].frase}, el mejor plan es ${g.v} válvulas y ${g.b} bombas. Gana <strong>${money(g.z)}</strong>, ${g.z - 1160 > 0.5 ? `${money(g.z - 1160)} más que hoy` : 'lo mismo que hoy'}.`;
+    };
+    const extraLine = h => {
+      const g = mejorExtra(h);
+      return `Con <strong>${h} h extra</strong> la ganancia sube ${money(g.sube)} y pagas ${money(COSTO_H * h)}. Te ${g.neto < 0 ? 'faltan' : 'quedan'} <strong>${money(Math.abs(g.neto))}</strong>.`;
+    };
+    const loadCase = (st, extra) => {
+      markerAnimId++;
+      Object.assign(st, BASE, {
+        prevB: { b1: 36, b2: 32, b3: 21 }, followOpt: true, selIdx: 3, addedBottleneck: 0,
+        visitedKeys: ['10.00,11.00'], verticesVisited: 1, markerAnim: null, markerX1: 10, markerX2: 11,
+        x1: 0, x2: 16, amp: 'nada', extra: 0,
+      }, extra);
+    };
+
     /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
     mountLab({
       id: 's5_01_pl',
       semester: 'Semestre 5 · Investigación de Operaciones I',
       stepLabel: 'Pieza 1 de 3',
       title: 'Programación Lineal, Región Factible y Precio Sombra',
-      subtitle: 'Encuentra la mezcla óptima en los vértices del polígono factible y descubre cuánto vale cada unidad adicional de un recurso cuello.',
-      intuition: 'Cuando tus máquinas y materiales están acotados, el máximo beneficio siempre vive en una esquina (vértice) donde chocan los recursos. Un recurso con holgura sobrante tiene precio sombra $0; solo pagarías por ampliar el recurso saturado que frena la utilidad.',
+      subtitle: 'Reparte horas y material entre dos productos y descubre cuánto vale conseguir un poco más.',
+      cycle: true,
       prev: { label: 'Pieza 6 · Ergonomía de Puesto', href: '../semestre-03-04/03-ergonomia-puesto.html' },
       next: { label: 'Pieza 8 · Transporte y Asignación', href: '02-transporte-asignacion.html' },
       getUI: () => ui,
@@ -1428,135 +1603,179 @@
         }
       ],
 
+      freeSetup: st => loadCase(st),
+
       lessons: [
         {
-          id: 'l1_vertices',
-          title: 'Teorema fundamental: el óptimo vive en un vértice',
-          summary: 'Al ser Z = c₁x₁ + c₂x₂ lineal sobre un polígono convexo, el máximo siempre ocurre en una esquina.',
-          body: `
-            <p>La recta de isoutilidad <code>c₁x₁ + c₂x₂ = Z</code> avanza en dirección del gradiente <code>∇Z = (c₁, c₂)</code> hasta tocar el último punto dentro del polígono factible.</p>
-            <p>Como el límite del polígono está formado por tramos rectos, el último contacto siempre incluye al menos una esquina (vértice) donde chocan dos restricciones.</p>
-          `,
-          buttonLabel: 'Iniciar recorrido desde origen (0, 0)',
-          apply: (st, uiRef) => {
-            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
-            st.prevB = { b1: 36, b2: 32, b3: 21 };
-            st.followOpt = false;
-            st.selIdx = 0;
-            const lp = solveLP(st);
-            st.visitedKeys = [vtxKey(lp.vertices[0])];
-            st.verticesVisited = 1;
-            animateMarker(st, currentMarkerPos(st, lp), lp.vertices[0], uiRef);
+          id: 'c07_mezcla',
+          title: '¿Qué mezcla gana más?',
+          story: '<p>Un taller hace válvulas y bombas. Cada <strong>válvula deja $40</strong> y usa 2 h de CNC (una máquina de corte), 1 h de ensamble y 1 kg de acero. Cada <strong>bomba deja $60</strong> y usa 1 h de CNC, 2 h de ensamble y 1 kg de acero. Hoy hace solo bombas: 16 al día, $960.</p>',
+          setup: st => loadCase(st),
+          data: [['CNC', '36 h al día'], ['Ensamble', '32 h'], ['Acero', '21 kg']],
+          control: [
+            { key: 'x1', label: 'Válvulas al día', min: 0, max: 18, step: 1, format: v => `${v}` },
+            { key: 'x2', label: 'Bombas al día', min: 0, max: 16, step: 1, format: v => `${v}` },
+          ],
+          predict: {
+            q: 'La bomba deja más dinero por pieza. ¿Algún plan gana más que hacer solo bombas?',
+            options: ['No, solo bombas es lo mejor', 'Sí, hacer solo válvulas', 'Sí, una mezcla de las dos'],
+            actual: 'Una mezcla gana más. Solo bombas llega a $960, solo válvulas a $720 y la mejor mezcla a $1,060.',
           },
-          challengeTitle: 'Reto 1 · Explora vértices y alcanza el óptimo',
-          challengeText: 'Recorre al menos <strong>2 vértices distintos adicionales</strong> (sumando <code>≥ 3</code> visitados) con <strong>Recorrer vértices (Simplex)</strong> o clic en el plano 2D, y ubica la mezcla en el vértice óptimo <code>★</code>.',
-          check: st => {
-            const lp = solveLP(st);
-            return (st.verticesVisited || 0) >= 3 && lp.isAtOpt;
+          goal: 'Encuentra un plan que quepa en el día y gane $1,020 o más.',
+          trial: {
+            label: 'Calcular el plan',
+            max: 6,
+            out: 'Mira qué quedó sin usar en cada plan. Si sobra de los tres recursos, cabe más producción; si uno se agota, cambia un producto por el otro.',
+            start: 'Elige cuántas válvulas y cuántas bombas hacer, y calcula el plan.',
+            run: st => { const z = 40 * st.x1 + 60 * st.x2, cabe = usoDe(st.x1, st.x2).every((u, i) => u <= [36, 32, 21][i]); return { z, cabe, hit: cabe && z >= 1020 }; },
+            ok: t => t.hit,
+            text: t => planLine(t.v.x1, t.v.x2),
+            live: st => planLine(st.x1, st.x2),
           },
-          feedback: st => {
-            const lp = solveLP(st);
-            return `Vértices visitados: ${st.verticesVisited || 0}/3 · Actual: (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) Z=$${Math.round(lp.selZ)} ${lp.isAtOpt ? '★ Óptimo' : `(Z*=$${Math.round(lp.optZ)})`}`;
-          }
+          explain: {
+            q: 'La bomba deja más dinero por pieza. ¿Por qué hacer solo bombas no es lo mejor?',
+            options: [
+              { t: 'Las válvulas dejan más dinero por hora', why: 'Por hora de ensamble sí, pero hacer solo válvulas gana $720. Mira qué queda sin usar en cada plan.' },
+              { t: 'No se pueden vender más de 16 bombas', why: 'El límite no viene de las ventas. Calcula cuántas horas de ensamble piden 16 bombas.' },
+              { t: 'Se agota el ensamble y sobra lo demás', ok: true },
+            ],
+            concept: '<p>El mejor plan se encuentra en una esquina de la zona de planes posibles. Aquí es 10 válvulas y 11 bombas, donde se agotan el ensamble y el acero a la vez.</p><p class="cy-formula">Z = 40 · x₁ + 60 · x₂</p><p>Z es la ganancia, x₁ las válvulas y x₂ las bombas. Buscar el mayor Z sin pasar los límites se llama <strong>programación lineal</strong>.</p>',
+          },
+          apply: [
+            { q: 'Una panadería tiene 14 h de horno y 10 kg de harina. Una torta usa 2 h y 1 kg y deja $30. Una bandeja de pan usa 1 h y 1 kg y deja $20. ¿Cuál es la mayor ganancia posible?', unit: '$', answer: 240, tol: 4, hint: 'Compara tres planes: solo tortas, solo pan, y la mezcla que agota el horno y la harina.', solution: 'Solo tortas: 7, $210. Solo pan: 10, $200. Con 4 tortas y 6 bandejas se agota todo: $240.' },
+            { q: 'Un carpintero tiene 18 h y 10 tableros. Una mesa usa 3 h y 1 tablero y deja $50. Una silla usa 1 h y 1 tablero y deja $30. ¿Cuál es la mayor ganancia posible?', unit: '$', answer: 380, tol: 7, hint: 'Compara tres planes: solo mesas, solo sillas, y la mezcla que agota las horas y los tableros.', solution: 'Solo mesas: 6, $300. Solo sillas: 10, $300. Con 4 mesas y 6 sillas se agota todo: $380.' },
+            { q: 'Un taller de costura tiene 32 m de tela y 10 h. Un abrigo usa 4 m y 1 h y deja $45. Una camisa usa 2 m y 1 h y deja $25. ¿Cuál es la mayor ganancia posible?', unit: '$', answer: 370, tol: 7, hint: 'Compara tres planes: solo abrigos, solo camisas, y la mezcla que agota la tela y las horas.', solution: 'Solo abrigos: 8, $360. Solo camisas: 10, $250. Con 6 abrigos y 4 camisas se agota todo: $370.' },
+          ],
         },
         {
-          id: 'l2_margenes',
-          title: 'Sensibilidad a márgenes (c₁, c₂)',
-          summary: 'Cambiar la pendiente −c₁/c₂ rota la recta de isoutilidad y puede saltar el óptimo a otro vértice.',
-          body: `
-            <p>En el caso base (<code>c₁=$40</code>, <code>c₂=$60</code>), cada Bomba rinde más que una Válvula y la mezcla óptima favorece Bombas en <code>(10, 11)</code>.</p>
-            <p>Si el precio de mercado de las Válvulas sube hasta superar al de Bombas, el vector <code>∇Z</code> se inclina hacia <code>x₁</code> y el techo del prisma gira hacia el vértice rico en Válvulas.</p>
-          `,
-          buttonLabel: 'Cargar caso base (c₁=$40, c₂=$60)',
-          apply: (st, uiRef) => {
-            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
-            st.prevB = { b1: 36, b2: 32, b3: 21 };
-            st.followOpt = true;
-            const lp = solveLP(st);
-            st.selIdx = lp.optIdx;
-            animateMarker(st, currentMarkerPos(st, lp), lp.opt, uiRef);
+          id: 'c07_margen',
+          title: '¿Cuándo cambia el plan?',
+          story: '<p>El mismo taller ya usa su mejor plan: <strong>10 válvulas y 11 bombas</strong>. Un cliente ofrece pagar más por las válvulas, que hoy dejan $40. Las bombas siguen en $60. Cambiar el plan obliga a reorganizar los turnos, así que solo conviene si de verdad gana más.</p>',
+          setup: st => loadCase(st),
+          data: [['Bomba', 'deja $60'], ['Válvula hoy', 'deja $40'], ['Plan de hoy', '10 válvulas y 11 bombas']],
+          control: { key: 'c1', label: 'Lo que deja cada válvula', min: 40, max: 100, step: 1, format: v => `$${v}` },
+          predict: {
+            q: 'Si la válvula pasa de dejar $40 a dejar $50, ¿qué plan gana más?',
+            options: ['Uno con más válvulas', 'El mismo de hoy', 'Uno solo con válvulas'],
+            actual: 'El mismo de hoy: 10 válvulas y 11 bombas. Otro plan empieza a convenir cuando la válvula deja más de $60.',
           },
-          challengeTitle: 'Reto 2 · Rota la mezcla óptima hacia Válvulas',
-          challengeText: 'Sube el margen de Válvulas a <strong><code>c₁ ≥ $80/u</code></strong> (por encima de <code>c₂</code>) y verifica en el óptimo que la producción óptima rota hacia <strong><code>x₁* &gt; x₂*</code></strong>.',
-          check: st => {
-            const lp = solveLP(st);
-            return st.c1 >= 80 && st.c1 > st.c2 && lp.opt[0] > lp.opt[1] && lp.isAtOpt;
+          goal: 'Encuentra desde qué ganancia por válvula conviene otro plan. Puedes pasarte por $3.',
+          trial: {
+            label: 'Buscar el mejor plan',
+            max: 5,
+            out: 'Si el mejor plan sigue siendo el de hoy, sube más. Si ya cambió, prueba un valor menor entre los dos.',
+            start: 'Elige cuánto deja cada válvula y busca el mejor plan con ese valor.',
+            run: st => ({ v: mejor({ c1: st.c1 }).v, hit: st.c1 >= 60 && st.c1 <= 63 }),
+            ok: t => t.hit,
+            text: t => `${margenLine(t.x)} ${t.x < 60 ? 'Es el plan de hoy.' : t.hit ? '' : 'El plan ya cambió, pero pudo cambiar antes.'}`,
+            live: st => margenLine(st.c1),
           },
-          feedback: st => {
-            const lp = solveLP(st);
-            return `c₁=$${st.c1}/u (req. ≥$80) vs c₂=$${st.c2}/u · Óptimo: (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) ${lp.opt[0] > lp.opt[1] ? '→ x₁* > x₂* ✓' : '→ aún x₁* ≤ x₂*'}`;
-          }
+          explain: {
+            q: 'La válvula pasó de $40 a $59 y el mejor plan no se movió. ¿Por qué?',
+            options: [
+              { t: 'Una válvula más quita una bomba de $60', ok: true },
+              { t: 'En el taller no caben más de 10 válvulas', why: 'Sí caben: el plan que gana después tiene 15. Piensa qué hay que dejar de hacer para tener una más.' },
+              { t: 'La ganancia total del plan no cambió', why: 'Sí cambió: con 10 válvulas a $59 el taller gana $190 más. Lo que no cambia es cuántas hacer.' },
+            ],
+            concept: '<p>Pasar al otro plan suma 5 válvulas y quita 5 bombas, porque las dos piezas usan 1 kg del mismo acero. Conviene cuando lo que se gana supera lo que se pierde:</p><p class="cy-formula">c₁ · 5 &gt; c₂ · 5</p><p>c₁ es lo que deja una válvula y c₂ lo que deja una bomba. El tramo en el que el plan no cambia se llama <strong>rango de optimalidad</strong>. Para la válvula va de $30 a $60.</p>',
+          },
+          apply: [
+            { q: 'Un taller puede hacer 8 mesas y 4 sillas, o 6 mesas y 10 sillas. Cada mesa deja $90. ¿Desde qué ganancia por silla conviene el segundo plan?', unit: '$', answer: 30, tol: 0.6, hint: 'El segundo plan pierde 2 mesas y suma 6 sillas. ¿Con qué valor por silla empatan?', solution: 'Pierde 2 · 90 = $180 y suma 6 sillas: 180 / 6 = $30.' },
+            { q: 'Una panadería puede hacer 20 panes y 10 tortas, o 26 panes y 6 tortas. Cada torta deja $30. ¿Desde qué ganancia por pan conviene el segundo plan?', unit: '$', answer: 20, tol: 0.4, hint: 'El segundo plan pierde 4 tortas y suma 6 panes. ¿Con qué valor por pan empatan?', solution: 'Pierde 4 · 30 = $120 y suma 6 panes: 120 / 6 = $20.' },
+            { q: 'Una modista puede hacer 12 camisas y 5 abrigos, o 6 camisas y 8 abrigos. Cada camisa deja $20. ¿Desde qué ganancia por abrigo conviene el segundo plan?', unit: '$', answer: 40, tol: 0.8, hint: 'El segundo plan pierde 6 camisas y suma 3 abrigos. ¿Con qué valor por abrigo empatan?', solution: 'Pierde 6 · 20 = $120 y suma 3 abrigos: 120 / 3 = $40.' },
+          ],
         },
         {
-          id: 'l3_holgura',
-          title: 'Holgura complementaria (sᵢ > 0 ⇒ λᵢ = $0)',
-          summary: 'Nunca pagarías por ampliar una máquina que ya tiene horas ociosas sin usar.',
-          body: `
-            <p>En el caso base, el óptimo <code>(10, 11)</code> consume <code>31 h</code> de las <code>36 h</code> de Mecanizado CNC: sobran <code>s₁ = 5 h</code>, así que una hora extra de CNC aporta <code>λ₁ = $0.0/h</code>.</p>
-            <p>Solo si recortas CNC hasta chocar contra la mezcla óptima (<code>s₁ = 0</code>), su torre se enciende en rojo cuello y adquiere precio sombra positivo.</p>
-          `,
-          buttonLabel: 'Restaurar caso base (CNC con holgura s₁=5 h)',
-          apply: (st, uiRef) => {
-            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
-            st.prevB = { b1: 36, b2: 32, b3: 21 };
-            st.followOpt = true;
-            const lp = solveLP(st);
-            st.selIdx = lp.optIdx;
-            st.markerAnim = null;
-            if (uiRef) uiRef.setXR(false, true);
+          id: 'c07_recurso',
+          title: '¿Qué recurso conviene ampliar?',
+          story: '<p>Ahora la válvula deja <strong>$50</strong>, la bomba <strong>$60</strong> y hay <strong>40 h de CNC</strong>. El mejor plan sigue siendo 10 válvulas y 11 bombas, y gana $1,160. Hay dinero para una sola ampliación y todas cuestan lo mismo. Cada pieza usa lo mismo que antes.</p>',
+          setup: st => loadCase(st, { c1: 50, b1: 40 }),
+          data: [['Válvula', '2 h CNC, 1 h ens., 1 kg'], ['Bomba', '1 h CNC, 2 h ens., 1 kg'], ['Hay', '40 h, 32 h y 21 kg']],
+          control: {
+            key: 'amp',
+            label: 'Ampliación',
+            choices: [['nada', 'Nada'], ['cnc', 'CNC +3 h'], ['acero', 'Acero +3 kg'], ['ensamble', 'Ensamble +3 h'], ['todo', 'Todos +1']],
           },
-          challengeTitle: 'Reto 3 · Convierte CNC en cuello de botella',
-          challengeText: 'Activa <strong>Rayos X</strong> para inspeccionar el gradiente <code>∇Z</code> y reduce <strong>Mecanizado CNC (<code>b₁</code>)</strong> hasta saturarlo como cuello (<code>s₁ ≤ 0.05 h</code> y <code>λ₁ &gt; 0</code>).',
-          check: st => {
-            const lp = solveLP(st);
-            return (st.xr || 0) >= 0.6 && lp.slacks[0] <= 0.05 && lp.lambdas[0] > 0.01;
+          predict: {
+            q: '¿Qué ampliación crees que sube más la ganancia?',
+            options: ['3 h más de CNC', '3 kg más de acero', '3 h más de ensamble', 'Una unidad más de cada recurso'],
+            actual: 'Los 3 kg de acero suben la ganancia $120. Una unidad de cada uno la sube $50, el ensamble $30 y el CNC nada.',
           },
-          feedback: st => {
-            const lp = solveLP(st);
-            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'ON ✓' : 'OFF'} · CNC b₁=${st.b1} h → s₁=${lp.slacks[0].toFixed(1)} h · λ₁=$${lp.lambdas[0].toFixed(2)}/h`;
-          }
+          goal: 'Encuentra la ampliación que más sube la ganancia.',
+          trial: {
+            label: 'Aplicar la ampliación',
+            max: 3,
+            out: 'Calcula cuánto usa el plan de hoy de cada recurso y compáralo con lo que hay.',
+            start: 'Hoy el mejor plan gana $1,160. Elige una ampliación y aplícala.',
+            run: st => ({ z: mejorCon(st.amp).z, hit: st.amp === 'acero' }),
+            ok: t => t.hit,
+            text: t => `${ampliaLine(t.x)} ${t.x === 'nada' ? 'Prueba una de las ampliaciones.' : 'Hay otra que la sube más.'}`,
+            live: st => ampliaLine(st.amp),
+          },
+          explain: {
+            q: '¿Por qué 3 horas más de CNC no suben la ganancia?',
+            options: [
+              { t: 'Las bombas no necesitan pasar por CNC', why: 'Cada bomba usa 1 h de CNC. Suma las horas que piden 10 válvulas y 11 bombas.' },
+              { t: 'El plan de hoy ya deja horas de CNC libres', ok: true },
+              { t: 'El CNC gasta menos horas que el ensamble', why: 'Los dos gastan casi lo mismo: 31 h y 32 h. Compara cada uno con lo que hay disponible.' },
+            ],
+            concept: '<p>Lo que sobra de un recurso se llama <strong>holgura</strong>:</p><p class="cy-formula">holgura = disponible − usado</p><p>El CNC tiene 40 − 31 = 9 h de holgura, y ampliarlo solo la aumenta. El ensamble y el acero tienen holgura 0: ellos frenan la ganancia. Entre los agotados, conviene el que más dinero suma por unidad.</p>',
+          },
+          apply: [
+            { q: 'Una panadería tiene 70 h de horno. Su mejor plan hace 20 tortas de 2 h y 30 bandejas de pan de 0.5 h. ¿Cuántas horas de horno quedan libres?', unit: 'h', answer: 15, tol: 0.3, hint: 'Suma las horas que usan las tortas y el pan, y réstalas de las 70.', solution: '70 − (20 · 2 + 30 · 0.5) = 70 − 55 = 15 h.' },
+            { q: 'Una imprenta tiene 50 h de prensa. Su mejor plan hace 12 libros de 3 h y 10 revistas de 1 h. ¿Cuántas horas de prensa quedan libres?', unit: 'h', answer: 4, tol: 0.08, hint: 'Suma las horas que usan los libros y las revistas, y réstalas de las 50.', solution: '50 − (12 · 3 + 10 · 1) = 50 − 46 = 4 h.' },
+            { q: 'Un taller de costura tiene 70 m de tela. Su mejor plan hace 8 abrigos de 4 m y 15 camisas de 2 m. ¿Cuántos metros de tela quedan libres?', unit: 'm', answer: 8, tol: 0.16, hint: 'Suma los metros que usan los abrigos y las camisas, y réstalos de los 70.', solution: '70 − (8 · 4 + 15 · 2) = 70 − 62 = 8 m.' },
+          ],
         },
         {
-          id: 'l4_expansion',
-          title: 'Reto de expansión rentable',
-          summary: 'Invierte capacidad únicamente donde λᵢ > 0 para escalar Z* sin crear desperdicio.',
-          body: `
-            <p>Un error frecuente en planta es comprar capacidad en el recurso equivocado. Si amplías un recurso con holgura (<code>λᵢ = $0</code>), tu utilidad máxima <code>Z*</code> no sube ni un dólar.</p>
-            <p>Manteniendo los márgenes base (<code>c₁=$40, c₂=$60</code>), identifica en la tabla o en 3D qué recursos tienen precio sombra positivo (<code>λᵢ &gt; 0</code>) y sube manualmente sus deslizadores hasta alcanzar <code>Z* ≥ $1,200</code>.</p>
-          `,
-          buttonLabel: 'Reiniciar caso base (Z* = $1,060)',
-          apply: (st, uiRef) => {
-            st.c1 = 40; st.c2 = 60; st.b1 = 36; st.b2 = 32; st.b3 = 21;
-            st.prevB = { b1: 36, b2: 32, b3: 21 };
-            st.followOpt = true;
-            st.addedBottleneck = 0;
-            const lp = solveLP(st);
-            st.selIdx = lp.optIdx;
-            animateMarker(st, currentMarkerPos(st, lp), lp.opt, uiRef);
+          id: 'c07_hora',
+          title: '¿Cuántas horas extra comprar?',
+          story: '<p>El taller vuelve a su caso inicial: la válvula deja $40, la bomba $60 y el mejor plan gana $1,060. El ensamble se agota cada día. Una agencia ofrece horas extra de ensamble a <strong>$12</strong> cada una. Con la primera hora, la ganancia <strong>sube $20</strong>.</p>',
+          setup: st => loadCase(st),
+          data: [['Hora extra', 'cuesta $12'], ['CNC', '36 h'], ['Ensamble', '32 h'], ['Acero', '21 kg']],
+          control: { key: 'extra', label: 'Horas extra de ensamble', min: 0, max: 20, step: 1, format: v => `${v} h` },
+          predict: {
+            q: 'La primera hora extra sube la ganancia $20. ¿Cuánto la subirán 16 horas extra, sin descontar lo que cuestan?',
+            unit: '$',
+            actual: 'La suben $200, no $320. Las primeras 10 horas suman $20 cada una y las demás no suman nada.',
           },
-          challengeTitle: 'Reto 4 · Escala Z* ≥ $1,200 sin desperdiciar holgura',
-          challengeText: 'Con precios base (<code>c₁=$40, c₂=$60</code>), amplía al menos <strong>+4 unidades netas en recursos cuello</strong> sin recortar por debajo de la base ni expandir ociosos (<code>sᵢ &gt; 2</code>) hasta lograr <strong><code>Z* ≥ $1,200</code></strong>.',
-          check: st => {
-            const lp = solveLP(st);
-            const waste = hasSlackWaste(st, lp);
-            const netGain = (st.b1 - 36) + (st.b2 - 32) + (st.b3 - 21);
-            return st.c1 === 40 && st.c2 === 60 && !waste && (st.addedBottleneck || 0) >= 4 && netGain >= 4 && st.b1 >= 36 && st.b2 >= 32 && st.b3 >= 21 && lp.optZ >= 1200 - 1e-6 && lp.isAtOpt;
+          goal: 'Compra las horas que dejan más dinero después de pagarlas. Puedes fallar por una hora.',
+          trial: {
+            label: 'Comprar las horas',
+            max: 5,
+            out: 'Divide lo que subió la ganancia entre las horas compradas. Si da $20, todas sirvieron; si da menos, sobraron horas.',
+            start: 'Elige cuántas horas comprar y mira qué queda después de pagarlas.',
+            run: st => ({ neto: mejorExtra(st.extra).neto, hit: Math.abs(st.extra - 10) <= 1 }),
+            ok: t => t.hit,
+            text: t => `${extraLine(t.x)} ${t.x === 0 ? 'Prueba con algunas horas.' : t.x < 9 ? 'Todas las horas sirvieron: cabe comprar más.' : t.hit ? '' : 'Las últimas horas no sumaron nada.'}`,
+            live: st => extraLine(st.extra),
           },
-          feedback: st => {
-            const lp = solveLP(st);
-            const waste = hasSlackWaste(st, lp);
-            if (st.c1 !== 40 || st.c2 !== 60) {
-              return `Fija márgenes base c₁=$40, c₂=$60 (actuales $${st.c1}, $${st.c2}) para validar expansión de capacidad.`;
-            }
-            if (waste) {
-              return `⚠ Desperdicio detectado: ampliaste un recurso con holgura sᵢ > 2 (λ=$0). Reduce su exceso o reinicia caso base.`;
-            }
-            return `Z* = $${Math.round(lp.optZ).toLocaleString('en-US')} (meta ≥ $1,200) · Ampliación en cuellos: +${st.addedBottleneck || 0}/4 u · Sin desperdicio ✓`;
-          }
-        }
+          explain: {
+            q: '¿Por qué después de 10 horas extra ninguna hora más suma ganancia?',
+            options: [
+              { t: 'Ya no queda acero para usarlas', ok: true },
+              { t: 'Cada hora extra se vuelve más cara', why: 'El precio es siempre $12. Mira qué recurso se agota con el plan de 0 válvulas y 21 bombas.' },
+              { t: 'Las bombas dejan menos dinero', why: 'Cada bomba sigue dejando $60. Mira cuántas se pueden hacer con 21 kg de acero.' },
+            ],
+            concept: '<p>Lo que sube la ganancia con una unidad más de un recurso se llama <strong>precio sombra</strong>. Es lo máximo que conviene pagar por ella.</p><p class="cy-formula">λ = ΔZ / Δb</p><p>λ es el precio sombra, ΔZ lo que sube la ganancia y Δb las unidades añadidas. Aquí λ = $20 por hora, y solo vale hasta 10 h extra: después falta acero y λ baja a $0.</p>',
+          },
+          apply: [
+            { q: 'En una panadería, cada hora extra de horno sube la ganancia $15, pero solo hasta 8 horas. Compran 10 horas a $9 cada una. ¿Cuánto dinero les queda?', unit: '$', answer: 30, tol: 0.6, hint: 'Solo 8 horas suman ganancia, pero se pagan las 10.', solution: '8 · 15 − 10 · 9 = 120 − 90 = $30.' },
+            { q: 'En una imprenta, cada hora extra de prensa sube la ganancia $25, pero solo hasta 6 horas. Compran 9 horas a $10 cada una. ¿Cuánto dinero les queda?', unit: '$', answer: 60, tol: 1.2, hint: 'Solo 6 horas suman ganancia, pero se pagan las 9.', solution: '6 · 25 − 9 · 10 = 150 − 90 = $60.' },
+            { q: 'En un taller de costura, cada metro extra de tela sube la ganancia $12, pero solo hasta 20 metros. Compran 25 metros a $8 cada uno. ¿Cuánto dinero les queda?', unit: '$', answer: 40, tol: 0.8, hint: 'Solo 20 metros suman ganancia, pero se pagan los 25.', solution: '20 · 12 − 25 · 8 = 240 − 200 = $40.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c07_mezcla', name: 'Ganancia del plan', formula: 'Z = c₁ · x₁ + c₂ · x₂', note: 'c es lo que deja cada pieza y x cuántas se hacen.' },
+            { id: 'c07_margen', name: 'Cuándo cambiar de plan', formula: 'c₁ · Δx₁ > c₂ · Δx₂', note: 'Δx₁ son las piezas que se suman y Δx₂ las que se dejan de hacer.' },
+            { id: 'c07_recurso', name: 'Holgura', formula: 'holgura = disponible − usado', note: 'Si es mayor que 0, ampliar ese recurso no sube la ganancia.' },
+            { id: 'c07_hora', name: 'Precio sombra', formula: 'λ = ΔZ / Δb', note: 'Vale mientras no se agote otro recurso.' },
+          ]);
+        }
         const lp = solveLP(st);
         const satSummary = lp.activeBottlenecks.length
           ? lp.activeBottlenecks.map(i => `${RES_META[i].code} (λ=${lp.lambdas[i].toFixed(1)})`).join(', ')
@@ -1597,6 +1816,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const lp = solveLP(st);
         const selTight = [0, 1, 2].filter(i => lp.selSlacks[i] < 0.05).map(i => RES_META[i].code);
         const optTight = [0, 1, 2].filter(i => lp.slacks[i] < 0.05).map(i => `${RES_META[i].code} (${RES_META[i].short})`);
@@ -1614,95 +1834,79 @@
         return `<strong>En vértice subóptimo V${lp.selIdx + 1} (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z = $${Math.round(lp.selZ).toLocaleString('en-US')}:</strong> tocas <code>${selTight.length ? selTight.join(' y ') : 'los ejes (0,0)'}</code>, pero dejas <strong>$${diffZ.toLocaleString('en-US')}/día</strong> sin capturar respecto al óptimo ★ <code>(${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)})</code>. En el óptimo, ${bestNeck}.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (isGuided(st) ? guidedChart(st) : buildLiveDiagrams(st)),
 
       quiz: [
         {
-          id: 'q1_vertices',
-          q: '¿Por qué la solución óptima de un modelo de Programación Lineal siempre se encuentra en al menos un vértice (esquina) de la región factible?',
-          options: [
-            'Porque las rectas paralelas de Z sobre un polígono convexo tocan primero o por última vez una esquina en dirección ∇Z.',
-            'Porque las restricciones de holgura obligan a que exactamente la mitad de las variables valgan cero.',
-            'Porque dentro del interior del polígono las dos variables de decisión toman siempre valores negativos.'
-          ],
+          id: 'c07_q1_oferta',
+          q: 'El mejor plan de una fábrica agota la harina y el horno, y deja 12 kg de azúcar sin usar. Un proveedor ofrece azúcar a mitad de precio para producir más. ¿Qué conviene?',
+          options: ['No comprar, porque el azúcar ya sobra', 'Comprar, porque así sube la producción', 'Comprar solo 12 kg, lo mismo que sobra'],
           answer: 0,
-          explain: 'Por el Teorema Fundamental de la PL, si existe óptimo acotado sobre un poliedro convexo, la hiperplana objetivo alcanza su máximo apoyándose en al menos un vértice (donde se intersecan restricciones activas).'
+          explain: 'El azúcar tiene holgura. Producir más pide harina y horno, que están agotados.',
         },
         {
-          id: 'q2_holgura_comp',
-          q: 'En el caso base, Mecanizado CNC (b₁ = 36 h) deja holgura s₁ = 5 h y Ensamble Manual (b₂ = 32 h) tiene precio sombra λ₂ = $20/h. ¿Cuánto sube Z* si consigues +3 h extra de Ensamble (dentro de su rango de validez) y +3 h de CNC?',
-          options: [
-            'ΔZ* = $0 porque ninguna máquina adicional cambia las pendientes c₁ y c₂.',
-            'ΔZ* = $60/día porque +3 h de Ensamble aportan 3×$20 y CNC sobrante aporta 3×$0.',
-            'ΔZ* = $120/día porque ambas ampliaciones multiplican directamente el margen de Válvulas.'
-          ],
-          answer: 1,
-          explain: 'Por Holgura Complementaria, el recurso con holgura s₁ > 0 vale λ₁ = $0/h, mientras el cuello vale ΔZ* = λ₂·Δb₂ = $20 × 3 = $60/día mientras la base activa siga vigente.'
+          id: 'c07_q2_hora_escasa',
+          q: 'Una sola máquina trabaja 40 h por semana. El producto A deja $100 y usa 5 h. El producto B deja $60 y usa 2 h. Todo se vende. ¿Qué conviene hacer?',
+          options: ['Solo A, porque deja más por cada pieza', 'Mitad del tiempo para cada producto', 'Solo B, porque deja más por cada hora'],
+          answer: 2,
+          explain: 'Con 40 h salen 8 piezas de A, $800, o 20 piezas de B, $1,200. Cuando hay un solo límite, cuenta lo que deja cada hora.',
         },
         {
-          id: 'q3_validez_sensibilidad',
-          q: '¿Qué ocurre con el precio sombra λᵢ cuando amplías un recurso cuello más allá de su rango de validez?',
-          options: [
-            'El precio sombra λᵢ permanece exactamente constante sin límite de capacidad.',
-            'Otra restricción pasa a dominar, cambia la base activa y λᵢ disminuye hasta caer a $0.',
-            'La región factible deja de ser convexa y el óptimo salta siempre al origen (0, 0).'
-          ],
+          id: 'c07_q3_paquete',
+          q: 'Cada hora extra de soldadura sube la ganancia $30, pero solo hasta 5 horas. Venden un paquete de 10 horas por $200. ¿Conviene comprarlo?',
+          options: ['Sí, cada hora cuesta $20 y suma $30', 'No, el paquete suma solo $150', 'Sí, porque las horas que sobran se guardan'],
           answer: 1,
-          explain: 'Los precios sombra solo valen mientras no cambie la base activa; al chocar con una tercera restricción la tasa marginal λᵢ disminuye y termina en $0 cuando ese recurso deja de ser cuello.'
-        }
+          explain: 'Solo 5 de las 10 horas suman: 5 · 30 = $150, menos que los $200 del paquete.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Torres de Recursos (b₁, b₂, b₃)',
-          role: 'Tanques graduados de CNC, Ensamble y Acero; muestran uso vs. capacidad y brillan en rojo cuando λᵢ > 0.',
+          name: 'Torres de recursos',
+          role: 'Tres tanques: horas de CNC, horas de ensamble y kilos de acero. La altura es lo que hay y el relleno lo que usa el plan. Rojo es agotado.',
           focus: (st, uiRef) => {
-            const lp = solveLP(st);
+            const lp = viewLP(st);
             uiRef.camTo(28, 34);
-            const neck = lp.maxLambdaIdx >= 0 ? `${RES_META[lp.maxLambdaIdx].code} cuello (λ=$${lp.maxLambda.toFixed(1)})` : 'sin cuello activo';
-            uiRef.flash(`Torres: b₁=${st.b1}h, b₂=${st.b2}h, b₃=${st.b3}kg · ${neck}`);
+            uiRef.flash(`Hay ${lp.b1} h de CNC, ${lp.b2} h de ensamble y ${lp.b3} kg de acero`);
           }
         },
         {
           badge: '02',
-          name: 'Polígono Factible y Techo Z',
-          role: 'Prisma 3D cuya inclinación del techo sigue Z = c₁x₁ + c₂x₂; paredes codificadas por cada restricción.',
-          focus: (st, uiRef) => {
-            const lp = solveLP(st);
+          name: 'Zona de planes posibles',
+          role: 'Cada punto del bloque es un plan que cabe en el día. Cada pared de color es el límite de un recurso.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(45, 38);
-            uiRef.flash(`Polígono con ${lp.vertices.length} vértices · Z* = $${Math.round(lp.optZ).toLocaleString('en-US')}`);
+            uiRef.flash('Dentro del bloque el plan cabe; fuera, falta algún recurso');
           }
         },
         {
           badge: '03',
-          name: 'Baliza de Vértice Activo',
-          role: 'Marcador cilíndrico móvil sobre las esquinas del polígono; compara Z(actual) contra la estrella óptima ★.',
+          name: 'Marcador del plan',
+          role: 'Señala el plan que se está mirando. Si queda fuera del bloque, ese plan no cabe.',
           focus: (st, uiRef) => {
-            const lp = solveLP(st);
+            const lp = viewLP(st);
             uiRef.camTo(52, 42);
-            uiRef.flash(`Vértice (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z = $${Math.round(lp.selZ)} vs Z* = $${Math.round(lp.optZ)}`);
+            uiRef.flash(`Plan: ${fmtNum(lp.sel[0]).replace('.0', '')} válvulas y ${fmtNum(lp.sel[1]).replace('.0', '')} bombas`);
           }
         },
         {
           badge: '04',
-          name: 'Tarimas de Válvulas y Bombas',
-          role: 'Pilas 3D con la producción diaria del vértice activo (modelo PL continuo; las unidades en pila se redondean visualmente).',
-          focus: (st, uiRef) => {
-            const lp = solveLP(st);
+          name: 'Tarimas de producto',
+          role: 'Las piezas que produce el plan en un día. Si el plan tiene decimales, la pila se redondea.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(62, 34);
-            uiRef.flash(`Despacho PL continuo: x₁=${lp.sel[0].toFixed(1)} válvulas, x₂=${lp.sel[1].toFixed(1)} bombas`);
+            uiRef.flash('Válvulas doradas y bombas azules');
           }
         },
         {
           badge: '05',
-          name: 'Vector ∇Z y Conductos (Rayos X)',
-          role: 'Planos internos de corte, vector gradiente 3D ∇Z apuntando al óptimo y ductos activos de precio sombra.',
-          focus: (st, uiRef) => {
-            const lp = solveLP(st);
+          name: 'Límites por dentro',
+          role: 'Con Rayos X se ven los planos de los tres límites. En exploración libre aparece también la flecha hacia donde crece la ganancia.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(48, 38);
             uiRef.setXR(true);
-            uiRef.flash(`Rayos X: λ₁=$${lp.lambdas[0].toFixed(1)}, λ₂=$${lp.lambdas[1].toFixed(1)}, λ₃=$${lp.lambdas[2].toFixed(1)}`);
+            uiRef.flash('Un plano de color por cada recurso');
           }
         }
       ]
@@ -1713,7 +1917,7 @@
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
         const node = e.target.closest('.pfd-node[data-vtx]');
-        if (!node || !ui) return;
+        if (!node || !ui || isGuided(ui.st)) return;
         const idx = +node.dataset.vtx;
         const lp = solveLP(ui.st);
         if (idx < 0 || idx >= lp.vertices.length) return;
@@ -1730,11 +1934,26 @@
     }
 
     /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    function guidedLabels(st) {
+      const lp = viewLP(st);
+      const [sx, sy] = lpToXY(lp.sel[0], lp.sel[1]);
+      const sz = lp.fuera ? Z_PLATE : roofZ(lp)(lp.sel[0], lp.sel[1]);
+      const precio = st.cy.step === 1 || st.cy.step === 2;
+      return [
+        { at: [21, 23, 13.5 + lp.b1 * 0.8], text: 'CNC', on: false },
+        { at: [21, 47, 13.5 + lp.b2 * 0.8], text: 'ENSAMBLE', on: false },
+        { at: [21, 71, 13.5 + lp.b3 * 0.8], text: 'ACERO', on: false },
+        { at: [sx, sy, sz + 10], text: 'PLAN', on: lp.isAtOpt },
+        { at: [121, 30, 16], text: precio ? `VÁLVULA $${lp.c1}` : 'VÁLVULAS', on: false },
+        { at: [121, 66, 16], text: precio ? `BOMBA $${lp.c2}` : 'BOMBAS', on: false },
+      ];
+    }
     const sceneWithXR = xrWrap(makeScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: SCENE_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const lp = solveLP(st);
         const [ox, oy] = lpToXY(lp.opt[0], lp.opt[1]);
         const zScale = 12.5 / Math.max(1060, lp.optZ);
@@ -1755,6 +1974,7 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const lp = solveLP(st);
         const [sx, sy] = lpToXY(lp.sel[0], lp.sel[1]);
         const zScale = 12.5 / Math.max(1060, lp.optZ);
@@ -1788,11 +2008,42 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const lp = solveLP(st);
         return `Vértice (${lp.sel[0].toFixed(1)}, ${lp.sel[1].toFixed(1)}) · Z=$${Math.round(lp.selZ)} · Z*=$${Math.round(lp.optZ)} · λ=[${lp.lambdas.map(l => '$' + l.toFixed(1)).join(', ')}]`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const { step, last, reveal } = st.cy;
+          const small = true;
+          const v = reveal ? st : last && last.v;
+          if (step === 0) {
+            const cabe = v && usoDe(v.x1, v.x2).every((u, i) => u <= [36, 32, 21][i]);
+            return [
+              { label: v ? `${v.x1} válvulas y ${v.x2} bombas` : 'Tu plan', value: !v ? '—' : cabe ? money(40 * v.x1 + 60 * v.x2) : 'No cabe' },
+              { label: 'Hoy, solo bombas', value: '$960', small },
+            ];
+          }
+          if (step === 1) {
+            const g = mejor({ c1: v ? v.c1 : 40 });
+            return [
+              { label: 'Mejor plan', value: v && v.c1 === 60 ? 'Empate' : `${g.v} y ${g.b}` },
+              { label: v ? `Ganancia con $${v.c1}` : 'Ganancia hoy', value: money(g.z), small },
+            ];
+          }
+          if (step === 2) {
+            const g = mejorCon(v ? v.amp : 'nada');
+            return [
+              { label: 'Ganancia', value: money(g.z) },
+              { label: 'Sube', value: v ? money(g.z - 1160) : '—', small },
+            ];
+          }
+          return [
+            { label: v ? `Queda con ${v.extra} h extra` : 'Queda', value: v ? money(mejorExtra(v.extra).neto) : '—' },
+            { label: 'Sube la ganancia', value: v ? money(mejorExtra(v.extra).sube) : '—', small },
+          ];
+        }
         const lp = solveLP(st);
         const zStr = lp.isAtOpt
           ? `$${Math.round(lp.optZ).toLocaleString('en-US')}`
@@ -1920,12 +2171,11 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
-      const lp = solveLP(st);
-      const necks = lp.activeBottlenecks.length
-        ? lp.activeBottlenecks.map(i => `${RES_META[i].code} (λ=$${lp.lambdas[i].toFixed(1)}/${RES_META[i].unit})`).join(' y ')
-        : 'ninguno activo';
-      return `Rayos X activo: 3 planos internos de corte, vector gradiente 3D ∇Z = (${st.c1}, ${st.c2}) apuntando al óptimo ★ (${lp.opt[0].toFixed(1)}, ${lp.opt[1].toFixed(1)}) y conductos energizados desde los cuellos (${necks}).`;
+      if (isGuided(st)) return 'Rayos X: se ven los planos de los tres límites dentro del bloque.';
+      return 'Rayos X: los planos de los tres límites, la flecha hacia donde crece la ganancia y, en rojo, los recursos agotados que la frenan.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui);
 
     if (window.__lab) window.__lab.sync();
   })();
