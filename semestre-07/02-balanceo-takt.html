@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Balanceo de Línea y Takt Time — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .bal-extra-head {
       display: flex;
@@ -142,6 +143,13 @@
         white-space: normal;
       }
     }
+    /* Ciclo guiado: las opciones de máquina caben en una fila y, en exploración libre,
+       los botones de vista bajan para no tapar las etiquetas */
+    .cy-control:has(.cy-seg) { flex: 2 1 0; }
+    .cy-seg button { padding: 7px 9px; font-size: 12.5px; }
+    @media (min-width: 601px) {
+      .lab-cycle.lab-free .cf-host .vset { top: auto !important; right: auto; left: 178px; bottom: 6px; }
+    }
   </style>
 </head>
 <body>
@@ -149,6 +157,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -175,6 +184,8 @@
           - Muestra capacidad real capTurno = floor(28800 / C_max) u/turno y estado de cumplimiento.
        ============================================================ */
 
+    const { guided: isGuided } = LabCycle;
+
     const T_DISP = 28800; // 480 min * 60 s
     const SUM_T = 120;
     const SEC_Z = 0.48;   // Escala vertical en 3D: 1 s = 0.48 u
@@ -187,6 +198,7 @@
       { id: 'T5', name: 'Panel control',    dur: 14, preds: ['T3'],       color: '#957cc4' },
       { id: 'T6', name: 'Prueba final',     dur: 16, preds: ['T4', 'T5'], color: '#7db06a' },
     ];
+    const PLAIN = { T1: 'chasis', T2: 'motor', T3: 'cables', T4: 'polea', T5: 'panel', T6: 'prueba' };
     const TASK_MAP = Object.fromEntries(TASKS.map(t => [t.id, t]));
 
     const ASSIGNMENTS = {
@@ -197,7 +209,7 @@
         5: [['T1', 'T2'], ['T3'], ['T4'], ['T5'], ['T6']],
       },
       balanced: {
-        2: [['T1', 'T2', 'T3'], ['T4', 'T5', 'T6']],
+        2: [['T1', 'T3', 'T5'], ['T2', 'T4', 'T6']], // 54 y 66 s: el mejor reparto posible con 2
         3: [['T1', 'T3'], ['T2', 'T5'], ['T4', 'T6']],
         4: [['T1'], ['T2'], ['T3', 'T5'], ['T4', 'T6']],
         5: [['T1'], ['T2'], ['T3', 'T5'], ['T4'], ['T6']],
@@ -230,7 +242,20 @@
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const lerpNum = (a, b, t) => a + (b - a) * t;
 
+    // Paso guiado 4: todo fijo menos el panel (T5), que va a la estación que elija el estudiante
+    const PANEL_BASE = {
+      3: { T1: 1, T3: 1, T2: 2, T4: 3, T6: 3 },
+      4: { T1: 1, T2: 2, T3: 3, T4: 4, T6: 4 },
+      5: { T1: 1, T2: 2, T3: 3, T4: 4, T6: 5 },
+    };
+
     function buildTaskStationMap(st, n_est) {
+      if (st.panel != null) return { ...PANEL_BASE[n_est], T5: Math.min(st.panel, n_est) };
+      if (st.mv) {
+        // Paso guiado 2: el reparto de partida con una sola tarea movida
+        const base = buildTaskStationMap({ balanced: false }, n_est);
+        return { ...base, [st.mv]: st.to };
+      }
       if (st.customAssign) {
         const out = {};
         TASKS.forEach(t => {
@@ -272,13 +297,13 @@
         });
       });
       const hasPredViolation = violations.length > 0;
-      const TT = T_DISP / demanda;
+      const TT = st.beat != null ? st.beat : T_DISP / demanda; // st.beat: ritmo elegido en el paso guiado 1
       const N_min = Math.ceil(SUM_T / TT);
       const stationTimes = stations.map(s => s.time);
       const C_max = Math.max(...stationTimes);
       const eff = (SUM_T / (n_est * C_max)) * 100;
-      const capTurno = Math.floor(T_DISP / C_max);
-      const meetsTakt = !hasPredViolation && C_max <= TT + 1e-6;
+      const capTurno = Math.floor(T_DISP / (st.beat != null ? st.beat : C_max));
+      const meetsTakt = !hasPredViolation && C_max <= TT + 1e-6 && (st.beat == null || capTurno >= demanda);
       const balanced = !!st.customAssign ? meetsTakt : !!st.balanced;
       const overloadList = stations.filter(s => s.time > TT + 1e-6);
       const bottleneckList = stations.filter(s => s.time === C_max);
@@ -290,6 +315,18 @@
         overloadList, bottleneckList, idleTotal, balanceLoss, taskStation,
         violations, badTasks, hasPredViolation,
       };
+    }
+
+    /* Ciclo guiado (shared/lab-cycle.js): lo que la escena puede mostrar.
+       Las tareas se mueven con la decisión; los tiempos por estación, los colores de
+       alerta y la salida del turno solo aparecen al hacer una prueba. */
+    function viewBal(st) {
+      const live = computeBalance(st);
+      if (!isGuided(st)) return live;
+      const { step, last, reveal } = st.cy;
+      const same = reveal || (!!last && Object.keys(last.v).every(k => last.v[k] === st[k]));
+      const seen = reveal ? live : last ? computeBalance({ ...st, ...last.v }) : null;
+      return { ...live, guided: true, step, known: same, seen, out: !seen ? null : seen.hasPredViolation ? 0 : seen.capTurno, seenOk: !!seen && seen.meetsTakt };
     }
 
     let animSeq = 0;
@@ -366,6 +403,8 @@
     }
 
     /* ---------- Módulos 3D ---------- */
+    // Luz de cumplimiento: apagada (acero) mientras no haya una prueba que la justifique
+    const lampOf = bal => (bal.guided && !bal.known ? M_STEEL : bal.meetsTakt ? M_OK : M_ALERT);
 
     // 1. Consola Metrónomo Takt de entrada (x=1.8..8.2, y=32..48, z=4..29)
     function renderMetronomeUnit(st, bal, palMat, xrK) {
@@ -388,14 +427,14 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[2.0, y1 + 0.14, 14.2], [8.0, y1 + 0.14, 14.2], [8.0, y1 + 0.14, 26.8], [2.0, y1 + 0.14, 26.8]], '#1d2a26', 0.9);
-          det += txFace([5.0, y1 + 0.28, 22.8], [1, 0, 0], [0, 0, -1], 'TT', 1.9, '#f4b829', 800);
-          det += txFace([5.0, y1 + 0.28, 17.8], [1, 0, 0], [0, 0, -1], `${bal.TT.toFixed(1)}s`, 1.55, '#8af0ae', 800);
-          det += txFace([5.0, y1 + 0.28, 9.2], [1, 0, 0], [0, 0, -1], 'TAKT', 1.75, INK, 800);
+          det += txFace([5.0, y1 + 0.28, 22.8], [1, 0, 0], [0, 0, -1], bal.guided ? 'CADA' : 'TT', 1.9, '#f4b829', 800);
+          det += txFace([5.0, y1 + 0.28, 17.8], [1, 0, 0], [0, 0, -1], bal.guided ? `${bal.TT.toFixed(0)} s` : `${bal.TT.toFixed(1)}s`, 1.55, '#8af0ae', 800);
+          det += txFace([5.0, y1 + 0.28, 9.2], [1, 0, 0], [0, 0, -1], bal.guided ? '' : 'TAKT', 1.75, INK, 800);
         }
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.14, 33.2, 14.0], [x0 - 0.14, 46.8, 14.0], [x0 - 0.14, 46.8, 26.2], [x0 - 0.14, 33.2, 26.2]], '#1d2a26', 0.9);
-          det += txFace([x0 - 0.28, 40.0, 22.2], [0, 1, 0], [0, 0, -1], `TAKT ${bal.TT.toFixed(1)}s`, 2.05, '#8af0ae', 800);
-          det += txFace([x0 - 0.28, 40.0, 17.2], [0, 1, 0], [0, 0, -1], `${bal.demanda} u/t`, 1.95, '#f4b829', 700);
+          det += txFace([x0 - 0.28, 40.0, 22.2], [0, 1, 0], [0, 0, -1], bal.guided ? `CADA ${bal.TT.toFixed(0)} s` : `TAKT ${bal.TT.toFixed(1)}s`, 2.05, '#8af0ae', 800);
+          det += txFace([x0 - 0.28, 40.0, 17.2], [0, 1, 0], [0, 0, -1], bal.guided ? `PIDEN ${bal.demanda}` : `${bal.demanda} u/t`, 1.95, '#f4b829', 700);
         }
         if (vis([0, -1, 0])) {
           det += shape([[2.6, y0 - 0.14, 14.5], [7.2, y0 - 0.14, 14.5], [7.2, y0 - 0.14, 25.5], [2.6, y0 - 0.14, 25.5]], DARK.m, 0.7);
@@ -408,7 +447,7 @@
       let out = '';
       if (xrK <= 0.02) {
         out = box(x0, y0, z0, x1, y1, z1, palMat, tone, 1.0)
-          + cyl(5.0, 40.0, z1, z1 + 1.4, 2.0, bal.meetsTakt ? M_OK : M_ALERT, toneI, 0.85, 16)
+          + cyl(5.0, 40.0, z1, z1 + 1.4, 2.0, lampOf(bal), toneI, 0.85, 16)
           + renderExteriorFaces(1)
           + hullInk(pts8, 1.8);
       } else {
@@ -416,7 +455,7 @@
         out = boxFarFaces(x0, y0, z0, x1, y1, z1, palMat, 0.42 * xrK)
           + `<g opacity="${f(xrK)}">${renderInternalMech()}</g>`
           + `<g opacity="${f(nearA)}">${box(x0, y0, z0, x1, y1, z1, palMat, tone, 0.9)}</g>`
-          + cyl(5.0, 40.0, z1, z1 + 1.4, 2.0, bal.meetsTakt ? M_OK : M_ALERT, toneI, 0.85, 16)
+          + cyl(5.0, 40.0, z1, z1 + 1.4, 2.0, lampOf(bal), toneI, 0.85, 16)
           + renderExteriorFaces(nearA)
           + hullInk(pts8, 1.8);
       }
@@ -426,8 +465,10 @@
     // 2. Pórtico de Salida Turno (x=123.6..130.0, y=32..48, z=4..29)
     function renderExitGateUnit(st, bal, palMat, xrK) {
       const x0 = 123.6, x1 = 130.0, y0 = 32.0, y1 = 48.0, z0 = 4.0, z1 = 29.0;
-      const statusMat = bal.meetsTakt ? M_OK : M_ALERT;
-      const statusCol = bal.meetsTakt ? '#8af0ae' : '#ff8c7d';
+      const statusMat = lampOf(bal);
+      const ok = bal.guided ? bal.seenOk : bal.meetsTakt;
+      const statusCol = bal.guided && bal.out == null ? '#eef0f0' : ok ? '#8af0ae' : '#ff8c7d';
+      const outTxt = bal.guided ? (bal.out == null ? '—' : `${bal.out}`) : `${bal.capTurno}`;
 
       const renderInternalExit = () => {
         let ins = '';
@@ -442,18 +483,18 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[123.8, y1 + 0.14, 14.2], [129.8, y1 + 0.14, 14.2], [129.8, y1 + 0.14, 26.8], [123.8, y1 + 0.14, 26.8]], '#1d2a26', 0.9);
-          det += txFace([126.8, y1 + 0.28, 22.8], [1, 0, 0], [0, 0, -1], `${bal.capTurno}`, 1.75, statusCol, 800);
-          det += txFace([126.8, y1 + 0.28, 17.8], [1, 0, 0], [0, 0, -1], 'u/t', 1.55, '#eef0f0', 700);
-          det += txFace([126.8, y1 + 0.28, 9.2], [1, 0, 0], [0, 0, -1], 'OUT', 1.75, INK, 800);
+          det += txFace([126.8, y1 + 0.28, 22.8], [1, 0, 0], [0, 0, -1], outTxt, 1.75, statusCol, 800);
+          det += txFace([126.8, y1 + 0.28, 17.8], [1, 0, 0], [0, 0, -1], bal.guided ? '' : 'u/t', 1.55, '#eef0f0', 700);
+          det += txFace([126.8, y1 + 0.28, 9.2], [1, 0, 0], [0, 0, -1], bal.guided ? 'SALE' : 'OUT', 1.75, INK, 800);
         }
         if (vis([1, 0, 0])) {
           det += shape([[x1 + 0.14, 33.2, 14.0], [x1 + 0.14, 46.8, 14.0], [x1 + 0.14, 46.8, 26.2], [x1 + 0.14, 33.2, 26.2]], '#1d2a26', 0.9);
-          det += txFace([x1 + 0.28, 40.0, 22.2], [0, -1, 0], [0, 0, -1], `${bal.capTurno} u/t`, 2.05, statusCol, 800);
-          det += txFace([x1 + 0.28, 40.0, 17.2], [0, -1, 0], [0, 0, -1], bal.meetsTakt ? 'CUMPLE' : 'DEFICIT', 1.95, bal.meetsTakt ? '#43c25c' : '#e2483d', 800);
+          det += txFace([x1 + 0.28, 40.0, 22.2], [0, -1, 0], [0, 0, -1], bal.guided ? `SALEN ${outTxt}` : `${bal.capTurno} u/t`, 2.05, statusCol, 800);
+          det += txFace([x1 + 0.28, 40.0, 17.2], [0, -1, 0], [0, 0, -1], bal.guided ? (bal.out == null ? '' : `PIDEN ${bal.demanda}`) : bal.meetsTakt ? 'CUMPLE' : 'DEFICIT', 1.95, bal.guided ? '#eef0f0' : bal.meetsTakt ? '#43c25c' : '#e2483d', 800);
         }
         if (vis([0, -1, 0])) {
           det += shape([[124.5, y0 - 0.14, 14.5], [129.0, y0 - 0.14, 14.5], [129.0, y0 - 0.14, 25.5], [124.5, y0 - 0.14, 25.5]], DARK.m, 0.7);
-          det += txFace([126.8, y0 - 0.28, 19.5], [-1, 0, 0], [0, 0, -1], 'OUT', 2.2, '#eef0f0', 800);
+          det += txFace([126.8, y0 - 0.28, 19.5], [-1, 0, 0], [0, 0, -1], bal.guided ? 'SALE' : 'OUT', 2.2, '#eef0f0', 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -497,8 +538,9 @@
 
     // 4. Rieles y lámina translúcida Takt Time por tramo X
     function pushTaktPlaneSpan(partList, x0, x1, zTakt, isOverloadedSpan, lineHasAlert) {
-      const laserHex = isOverloadedSpan ? '#e2483d' : (lineHasAlert ? '#e88b52' : '#3eb88a');
-      const railMat = isOverloadedSpan ? M_ALERT : (lineHasAlert ? M_BRASS : M_OK);
+      const plain = lineHasAlert == null; // pasos guiados sin prueba: color neutro
+      const laserHex = plain ? '#5c88c9' : isOverloadedSpan ? '#e2483d' : (lineHasAlert ? '#e88b52' : '#3eb88a');
+      const railMat = plain ? M_STEEL : isOverloadedSpan ? M_ALERT : (lineHasAlert ? M_BRASS : M_OK);
       const sheetAlpha = isOverloadedSpan ? 0.24 : 0.16;
 
       // Riel trasero (y = 29.0..30.6)
@@ -568,7 +610,9 @@
     // 6. Zócalo y banda de estación activa (x=sx0..sx1, y=31..47, z=4..19)
     function renderActiveStationBase(sx0, sx1, cx, stn, bal, palMat, xrK) {
       const y0 = 31.0, y1 = 47.0, z0 = 4.0, zSub = 15.0, zTop = 19.0;
-      const isOver = stn.time > bal.TT + 1e-6;
+      const hide = bal.guided && !bal.known;
+      const isOver = !hide && stn.time > bal.TT + 1e-6;
+      const stnTxt = !bal.guided ? `${stn.label} ${stn.time}s` : hide ? stn.label : `${stn.label} ${stn.time} s`;
       const badgeBg = isOver ? '#f6e2de' : '#e3efe8';
       const badgeInk = isOver ? '#8c2a19' : '#24573e';
 
@@ -585,12 +629,12 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[sx0 + 1.8, y1 + 0.14, 7.0], [sx1 - 1.8, y1 + 0.14, 7.0], [sx1 - 1.8, y1 + 0.14, 13.6], [sx0 + 1.8, y1 + 0.14, 13.6]], badgeBg, 0.8);
-          det += txFace([cx, y1 + 0.28, 10.6], [1, 0, 0], [0, 0, -1], `${stn.label} ${stn.time}s`, 2.45, badgeInk, 800);
-          det += shape([[sx0 + 0.8, y1 + 0.14, 15.6], [sx1 - 0.8, y1 + 0.14, 15.6], [sx1 - 0.8, y1 + 0.14, 18.2], [sx0 + 0.8, y1 + 0.14, 18.2]], isOver ? '#e2483d' : '#43c25c', 0.65);
+          det += txFace([cx, y1 + 0.28, 10.6], [1, 0, 0], [0, 0, -1], stnTxt, 2.45, badgeInk, 800);
+          det += shape([[sx0 + 0.8, y1 + 0.14, 15.6], [sx1 - 0.8, y1 + 0.14, 15.6], [sx1 - 0.8, y1 + 0.14, 18.2], [sx0 + 0.8, y1 + 0.14, 18.2]], hide ? '#b4bdc0' : isOver ? '#e2483d' : '#43c25c', 0.65);
         }
         if (vis([0, -1, 0])) {
           det += shape([[sx0 + 2.2, y0 - 0.14, 7.0], [sx1 - 2.2, y0 - 0.14, 7.0], [sx1 - 2.2, y0 - 0.14, 13.6], [sx0 + 2.2, y0 - 0.14, 13.6]], badgeBg, 0.8);
-          det += txFace([cx, y0 - 0.28, 10.6], [-1, 0, 0], [0, 0, -1], `${stn.label} ${stn.time}s`, 2.45, badgeInk, 800);
+          det += txFace([cx, y0 - 0.28, 10.6], [-1, 0, 0], [0, 0, -1], stnTxt, 2.45, badgeInk, 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -615,8 +659,8 @@
     }
 
     // 7. Torreta Andon trasera por estación (cx - 1.8..cx + 1.8, y=25.5..28.5, z=4..69)
-    function renderAndonMast(cx, isOver, isBottleNeck) {
-      const mMat = isOver ? M_ALERT : M_OK;
+    function renderAndonMast(cx, isOver, isBottleNeck, off) {
+      const mMat = off ? M_STEEL : isOver ? M_ALERT : M_OK;
       let out = '';
       out += box(cx - 1.8, 25.5, 4.0, cx + 1.8, 28.5, 16.0, DARK, toneI, 0.8);
       out += cyl(cx, 27.0, 16.0, 62.5, 1.15, M_STEEL, toneI, 0.9, 14);
@@ -634,8 +678,9 @@
     /* ---------- Escena 3D completa ---------- */
     function makeLineScene(st, palMat) {
       const xrK = ease(st.xr || 0);
-      const bal = computeBalance(st);
-      const effTT = st.visTT != null ? st.visTT : bal.TT;
+      const bal = viewBal(st);
+      const effTT = !bal.guided && st.visTT != null ? st.visTT : bal.TT;
+      const off = !!bal.guided && !bal.known;
       const zTakt = 19.0 + effTT * SEC_Z;
 
       let out = '';
@@ -699,7 +744,7 @@
       });
 
       // Pórtico Takt: 4 columnas divididas + travesaños laterales + viga superior trasera
-      const emitterMat = bal.meetsTakt ? M_OK : M_ALERT;
+      const emitterMat = lampOf(bal);
       pushGantryColumnParts(partList, 11.6, 13.8, 26.2, 28.8, zTakt, emitterMat);
       pushGantryColumnParts(partList, 11.6, 13.8, 48.2, 50.8, zTakt, emitterMat);
       pushGantryColumnParts(partList, 118.2, 120.4, 26.2, 28.8, zTakt, emitterMat);
@@ -718,7 +763,7 @@
         svg: box(13.8, 26.2, 70.2, 118.2, 28.8, 72.2, M_STEEL, toneI, 0.85),
       });
 
-      const lineHasAlert = !bal.meetsTakt;
+      const lineHasAlert = off ? null : !bal.meetsTakt;
 
       // Puentes entre las 5 bahías (j=0..3)
       for (let j = 0; j < 4; j++) {
@@ -752,10 +797,10 @@
           parkSvg += box(sx0 + 3.0, 15.0, 19.0, sx1 - 3.0, 22.0, 21.5, DARK, toneI, 0.75);
           parkSvg += cyl(cx, 18.5, 21.5, 31.0, 1.3, M_PARK, toneI, 0.8, 12);
           if (vis([0, 1, 0])) {
-            parkSvg += txFace([cx, 24.2, 11.5], [1, 0, 0], [0, 0, -1], `S${i + 1} OFF`, 2.2, '#231e16', 700);
+            parkSvg += txFace([cx, 24.2, 11.5], [1, 0, 0], [0, 0, -1], bal.guided ? 'SIN USO' : `S${i + 1} OFF`, 2.2, '#231e16', 700);
           }
           if (vis([0, -1, 0])) {
-            parkSvg += txFace([cx, 12.8, 11.5], [-1, 0, 0], [0, 0, -1], `S${i + 1} OFF`, 2.2, '#231e16', 700);
+            parkSvg += txFace([cx, 12.8, 11.5], [-1, 0, 0], [0, 0, -1], bal.guided ? 'SIN USO' : `S${i + 1} OFF`, 2.2, '#231e16', 700);
           }
           partList.push({
             box: [[sx0 + 1.5, 13.0, 4.0], [sx1 - 1.5, 24.0, 31.0]],
@@ -779,13 +824,13 @@
         }
 
         const stn = bal.stations[i];
-        const isOver = stn.time > bal.TT + 1e-6;
+        const isOver = !off && stn.time > bal.TT + 1e-6;
         const isBottle = stn.time === bal.C_max;
 
         // 1. Mástil Andon trasero (y=25.5..28.5) + zapata inferior de acople (y=28.5..31.0, z=4..15)
         partList.push({
           box: [[cx - 1.8, 25.5, 4.0], [cx + 1.8, 28.5, 69.0]],
-          svg: renderAndonMast(cx, isOver, isBottle),
+          svg: renderAndonMast(cx, isOver, isBottle && !bal.guided, off),
         });
         partList.push({
           box: [[cx - 2.2, 28.5, 4.0], [cx + 2.2, 31.0, 15.0]],
@@ -812,9 +857,9 @@
           const midZ = (tz0 + tz1) * 0.5;
 
           pushZSplitPart(partList, bx0, by0, tz0, bx1, by1, tz1, zTakt, (sz0, sz1, above, hasBot, hasTop) => {
-            const matToUse = above ? matOf(mix(task.color, '#e2483d', 0.25)) : tMat;
+            const matToUse = above && !off ? matOf(mix(task.color, '#e2483d', 0.25)) : tMat;
             let bSvg = box(bx0, by0, sz0, bx1, by1, sz1, matToUse, toneI, 0.9);
-            if (above) {
+            if (above && !off) {
               // Borde de alerta en la porción que excede el Takt Time
               if (!hasBot) {
                 bSvg += `<path d="${pd([[bx0, by1 + 0.08, sz0], [bx1, by1 + 0.08, sz0]], false)}" fill="none" stroke="#e2483d" stroke-width="1.6"/>`;
@@ -825,18 +870,19 @@
             const labelOnThisSlice = (tz1 - tz0) * 0.45 <= segH || (midZ >= sz0 && midZ <= sz1);
             if (labelOnThisSlice && segH >= 4.2) {
               const lblZ = Math.max(sz0 + 2.2, Math.min(sz1 - 2.2, midZ)) - 0.8;
-              const lblStr = `${task.id} ${task.dur}s`;
-              if (vis([0, 1, 0])) bSvg += txFace([cx, by1 + 0.16, lblZ], [1, 0, 0], [0, 0, -1], lblStr, 2.35, INK, 800);
-              if (vis([0, -1, 0])) bSvg += txFace([cx, by0 - 0.16, lblZ], [-1, 0, 0], [0, 0, -1], lblStr, 2.35, INK, 800);
-              if (vis([1, 0, 0])) bSvg += txFace([bx1 + 0.16, 39.0, lblZ], [0, -1, 0], [0, 0, -1], lblStr, 2.3, INK, 800);
-              if (vis([-1, 0, 0])) bSvg += txFace([bx0 - 0.16, 39.0, lblZ], [0, 1, 0], [0, 0, -1], lblStr, 2.3, INK, 800);
+              const lblStr = bal.guided ? `${PLAIN[task.id].toUpperCase()} ${task.dur}` : `${task.id} ${task.dur}s`;
+              const lblS = bal.guided ? 1.85 : 2.35;
+              if (vis([0, 1, 0])) bSvg += txFace([cx, by1 + 0.16, lblZ], [1, 0, 0], [0, 0, -1], lblStr, lblS, INK, 800);
+              if (vis([0, -1, 0])) bSvg += txFace([cx, by0 - 0.16, lblZ], [-1, 0, 0], [0, 0, -1], lblStr, lblS, INK, 800);
+              if (vis([1, 0, 0])) bSvg += txFace([bx1 + 0.16, 39.0, lblZ], [0, -1, 0], [0, 0, -1], lblStr, lblS, INK, 800);
+              if (vis([-1, 0, 0])) bSvg += txFace([bx0 - 0.16, 39.0, lblZ], [0, 1, 0], [0, 0, -1], lblStr, lblS, INK, 800);
             }
             return act('estacion', bSvg, `data-stn="${stn.idx}"`);
           });
         });
 
         // 5. En Rayos X: volumen vacío de tiempo ocioso (C_max - t_i) o corona C_max
-        if (xrK > 0.02) {
+        if (xrK > 0.02 && !off) {
           const idleSec = bal.C_max - stn.time;
           if (idleSec > 0.5) {
             const iz0 = 19.0 + stn.time * SEC_Z;
@@ -1077,6 +1123,82 @@
       `;
     }
 
+    /* ---------- Gráficas y textos de los pasos guiados ---------- */
+    const thou = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const PAY = 100; // pago por persona y turno en los pasos 3 y 4
+    const ORDER_NOTE = 'Orden obligatorio: chasis antes que motor y cables; motor antes que polea; cables antes que panel; prueba al final.';
+    const THE = { T1: 'el chasis', T2: 'el motor', T3: 'los cables', T4: 'la polea', T5: 'el panel', T6: 'la prueba' };
+    const cap1 = s => s[0].toUpperCase() + s.slice(1);
+
+    function orderLine(b) {
+      for (const t of TASKS) for (const p of t.preds) {
+        if (b.taskStation[p] > b.taskStation[t.id]) return `No se puede armar así: ${THE[t.id]} (estación ${b.taskStation[t.id]}) ${t.id === 'T3' ? 'necesitan' : 'necesita'} antes ${THE[p]} (estación ${b.taskStation[p]}).`;
+      }
+      return '';
+    }
+    const beatLine = beat => {
+      const n = Math.floor(T_DISP / beat);
+      return `Con una pieza cada ${beat} segundos salen <strong>${thou(n)}</strong> en el turno: ${n < 600 ? `<strong>faltan ${600 - n}</strong>` : n > 600 ? `sobran ${n - 600}` : 'justo las 600'}.`;
+    };
+    const loadLine = b => {
+      if (b.hasPredViolation) return orderLine(b);
+      const top = b.bottleneckList[0];
+      return `La estación más cargada es la ${top.idx}, con <strong>${b.C_max} segundos</strong>. Salen hasta <strong>${thou(b.capTurno)} piezas</strong> en el turno${b.capTurno < b.demanda ? `: <strong>faltan ${b.demanda - b.capTurno}</strong>` : ''}.`;
+    };
+    const payLine = b => (b.hasPredViolation ? orderLine(b) : `${loadLine(b)} Pagas ${b.n_est} personas: <strong>$${b.n_est * PAY}</strong>.`);
+
+    function buildBars(st) {
+      const { step, reveal, last } = st.cy;
+      if (step === 3 && !reveal && !last) {
+        return `<div class="cy-chart-head"><span class="cy-chart-title">Lo que dura cada tarea</span></div>
+          <dl class="cy-data">${TASKS.map(t => `<div><dt>${cap1(PLAIN[t.id])}</dt><dd>${t.dur} s</dd></div>`).join('')}</dl><p class="cy-hint">${ORDER_NOTE}</p>`;
+      }
+      const b = computeBalance(reveal || !last ? st : { ...st, ...last.v });
+      const narrow = LabCycle.narrow();
+      const W = narrow ? 380 : 740, x0 = 52, x1 = W - 18, y0 = 22, y1 = 176, top = 80;
+      const Y = v => y1 - (Math.min(v, top) / top) * (y1 - y0);
+      const MONO = 'font-family="ui-monospace,Menlo,monospace" font-size="11"';
+      const slot = (x1 - x0) / b.n_est, bw = Math.min(110, slot * 0.72);
+      const start = !reveal && !last;
+      let totals = ''; // se pintan encima de la línea de límite
+      const bars = b.stations.map((s, i) => {
+        const cx = x0 + slot * (i + 0.5);
+        let acc = 0;
+        const blocks = s.tasks.map(t => {
+          const yb = Y(acc); acc += t.dur; const yt = Y(acc);
+          return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${yt.toFixed(1)}" width="${bw.toFixed(1)}" height="${(yb - yt).toFixed(1)}" fill="${t.color}" stroke="#231e16"/><text x="${cx.toFixed(1)}" y="${((yb + yt) / 2 + 4).toFixed(1)}" text-anchor="middle" ${MONO} fill="#231e16">${narrow && b.n_est > 4 ? PLAIN[t.id] : `${PLAIN[t.id]} ${t.dur}`}</text>`;
+        }).join('');
+        const over = s.time > b.TT + 1e-6;
+        totals += `<text x="${cx.toFixed(1)}" y="${(Y(s.time) - 6).toFixed(1)}" text-anchor="middle" ${MONO} font-weight="700" fill="${over ? '#a63228' : '#231e16'}" stroke="#fbf9f3" stroke-width="4" paint-order="stroke">${s.time} s</text>`;
+        return `${blocks}<text x="${cx.toFixed(1)}" y="194" text-anchor="middle" ${MONO} fill="#5d6672">${narrow ? s.idx : `estación ${s.idx}`}</text>`;
+      }).join('');
+      const lim = b.TT;
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Segundos de trabajo por estación${start ? ' antes de tus pruebas' : reveal ? '' : ' en tu última prueba'}</span>${b.hasPredViolation && !start ? '<span class="cy-badge warn">Este orden no se puede armar</span>' : ''}</div>
+        <svg class="cy-chart" viewBox="0 0 ${W} 206" role="img" aria-label="${b.stations.map(s => `Estación ${s.idx}: ${s.time} segundos`).join('; ')}. Límite: ${lim.toFixed(0)} segundos.">
+          ${[0, 20, 40, 60, 80].map(v => `<line x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v ? '#e6e1d4' : '#857d6e'}"/><text x="${x0 - 8}" y="${Y(v) + 4}" text-anchor="end" ${MONO} fill="#5d6672">${v}</text>`).join('')}
+          ${bars}
+          <line x1="${x0}" x2="${x1}" y1="${Y(lim)}" y2="${Y(lim)}" stroke="#a63228" stroke-width="1.6" stroke-dasharray="5 3"/>
+          ${totals}
+          <text x="${x1 - 4}" y="${y0 - 6}" text-anchor="end" ${MONO} font-weight="700" fill="#a63228">línea roja: límite de ${lim.toFixed(0)} s</text>
+        </svg>${step === 2 ? '' : `<p class="cy-hint">${ORDER_NOTE}</p>`}`;
+    }
+
+    function buildStepChart(st) {
+      const { step, trials, reveal } = st.cy;
+      if (step > 0) return buildBars(st);
+      const xs = reveal ? [st.beat] : [...new Set(trials.map(t => t.x))];
+      return LabCycle.chart({
+        title: 'Piezas en el turno según el ritmo',
+        label: xs.map(x => `Una pieza cada ${x} segundos: ${Math.floor(T_DISP / x)} piezas`).join('; ') || 'Sin pruebas todavía',
+        x: { min: 30, max: 90, ticks: [30, 40, 50, 60, 70, 80, 90], label: LabCycle.narrow() ? 'segundos' : 'segundos entre una pieza y la siguiente' },
+        y: { min: 0, max: 1000, ticks: [0, 250, 500, 750, 1000], fmt: thou },
+        legend: [{ name: 'Piezas', color: '#1d4f91' }],
+        hline: [{ at: 600, color: '#24573e', text: 'pedido: 600' }],
+        series: reveal ? [{ color: '#1d4f91', points: Array.from({ length: 61 }, (_, i) => [30 + i, T_DISP / (30 + i)]) }] : [],
+        dots: xs.map(x => ({ x, y: T_DISP / x, color: '#1d4f91', strong: reveal, text: `${Math.floor(T_DISP / x)}` })),
+      });
+    }
+
     /* ---------- Estado inicial ---------- */
     const initState = {
       pal: 'cobalt',
@@ -1099,8 +1221,8 @@
       semester: 'Semestre 7 · Producción y Lean',
       stepLabel: 'Pieza 2 de 3',
       title: 'Balanceo de Línea y Takt Time',
-      subtitle: 'Ajusta el ritmo de planta al Takt Time del cliente, elimina sobrecargas en el gráfico Yamazumi y maximiza la eficiencia de balanceo.',
-      intuition: 'El Takt Time no lo decide la fábrica: lo dicta la demanda del cliente. Si una sola estación tarda más que el Takt Time, nunca cumplirás el turno aunque las demás estaciones estén ociosas la mitad del día.',
+      subtitle: 'Decide a qué ritmo trabajar y cómo repartir las tareas para cumplir un pedido sin pagar tiempo de espera.',
+      cycle: true,
       prev: { label: 'Pieza 13 · Push vs. Pull y TOC', href: '01-push-pull-toc.html' },
       next: { label: 'Pieza 15 · OEE, SMED y MRP', href: '03-oee-smed-mrp.html' },
       getUI: () => ui,
@@ -1131,118 +1253,184 @@
         },
       ],
 
+      freeSetup: st => {
+        Object.assign(st, { demanda: 600, n_est: 4, balanced: false, visTT: T_DISP / 600, customAssign: null, animT: 1, beat: null, mv: null, to: null, panel: null });
+      },
+
       lessons: [
         {
-          id: 'l1_takt_sobrecarga',
-          title: 'Cumplir el Takt Time del cliente',
-          summary: 'Con D = 600 u/turno, el Takt Time es 48.0 s: si S1 tarda 52 s, la línea no entrega el turno.',
-          body: `
-            <p>El cliente exige <code>600 u</code> en un turno de <code>28 800 s</code> (480 min), lo que fija un ritmo máximo de <code>TT = 28 800 / 600 = 48.0 s/u</code>.</p>
-            <p>En la línea desbalanceada con <code>4</code> estaciones, <code>S1</code> acumula <code>T1+T2 = 52 s</code> y perfora el plano láser Takt en rojo. Haz clic directamente sobre los nodos <code>T1–T6</code> en el Grafo de Precedencias para mover tareas de estación sin violar flechas.</p>
-          `,
-          buttonLabel: 'Cargar línea desbalanceada (S1 = 52 s)',
-          apply: (st, uiRef) => {
-            st.demanda = 600;
-            st.n_est = 4;
-            st.balanced = false;
-            st.customAssign = null;
-            triggerLineAnim(st, uiRef);
+          id: 'c14_ritmo',
+          title: '¿Cada cuánto debe salir una pieza?',
+          story: '<p>Una línea arma bombas de agua en cinco estaciones. El turno dura 480 minutos, es decir, <strong>28,800 segundos</strong>. El cliente pide <strong>600 bombas por turno</strong>. Las que se arman de más hay que guardarlas.</p>',
+          setup: st => Object.assign(st, { demanda: 600, n_est: 5, balanced: true, visTT: 48, customAssign: null, animT: 1, beat: null, mv: null, to: null, panel: null, beat: 80 }),
+          data: [['Turno', '28,800 s'], ['Pedido', '600 piezas'], ['Trabajo por pieza', '120 s en total']],
+          control: { key: 'beat', label: 'Segundos entre una pieza y la siguiente', min: 30, max: 90, step: 1, format: v => `${v} s` },
+          predict: {
+            q: 'Si el cliente pidiera 800 en vez de 600 en el mismo turno, ¿qué pasaría con el tiempo entre una pieza y la siguiente?',
+            options: [
+              'Tendría que alargarse, porque hay más trabajo',
+              'Sería igual, porque cada pieza lleva lo mismo',
+              'Tendría que acortarse para que quepan más',
+            ],
+            actual: 'Tendría que acortarse: de 48 a 36 segundos.',
           },
-          challengeTitle: 'Reto 1 · Reasigna tareas para cumplir el Takt',
-          challengeText: 'Partiendo de la línea desbalanceada (<code>S1 = 52 s &gt; TT = 48.0 s</code>), haz clic en los nodos <code>T1–T6</code> del grafo para reasignar tareas sin violar precedencias hasta lograr <strong><code>C_max ≤ TT</code></strong>.',
-          check: st => {
-            const b = computeBalance(st);
-            return !b.hasPredViolation && b.meetsTakt;
+          goal: 'Elige un ritmo que entregue las 600 piezas y deje como máximo 40 de sobra.',
+          trial: {
+            label: 'Trabajar el turno',
+            max: 5,
+            out: 'Mira entre qué dos ritmos quedó el pedido en la gráfica.',
+            start: 'Elige cada cuántos segundos sale una pieza y mira cuántas salen en el turno.',
+            run: st => { const n = Math.floor(T_DISP / st.beat); return { n, hit: n >= 600 && n <= 640 }; },
+            ok: t => t.hit,
+            text: t => `${beatLine(t.x)} ${t.n < 600 ? 'La línea va muy lenta para este pedido.' : 'La línea va más rápido de lo que se vende.'}`,
+            live: st => beatLine(st.beat),
           },
-          feedback: st => {
-            const b = computeBalance(st);
-            return `${b.hasPredViolation ? `⚠ Precedencia violada (${b.violations[0]})` : 'Precedencias OK ✓'} · C_max = ${b.C_max} s vs. TT = ${b.TT.toFixed(1)} s · Cap = ${b.capTurno}/${b.demanda} u`;
+          explain: {
+            q: '¿Qué dos datos fijan ese ritmo?',
+            options: [
+              { t: 'El trabajo por pieza y las estaciones', why: 'Los 120 segundos de trabajo no cambiaron en ninguna prueba. Mira qué dos números usaste para saber si faltaban piezas.' },
+              { t: 'La duración del turno y el pedido', ok: true },
+              { t: 'La estación más rápida y el pedido', why: 'La rapidez de una estación no le dice al cliente cuántas pedir. Piensa en cuánto tiempo hay para hacer 600.' },
+            ],
+            concept: '<p>El tiempo que puede pasar entre una pieza y la siguiente para cumplir el pedido se llama <strong>takt time</strong>:</p><p class="cy-formula">TT = T / D</p><p>T es el tiempo disponible del turno y D las piezas que pide el cliente: 28,800 / 600 = 48 segundos. Lo fija el cliente con su pedido, no la fábrica.</p>',
           },
+          apply: [
+            { q: 'Una planta tiene 27,000 segundos disponibles por turno y debe entregar 450 lámparas. ¿Cuál es su takt time?', unit: 'segundos', answer: 60, tol: 1.2, hint: 'Reparte el tiempo disponible entre las piezas pedidas.', solution: '27,000 / 450 = 60 segundos por lámpara.' },
+            { q: 'Una panadería trabaja 4 horas y debe entregar 480 cajas de pan. ¿Cada cuántos segundos debe salir una caja?', unit: 'segundos', answer: 30, tol: 0.6, hint: 'Pasa las 4 horas a segundos y divide entre las cajas.', solution: '4 · 3,600 = 14,400 segundos, y 14,400 / 480 = 30 segundos.' },
+            { q: 'Un laboratorio trabaja 6 horas y recibe 540 muestras al día. ¿Cada cuántos segundos debe terminar una?', unit: 'segundos', answer: 40, tol: 0.8, hint: 'Pasa las 6 horas a segundos y divide entre las muestras.', solution: '6 · 3,600 = 21,600 segundos, y 21,600 / 540 = 40 segundos.' },
+          ],
         },
         {
-          id: 'l2_nmin_eficiencia',
-          title: 'Eficiencia máxima en N_min teórico',
-          summary: 'Balancear con 4 estaciones cumple el Takt, pero deja mucha capacidad ociosa.',
-          body: `
-            <p>Para <code>demanda = 600 u/turno</code> (<code>TT = 48.0 s</code>), el mínimo teórico de estaciones es <code>N_min = ⌈120 / 48.0⌉ = 3</code>.</p>
-            <p>Reduce las estaciones a <code>n = 3</code> y reasigna manualmente las tareas por peso posicional (<strong>RPW</strong>, priorizando tareas con cadena más larga detrás) para lograr <strong><code>η ≥ 90%</code></strong> bajo <code>TT = 48.0 s</code>.</p>
-          `,
-          buttonLabel: 'Cargar línea desbalanceada de 4 estaciones',
-          apply: (st, uiRef) => {
-            st.demanda = 600;
-            st.n_est = 4;
-            st.balanced = false;
-            st.customAssign = null;
-            triggerLineAnim(st, uiRef);
+          id: 'c14_mover_tarea',
+          title: '¿Qué tarea conviene mover?',
+          story: '<p>Ahora la línea tiene cuatro estaciones y debe sacar una pieza <strong>cada 48 segundos</strong>. La estación 1 monta el chasis (24 s) y el motor (28 s): tarda 52. Puedes mover <strong>una sola tarea</strong>, pero hay un orden: el chasis va antes que motor y cables, el motor antes que la polea, los cables antes que el panel y la prueba al final.</p>',
+          setup: st => Object.assign(st, { demanda: 600, n_est: 4, balanced: false, visTT: 48, customAssign: null, animT: 1, beat: null, mv: null, to: null, panel: null, mv: 'T3', to: 2 }),
+          data: [['Límite por estación', '48 s'], ['Estación 1', '52 s'], ['Pedido', '600 piezas']],
+          control: [
+            { key: 'mv', label: 'Tarea que mueves', choices: TASKS.slice(0, 5).map(t => [t.id, cap1(PLAIN[t.id])]) },
+            { key: 'to', label: 'A la estación', min: 1, max: 4, step: 1, format: v => `${v}` },
+          ],
+          predict: {
+            q: 'Hoy las estaciones tardan 52, 16, 22 y 30 segundos por pieza. El promedio es 30. ¿Cuántas piezas saldrán en el turno?',
+            options: ['Las 600, porque las otras estaciones compensan', 'Menos de 600, por la estación de 52', 'Unas 960, porque el promedio es 30'],
+            actual: 'Salen 553. Todas las piezas pasan por la estación 1, que tarda 52 segundos en cada una.',
           },
-          challengeTitle: 'Reto 2 · Alcanza η ≥ 90% en N_min = 3',
-          challengeText: 'Con <code>demanda = 600</code> (<code>N_min = 3</code>), baja a <code>n = 3</code> estaciones y reasigna nodos <code>T1–T6</code> en el grafo para lograr <strong><code>η ≥ 90%</code></strong> sin violar precedencias ni Takt.',
-          check: st => {
-            const b = computeBalance(st);
-            return b.N_min === 3 && b.n_est === 3 && !b.hasPredViolation && b.meetsTakt && b.eff >= 90;
+          goal: 'Mueve una tarea para que ninguna estación pase de 48 segundos, sin romper el orden.',
+          trial: {
+            label: 'Probar el cambio',
+            max: 4,
+            out: 'Suma los segundos de la estación que recibe la tarea y revisa qué debe ir antes.',
+            start: 'Elige la tarea y la estación que la recibe. Los números de cada bloque son segundos.',
+            run: st => { const b = computeBalance(st); return { bad: b.hasPredViolation, hit: b.meetsTakt }; },
+            ok: t => t.hit,
+            text: (t, st) => `${loadLine(computeBalance({ ...st, ...t.v }))}`,
+            live: st => loadLine(computeBalance(st)),
           },
-          feedback: st => {
-            const b = computeBalance(st);
-            return `n = ${b.n_est} (req. 3) · ${b.hasPredViolation ? `⚠ Precedencia ${b.violations[0]}` : 'Precedencias OK ✓'} · η = ${b.eff.toFixed(1)}% (≥ 90%) · C_max = ${b.C_max} ≤ ${b.TT.toFixed(1)} s`;
+          explain: {
+            q: '¿Qué decide cuántas piezas salen en el turno?',
+            options: [
+              { t: 'La estación con más segundos de trabajo', ok: true },
+              { t: 'El promedio de segundos por estación', why: 'El promedio es 30 segundos antes y después del cambio, pero las piezas que salen no son las mismas. Compara tus pruebas.' },
+              { t: 'La suma de segundos de todas las tareas', why: 'La suma es 120 segundos antes y después del cambio. Lo que cambió fue cómo quedó repartida.' },
+            ],
+            concept: '<p>La línea avanza al paso de su estación más cargada. Ese tiempo se llama <strong>tiempo de ciclo (C)</strong>:</p><p class="cy-formula">Piezas por turno = T / C</p><p>T es el tiempo del turno. Con C = 52 salen 553; con C = 44 salen 654. Repartir las tareas para bajar C, respetando el orden, es <strong>balancear la línea</strong>.</p>',
           },
+          apply: [
+            { q: 'Tres estaciones tardan 45, 60 y 50 segundos por pieza. El turno tiene 27,000 segundos. ¿Cuántas piezas salen?', unit: 'piezas', answer: 450, tol: 9, hint: 'Busca la estación más lenta y divide el turno entre su tiempo.', solution: '27,000 / 60 = 450 piezas.' },
+            { q: 'Tres puestos de una cocina tardan 36, 30 y 24 segundos por plato. El turno tiene 14,400 segundos. ¿Cuántos platos salen?', unit: 'platos', answer: 400, tol: 8, hint: 'Busca el puesto más lento y divide el turno entre su tiempo.', solution: '14,400 / 36 = 400 platos.' },
+            { q: 'Tres estaciones tardan 40, 54 y 48 segundos por caja. El turno tiene 21,600 segundos. ¿Cuántas cajas salen?', unit: 'cajas', answer: 400, tol: 8, hint: 'Busca la estación más lenta y divide el turno entre su tiempo.', solution: '21,600 / 54 = 400 cajas.' },
+          ],
         },
         {
-          id: 'l3_pico_demanda',
-          title: 'Absorber un pico de demanda con Rayos X',
-          summary: 'Al subir la demanda, TT cae y exige abrir más estaciones paralelas o dividir tareas.',
-          body: `
-            <p>Si el cliente sube el pedido a <code>840–900 u/turno</code>, el Takt Time se comprime a <code>≤ 34.3 s</code>. Una línea de 3 estaciones (<code>C_max ≥ 40 s</code>) vuelve a incumplir el turno.</p>
-            <p>Activa <strong>Rayos X</strong> para inspeccionar el metrónomo bajo la banda, el volumen vacío de ocio (<code>C_max − t_i</code>) y los cables de precedencia mientras abres las <code>5</code> estaciones y distribuyes la carga.</p>
-          `,
-          buttonLabel: 'Cargar escenario base (600 u, n = 3)',
-          apply: (st, uiRef) => {
-            st.demanda = 600;
-            st.n_est = 3;
-            st.balanced = true;
-            st.customAssign = null;
-            triggerLineAnim(st, uiRef);
+          id: 'c14_cuantas_personas',
+          title: '¿Más estaciones es mejor?',
+          story: '<p>El pedido es de <strong>640 piezas</strong>, una cada 45 segundos. Hoy hay cinco estaciones con una persona en cada una, y cada persona cuesta $100 por turno. Las tareas se reparten siempre de la mejor manera posible.</p>',
+          setup: st => Object.assign(st, { demanda: 640, n_est: 5, balanced: true, visTT: 45, customAssign: null, animT: 1, beat: null, mv: null, to: null, panel: null }),
+          data: [['Pedido', '640 piezas'], ['Límite por estación', '45 s'], ['Cada persona', '$100 por turno']],
+          control: { key: 'n_est', label: 'Personas en la línea', min: 2, max: 5, step: 1, format: v => `${v}` },
+          predict: {
+            q: 'Cada pieza lleva 120 segundos de trabajo y sale una cada 45. Con cinco personas, ¿qué parte del tiempo pagado es espera?',
+            options: ['Casi nada', 'Cerca de la mitad', 'Casi todo'],
+            actual: 'Cerca de la mitad: por cada pieza se pagan 5 · 45 = 225 segundos y se trabajan 120.',
           },
-          challengeTitle: 'Reto 3 · Sobrevive al pico (≥ 840 u/turno)',
-          challengeText: 'Activa <strong>Rayos X</strong>, sube la demanda a <code>≥ 840 u/turno</code> (<code>TT ≤ 34.3 s</code>), abre las <code>n = 5</code> estaciones y reasigna tareas hasta cumplir <code>C_max ≤ TT</code> sin errores de precedencia.',
-          check: st => {
-            const b = computeBalance(st);
-            return (st.xr || 0) >= 0.6 && b.demanda >= 840 && b.n_est === 5 && !b.hasPredViolation && b.meetsTakt;
+          goal: 'Cumple el pedido de 640 piezas pagando lo menos posible.',
+          trial: {
+            label: 'Probar el equipo',
+            max: 3,
+            out: 'Busca el menor número de personas con el que ninguna pase de 45 segundos.',
+            start: 'Elige cuántas personas trabajan y mira cuántas piezas pueden salir.',
+            run: st => { const b = computeBalance(st); return { short: !b.meetsTakt, hit: b.n_est === 3 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${payLine(computeBalance({ ...st, ...t.v }))} ${t.short ? '' : 'Se cumple, pero se puede pagar menos.'}`,
+            live: st => payLine(computeBalance(st)),
           },
-          feedback: st => {
-            const b = computeBalance(st);
-            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Sí' : 'No'} · D = ${b.demanda} u (≥ 840) · n = ${b.n_est} (req. 5) · C_max = ${b.C_max} vs. TT = ${b.TT.toFixed(1)} s`;
+          explain: {
+            q: 'Con tres personas se entregan las mismas 640 piezas que con cinco. ¿De dónde sale el ahorro?',
+            options: [
+              { t: 'De que cada pieza lleva menos trabajo', why: 'Cada pieza sigue llevando 120 segundos. Suma los bloques de la gráfica con tres y con cinco personas.' },
+              { t: 'De entregar menos piezas al cliente', why: 'El cliente recibe 640 en los dos casos. Mira cuántas pueden salir con tres personas.' },
+              { t: 'Del tiempo que antes pasaban esperando', ok: true },
+            ],
+            concept: '<p>La parte del tiempo pagado que es trabajo se llama <strong>eficiencia de la línea (η)</strong>:</p><p class="cy-formula">η = Σt / (n · C)</p><p>Σt es el trabajo que lleva una pieza, n las personas y C los segundos entre una pieza y la siguiente. Aquí pasa de 120 / (5 · 45) = 53% a 120 / (3 · 45) = 89%.</p>',
           },
+          apply: [
+            { q: 'Una línea de 4 personas saca un juguete cada 50 segundos. Cada juguete lleva 150 segundos de trabajo. ¿Qué porcentaje del tiempo pagado es trabajo?', unit: '%', answer: 75, tol: 1.5, hint: 'Calcula cuántos segundos se pagan por juguete: personas por segundos entre uno y otro.', solution: '150 / (4 · 50) = 0.75, es decir, 75%.' },
+            { q: 'Un equipo de 3 personas termina un pedido cada 40 segundos. Cada pedido lleva 96 segundos de trabajo. ¿Qué porcentaje del tiempo pagado es trabajo?', unit: '%', answer: 80, tol: 1.6, hint: 'Calcula cuántos segundos se pagan por pedido: personas por segundos entre uno y otro.', solution: '96 / (3 · 40) = 0.80, es decir, 80%.' },
+            { q: 'Una línea de 5 personas saca una caja cada 30 segundos. Cada caja lleva 135 segundos de trabajo. ¿Qué porcentaje del tiempo pagado es trabajo?', unit: '%', answer: 90, tol: 1.8, hint: 'Calcula cuántos segundos se pagan por caja: personas por segundos entre una y otra.', solution: '135 / (5 · 30) = 0.90, es decir, 90%.' },
+          ],
         },
         {
-          id: 'l4_sin_sobra',
-          title: 'Eficiencia sin estaciones de sobra',
-          summary: 'A veces N_min teórico no es alcanzable por precedencias, pero tampoco hace falta sobredimensionar.',
-          body: `
-            <p>Con <code>demanda = 720 u/turno</code>, el Takt Time baja a <code>40.0 s</code> y las precedencias impiden operar con solo <code>3</code> estaciones. ¿Necesitas usar las <code>5</code> estaciones?</p>
-            <p>Reduce a <code>n = 4</code> estaciones y ordena las tareas en el grafo para cumplir <code>C_max ≤ TT</code> con una sola persona menos.</p>
-          `,
-          buttonLabel: 'Cargar línea sobredimensionada (720 u, n = 5)',
-          apply: (st, uiRef) => {
-            st.demanda = 720;
-            st.n_est = 5;
-            st.balanced = true;
-            st.customAssign = null;
-            triggerLineAnim(st, uiRef);
+          id: 'c14_sube_pedido',
+          title: '¿Cuántas personas si sube el pedido?',
+          story: '<p>El pedido sube a <strong>720 piezas</strong>: debe salir una cada 40 segundos. Cada persona cuesta $100 por turno. Tú decides cuántas trabajan y en qué estación va el panel (14 s). Las demás tareas ya están repartidas.</p>',
+          setup: st => Object.assign(st, { demanda: 720, n_est: 3, balanced: true, visTT: 40, customAssign: null, animT: 1, beat: null, mv: null, to: null, panel: null, panel: 2 }),
+          data: [['Pedido', '720 piezas'], ['Límite por estación', '40 s'], ['Trabajo por pieza', '120 s']],
+          control: [
+            { key: 'n_est', label: 'Personas en la línea', min: 3, max: 5, step: 1, format: v => `${v}`, onChange: st => { st.panel = Math.min(st.panel, st.n_est); } },
+            { key: 'panel', label: 'El panel va en la estación', min: 1, max: 5, step: 1, format: v => `${v}`, onChange: st => { st.panel = Math.min(st.panel, st.n_est); } },
+          ],
+          predict: {
+            q: 'Cada pieza lleva 120 segundos de trabajo y debe salir una cada 40. ¿Cuántas personas harán falta?',
+            options: ['3, porque 120 entre 40 da 3', '4, aunque la cuenta dé 3', '5, porque son seis tareas'],
+            actual: 'Hacen falta 4. Con 3, el mejor reparto deja una estación con 42 segundos.',
           },
-          challengeTitle: 'Reto 4 · Cumple TT ≤ 40.0 s sin usar 5 estaciones',
-          challengeText: 'Manteniendo <code>demanda ≥ 720 u/turno</code> (<code>TT ≤ 40.0 s</code>), cumple el Takt Time sin errores de precedencia logrando eficiencia <strong><code>η ≥ 78%</code></strong> con <code>n ≤ 4</code> estaciones.',
-          check: st => {
-            const b = computeBalance(st);
-            return b.demanda >= 720 && b.n_est <= 4 && !b.hasPredViolation && b.meetsTakt && b.eff >= 78;
+          goal: 'Cumple el pedido de 720 piezas pagando lo menos posible y sin romper el orden de las tareas.',
+          trial: {
+            label: 'Probar la línea',
+            max: 5,
+            out: 'Mira qué estación tiene espacio para 14 segundos más sin pasar de 40.',
+            start: 'Elige cuántas personas trabajan y dónde va el panel. Los cables deben ir antes que el panel, y la prueba al final.',
+            run: st => { const b = computeBalance(st); return { bad: b.hasPredViolation, short: !b.meetsTakt, hit: b.meetsTakt && b.n_est === 4 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${payLine(computeBalance({ ...st, ...t.v }))} ${t.bad || t.short ? '' : 'Se cumple, pero se puede pagar menos.'}`,
+            live: st => payLine(computeBalance(st)),
           },
-          feedback: st => {
-            const b = computeBalance(st);
-            return `D = ${b.demanda} u (≥ 720) · n = ${b.n_est} (req. ≤ 4) · C_max = ${b.C_max} ≤ ${b.TT.toFixed(1)} s · η = ${b.eff.toFixed(1)}% (≥ 78%)`;
+          explain: {
+            q: '120 segundos entre 40 da 3 exacto. ¿Por qué no alcanza con 3 personas?',
+            options: [
+              { t: 'Tres personas trabajan más lento que cuatro', why: 'Cada tarea dura lo mismo sin importar cuántas personas haya. Mira cuánto suma cada estación con 3.' },
+              { t: 'Las tareas no se pueden partir a la medida', ok: true },
+              { t: 'El turno no tiene horas para 720 piezas', why: 'Con 4 personas el mismo turno sí alcanza. Mira cuánto suma cada estación con 3.' },
+            ],
+            concept: '<p>Dividir el trabajo entre el takt time da el <strong>mínimo teórico de estaciones</strong>:</p><p class="cy-formula">N mín = Σt / TT, redondeado hacia arriba</p><p>Σt es el trabajo por pieza y TT el takt time. Con menos es imposible; con ese número a veces tampoco alcanza, porque las tareas van enteras y en orden. Aquí 42 pasa de 40 por solo 2 segundos.</p>',
           },
+          apply: [
+            { q: 'Las tareas de una silla suman 190 segundos y debe salir una cada 60. ¿Cuál es el mínimo teórico de estaciones?', unit: 'estaciones', answer: 4, tol: 0.05, hint: 'Divide el trabajo entre el ritmo. Si no da entero, sobra trabajo para una estación más.', solution: '190 / 60 = 3.17, y se redondea a 4 estaciones.' },
+            { q: 'Las tareas de una bicicleta suman 240 segundos y debe salir una cada 50. ¿Cuál es el mínimo teórico de estaciones?', unit: 'estaciones', answer: 5, tol: 0.05, hint: 'Divide el trabajo entre el ritmo. Si no da entero, sobra trabajo para una estación más.', solution: '240 / 50 = 4.8, y se redondea a 5 estaciones.' },
+            { q: 'Las tareas de un ventilador suman 126 segundos y debe salir uno cada 60. ¿Cuál es el mínimo teórico de estaciones?', unit: 'estaciones', answer: 3, tol: 0.05, hint: 'Divide el trabajo entre el ritmo. Si no da entero, sobra trabajo para una estación más.', solution: '126 / 60 = 2.1, y se redondea a 3 estaciones.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c14_ritmo', name: 'Takt time', formula: 'TT = T / D', note: 'Segundos entre piezas para cumplir el pedido.' },
+            { id: 'c14_mover_tarea', name: 'Piezas por turno', formula: 'T / C', note: 'C es el tiempo de la estación más cargada.' },
+            { id: 'c14_cuantas_personas', name: 'Eficiencia de la línea', formula: 'η = Σt / (n · C)', note: 'Parte del tiempo pagado que es trabajo. En la exploración libre, C es la estación más cargada: el ritmo más rápido posible.' },
+            { id: 'c14_sube_pedido', name: 'Mínimo teórico de estaciones', formula: 'N mín = ⌈Σt / TT⌉', note: 'Los corchetes indican redondear hacia arriba.' },
+          ]);
+        }
         const b = computeBalance(st);
         return `
           <div class="formula-box">
@@ -1289,8 +1477,12 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const b = computeBalance(st);
         const bottleNames = b.bottleneckList.map(s => s.label).join(', ');
+        if (b.hasPredViolation) {
+          return `<strong>Orden imposible:</strong> ${b.violations.join(', ')}. Una tarea no puede ir en una estación anterior a la de las tareas que necesita. Muévela en el grafo.`;
+        }
         if (!b.meetsTakt) {
           const overNames = b.overloadList.map(s => `${s.label} (${s.time} s)`).join(', ');
           const miss = Math.max(1, b.demanda - b.capTurno);
@@ -1302,94 +1494,66 @@
         return `<strong>Takt Time cumplido (con holgura):</strong> todas las <code>${b.n_est}</code> estaciones operan bajo <code>TT = ${b.TT.toFixed(1)} s</code> (<code>${bottleNames}</code> manda con <code>C_max = ${b.C_max} s</code>). Sin embargo, el tiempo ocioso acumulado es <strong>${b.idleTotal} s/unidad</strong> (<code>η = ${b.eff.toFixed(1)}%</code>): evalúa si puedes consolidar estaciones sin rebasar el Takt.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => isGuided(st) ? buildStepChart(st) : buildLiveDiagrams(st),
 
       quiz: [
         {
-          id: 'q1_takt_origen',
-          q: 'En una línea con 28 800 s disponibles por turno, ¿qué determina el Takt Time (TT) y cómo debe responder la planta?',
-          options: [
-            'Lo fija el tiempo estándar promedio de las tareas dividido entre el número de operarios.',
-            'Lo dicta la demanda del cliente (TT = T_disp / D); ninguna estación puede tardar más que TT si se quiere cumplir el turno.',
-            'Lo determina la estación más rápida de la línea para minimizar el inventario en proceso.'
-          ],
+          id: 'c14_q1_turno_corto',
+          q: 'El turno pierde una hora por mantenimiento y el cliente pide lo mismo. ¿Qué pasa con el takt time?',
+          options: ['Sube, porque hay menos tiempo', 'Baja, y la línea debe ir más rápido', 'No cambia, porque el pedido es igual'],
           answer: 1,
-          explain: 'El Takt Time es el latido de la demanda del cliente (28 800 / D). Si una sola estación supera TT, la capacidad del turno cae por debajo del pedido aunque otras estaciones sobren tiempo.'
+          explain: 'TT = T / D. Con menos tiempo disponible y el mismo pedido, queda menos tiempo por pieza. Una línea que iba justa ya no alcanza.',
         },
         {
-          id: 'q2_eficiencia',
-          q: 'Otra línea de ensamble suma Σt_i = 150 s repartidos en n = 4 estaciones con cargas de 36 s, 42 s, 39 s y 33 s. ¿Cuál es el ciclo efectivo C_max y la eficiencia η?',
-          options: [
-            'C_max = 37.5 s (promedio de las 4) y η = 100.0%.',
-            'C_max = 42 s (estación más lenta) y η = 150 / (4 × 42) = 89.3%.',
-            'C_max = 33 s (la estación más corta) y η = 33 / 150 = 22.0%.'
-          ],
-          answer: 1,
-          explain: 'El ritmo real de una línea en serie lo impone el cuello de botella (C_max = max(36, 42, 39, 33) = 42 s). La eficiencia compara el trabajo útil (150 s) contra el tiempo asignado (4 × 42 = 168 s): 89.3%.'
+          id: 'c14_q2_herramienta',
+          q: 'Tres estaciones tardan 50, 30 y 40 segundos. Compran una herramienta que baja la de 30 a 20. ¿Cuántas piezas más salen en el turno?',
+          options: ['Un tercio más', 'Una décima parte más', 'Ninguna más'],
+          answer: 2,
+          explain: 'La línea sigue avanzando cada 50 segundos, el tiempo de la primera estación. La segunda solo espera más. La herramienta serviría en la estación de 50.',
         },
         {
-          id: 'q3_nmin_real',
-          q: 'En una línea distinta con Σt_i = 110 s y TT = 60.0 s (N_min = ⌈110 / 60⌉ = 2), ¿por qué a veces 2 estaciones no logran cumplir y se necesitan 3?',
-          options: [
-            'Porque las tareas son indivisibles y sus precedencias pueden impedir agruparlas sin superar 60.0 s en una estación.',
-            'Porque el número de estaciones de una línea siempre debe ser impar para evitar bloqueos.',
-            'Porque al añadir una tercera estación la suma Σt_i se reduce automáticamente a la mitad.'
-          ],
+          id: 'c14_q3_quitar_estacion',
+          q: 'El takt time es de 60 segundos. Hay tres estaciones de 55, 20 y 45 segundos, y ninguna de sus tareas se puede dividir. ¿Se puede trabajar con dos?',
+          options: ['No, juntar dos siempre pasa de 60', 'Sí, porque 120 entre 60 da 2', 'Sí, si se junta la de 20 con otra'],
           answer: 0,
-          explain: 'N_min = ⌈Σt_i / TT⌉ supone tareas perfectamente divisibles sin restricciones de orden. Cuando las precedencias o tamaños de tarea impiden empacar todo bajo TT en 2 estaciones, la solución factible requiere 3.'
-        }
+          explain: 'Las sumas posibles son 75, 65 y 100 segundos, todas mayores que 60. El mínimo teórico es 2, pero no se alcanza con tareas enteras.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Consola Metrónomo Takt (TT)',
-          role: 'Calcula TT = 28 800 / D según la demanda del cliente y ajusta la altura del plano láser.',
-          focus: (st, uiRef) => {
-            const b = computeBalance(st);
-            uiRef.camTo(28, 34);
-            uiRef.flash(`Metrónomo Takt: 28 800 / ${b.demanda} = ${b.TT.toFixed(1)} s/u`);
-          }
+          name: 'Consola de entrada',
+          role: 'Muestra cada cuántos segundos debe salir una pieza y cuántas pide el cliente.',
+          focus: (st, uiRef) => { uiRef.camTo(28, 34); uiRef.flash(`Una pieza cada ${computeBalance(st).TT.toFixed(0)} segundos`); }
         },
         {
           badge: '02',
-          name: 'Plano Láser Takt Time',
-          role: 'Plano horizontal a altura TT segundos: cualquier bloque que lo atraviesa señala sobrecarga del turno.',
-          focus: (st, uiRef) => {
-            const b = computeBalance(st);
-            uiRef.camTo(45, 24);
-            uiRef.flash(`Plano láser calibrado en TT = ${b.TT.toFixed(1)} s`);
-          }
+          name: 'Lámina de límite',
+          role: 'Su altura son los segundos entre una pieza y la siguiente. Una torre que la atraviesa tarda demasiado.',
+          focus: (st, uiRef) => { uiRef.camTo(45, 24); uiRef.flash(`Lámina a la altura de ${computeBalance(st).TT.toFixed(0)} segundos`); }
         },
         {
           badge: '03',
-          name: 'Estaciones y Bloques T1–T6',
-          role: 'Estaciones activas S1..Sn apilan bloques proporcionales a su duración en segundos; las sobrantes se aparcan al fondo.',
-          focus: (st, uiRef) => {
-            const b = computeBalance(st);
-            uiRef.camTo(52, 32);
-            uiRef.flash(`${b.n_est} estaciones activas · C_max = ${b.C_max} s`);
-          }
+          name: 'Estaciones y bloques de tareas',
+          role: 'Cada bloque es una tarea y su altura es lo que dura. Una estación suma la altura de sus bloques.',
+          focus: (st, uiRef) => { uiRef.camTo(52, 32); uiRef.flash(`${computeBalance(st).n_est} estaciones en uso`); }
         },
         {
           badge: '04',
-          name: 'Torres Andon y Salida Turno',
-          role: 'Balizas rojas si t_i > TT o verdes si C_max ≤ TT, conectadas al contador de salida real por turno.',
+          name: 'Luces y contador de salida',
+          role: 'La luz de cada estación es verde si cumple el límite y roja si se pasa. El contador dice cuántas piezas salen en el turno.',
           focus: (st, uiRef) => {
-            const b = computeBalance(st);
+            const v = viewBal(st);
             uiRef.camTo(72, 34);
-            uiRef.flash(`Salida turno: ${b.capTurno} u/t (${b.meetsTakt ? 'Cumple' : 'Faltan ' + (b.demanda - b.capTurno) + ' u'})`);
+            uiRef.flash(!v.guided ? `Salen ${v.capTurno} piezas por turno` : v.out == null ? 'El contador se llena al hacer una prueba' : `Salen ${v.out} piezas por turno`);
           }
         },
         {
           badge: '05',
-          name: 'Ocio y Red (Rayos X)',
-          role: 'Activa Rayos X para inspeccionar el reloj metrónomo inferior, el ocio (C_max − t_i) y los cables de precedencia.',
-          focus: (_st, uiRef) => {
-            uiRef.camTo(45, 36);
-            uiRef.setXR(true);
-            uiRef.flash('Rayos X: metrónomo TT, volumen de ocio y red de precedencias');
-          }
+          name: 'Tiempo de espera',
+          role: 'Con Rayos X, los volúmenes punteados son los segundos que cada estación espera a la más lenta.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 36); uiRef.setXR(true); uiRef.flash('Rayos X: el volumen punteado es tiempo de espera'); }
         }
       ],
     });
@@ -1399,7 +1563,7 @@
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
         const node = e.target.closest('[data-task]');
-        if (!node || !ui) return;
+        if (!node || !ui || isGuided(ui.st)) return;
         const taskId = node.dataset.task;
         if (!TASK_MAP[taskId]) return;
         const bBefore = computeBalance(ui.st);
@@ -1419,11 +1583,24 @@
     }
 
     /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    function guidedLabels(st, inside) {
+      const v = viewBal(st);
+      const minStn = v.stations.reduce((m, s) => (s.time < m.time ? s : m), v.stations[0]);
+      return [
+        { at: [13.0, 49.0, 19.0 + v.TT * SEC_Z], text: v.step === 0 ? 'RITMO ELEGIDO' : `LÍMITE ${v.TT.toFixed(0)} SEGUNDOS`, on: false },
+        { at: [23, 44.5, 23], text: 'ESTACIÓN 1', on: false },
+        { at: [23 + (v.n_est - 1) * 21.5, 44.5, 23], text: `ESTACIÓN ${v.n_est}`, on: false },
+        ...(inside && v.known && v.idleTotal > 0 ? [{ at: [23 + (minStn.idx - 1) * 21.5, 39, 19 + (minStn.time + v.C_max) * 0.5 * SEC_Z], text: 'ESPERA', on: true }] : []),
+        { at: [126.8, 48.0, 22.0], text: 'SALIDA', on: false },
+      ];
+    }
+
     const sceneWithXR = xrWrap(makeLineScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: LINE_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st, true);
         const b = computeBalance(st);
         const bn = b.bottleneckList[0] || b.stations[0];
         const bnCx = 23 + (bn.idx - 1) * 21.5;
@@ -1439,6 +1616,7 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st, false);
         const b = computeBalance(st);
         const bn = b.bottleneckList[0] || b.stations[0];
         const bnCx = 23 + (bn.idx - 1) * 21.5;
@@ -1457,7 +1635,7 @@
       mountEl: '#cf-mount',
       fig: '14',
       turn: 'full',
-      title: 'Línea de Ensamble · Takt Time y Yamazumi',
+      title: 'Línea de ensamble por estaciones',
       credit: false,
       palette: 'cobalt',
       size: [LINE_W, LINE_D, LINE_H],
@@ -1466,11 +1644,24 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const b = computeBalance(st);
         return `D=${b.demanda} u/t · TT=${b.TT.toFixed(1)} s · n=${b.n_est} · C_max=${b.C_max} s · η=${b.eff.toFixed(1)}% · ${b.meetsTakt ? 'Cumple Takt' : 'Sobrecarga'}`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const v = viewBal(st);
+          const s = v.seen;
+          const out = { label: 'Piezas en el turno', value: !s ? '—' : s.hasPredViolation ? 'No se arma' : thou(s.capTurno) };
+          if (v.step === 0) return [out, { label: 'Pedido', value: '600', small: true }];
+          return [
+            out,
+            v.step === 1
+              ? { label: 'Estación más cargada', value: s ? `${s.C_max} s` : '—', small: true }
+              : { label: 'Pago por turno', value: s ? `$${s.n_est * PAY}` : '—', small: true },
+          ];
+        }
         const b = computeBalance(st);
         return [
           { label: "TAKT TIME (<span style='text-transform:none'>TT</span>)", value: `${b.TT.toFixed(1)} s` },
@@ -1550,9 +1741,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: después de cada prueba, el volumen punteado muestra los segundos que cada estación espera a la más lenta.';
       const b = computeBalance(st);
       return `Rayos X activo: metrónomo Takt (${b.TT.toFixed(1)} s), volumen de ocio total (${b.idleTotal} s/u bajo C_max=${b.C_max} s) y red de precedencias entre ${b.n_est} estaciones.`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.78, side: 0.1 });
 
     if (window.__lab) window.__lab.sync();
   })();
