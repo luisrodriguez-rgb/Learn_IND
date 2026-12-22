@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Redes de Proyectos: Ruta Crítica (CPM) y Holguras — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .cpm-extra-head {
       display: flex;
@@ -126,6 +127,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -186,12 +188,35 @@
 
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+    /* Ciclo guiado (shared/lab-cycle.js): mientras no se resuelve el experimento, la maqueta
+       y la gráfica muestran el último plan probado, sin colores de ruta crítica ni holguras. */
+    const { guided: isGuided, veiled: isVeiled, narrow: isNarrow } = LabCycle;
+    const M_PLAIN = matOf('#b9a27a');
+    const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    // Días que quita cada opción del paso 1
+    const PLANS = { C: { C: 2 }, E: { E: 2 }, CE: { C: 2, E: 2 }, D: { D: 2 } };
+    const cutOf = (st, code) => (PLANS[st.plan]?.[code] || 0) + (code === 'A' ? st.cutA || 0 : 0) + (code === 'B' ? st.cutB || 0 : 0);
+    const NAMES = { A: 'Cimentación', B: 'Estructura', C: 'Tablero', D: 'Máquina', E: 'Cableado', F: 'Pruebas' };
+    const loadCase = (st, dA, dB, dC, dD, dE, dF, rest = {}) => {
+      simAnimId++;
+      Object.assign(st, { dA, dB, dC, dD, dE, dF, plan: null, cutA: 0, cutB: 0, dayCursor: 0, simActive: false, simRun: 0, selectedAct: null }, rest);
+    };
+    const BASE_DECISION = [{ plan: null }, { dC: 3 }, { cutB: 0 }, { cutA: 0, cutB: 0 }];
+    // Tareas sobre las que decide cada paso
+    const DECIDES = st => [st.plan ? Object.keys(PLANS[st.plan]) : [], ['C'], ['B'], ['A', 'B']][st.cy.step];
+    function viewCPM(st) {
+      if (!isVeiled(st)) return computeCPM(st);
+      const seen = { ...st, ...(st.cy.last ? st.cy.last.v : BASE_DECISION[st.cy.step]) };
+      return { ...computeCPM(seen), veil: true, hideT: st.cy.step === 0 && st.cy.stage === 0 };
+    }
+    const isPicked = (st, code) => (isGuided(st) ? DECIDES(st).includes(code) : st.selectedAct === code);
+
     /* ---------- Motor Matemático Exacto CPM + PERT ---------- */
     function computeCPM(st) {
       const d = {};
       for (const def of ACT_DEFS) {
         const raw = Number(st[def.param]);
-        d[def.code] = clampVal(Math.round(isFinite(raw) ? raw : def.init), def.min, def.max);
+        d[def.code] = clampVal(Math.round(isFinite(raw) ? raw : def.init) - cutOf(st, def.code), def.min, def.max);
       }
 
       const es = {}, ef = {}, ls = {}, lf = {}, ht = {}, hl = {};
@@ -280,7 +305,7 @@
     let simAnimId = 0;
     function startProjectSim(st, uiRef) {
       if (!uiRef) return;
-      const cpm = computeCPM(st);
+      const cpm = viewCPM(st);
       const id = ++simAnimId;
       st.simRun = (st.simRun || 0) + 1;
       st.userInteracted = true;
@@ -288,12 +313,12 @@
       st.simActive = true;
       const totalDur = 2.4;
       let elapsed = 0;
-      uiRef.flash(`Simulando avance · ${cpm.cpLabel} (${cpm.T} días)`);
+      if (!isGuided(st)) uiRef.flash(`Simulando avance · ${cpm.cpLabel} (${cpm.T} días)`);
       uiRef.animate(dt => {
         if (id !== simAnimId) return false;
         elapsed += dt;
         const k = clampVal(elapsed / totalDur, 0, 1);
-        const curT = computeCPM(st).T;
+        const curT = viewCPM(st).T;
         st.dayCursor = ease(k) * curT;
         if (k >= 1) {
           st.dayCursor = curT;
@@ -371,8 +396,8 @@
       const z1 = item.code === 'F' ? 23.5 : (item.code === 'A' ? 19.5 : 21.5);
       const ym = (y0 + y1) / 2;
       const xm = (x0 + x1) / 2;
-      const mat = item.crit ? M_CRIT : M_SLACK;
-      const isSelected = st.selectedAct === item.code;
+      const mat = cpm.veil ? M_PLAIN : item.crit ? M_CRIT : M_SLACK;
+      const isSelected = isPicked(st, item.code);
       const cursorOn = (st.dayCursor || 0) >= item.es && (st.dayCursor || 0) <= item.ef + 0.05 && (st.dayCursor || 0) > 0.01;
       const isDone = (st.dayCursor || 0) >= item.ef && item.ef > 0 && (st.dayCursor || 0) > 0.01;
 
@@ -381,7 +406,9 @@
         const px0 = x0 + 0.9, px1 = x1 - 0.9;
         // Tubería superior: Pase hacia adelante (ES -> EF)
         ins += rod([px0, ym, 17.8], [px1, ym, 17.8], 0.95, M_AMBER, toneI, 0.7, 0.95, 12);
-        if (item.ht === 0) {
+        if (cpm.veil) {
+          // Pasos guiados: el retorno se muestra al explicar
+        } else if (item.ht === 0) {
           // Crítica: Retorno (LS -> LF) coincide exactamente con [ES, EF]
           ins += rod([px0, ym, 12.2], [px1, ym, 12.2], 0.9, M_TEAL, toneI, 0.7, 0.9, 12);
           if (px1 - px0 > 2.2) {
@@ -393,7 +420,7 @@
           ins += rod([px1 - 0.5, ym, 13.8], [px1 - 0.5, ym, 17.8], 0.60, M_BRASS, toneI, 0.6, 0.60, 10);
         }
         // Núcleo central de carga
-        const coreMat = item.crit ? matOf('#e84930') : M_STEEL;
+        const coreMat = item.crit && !cpm.veil ? matOf('#e84930') : M_STEEL;
         const cx0 = Math.max(x0 + 1.4, xm - 2.2);
         const cx1 = Math.min(x1 - 1.4, xm + 2.2);
         if (cx1 > cx0 + 0.4) {
@@ -406,7 +433,7 @@
         let det = '';
         const wSpan = x1 - x0;
         const lblText = wSpan >= 8.2 ? `${item.code} ${item.d}d` : `${item.code}`;
-        const labelCol = item.crit ? '#fff6ef' : '#eef5fc';
+        const labelCol = cpm.veil ? INK : item.crit ? '#fff6ef' : '#eef5fc';
 
         // Superestructura característica de cada estación + placa de código sin obstrucciones
         if (item.code === 'A') {
@@ -446,8 +473,8 @@
         }
 
         // Detalles frontales (+y) y traseros (-y)
-        const fCol = item.crit ? '#ffeae3' : '#e6f0fa';
-        const barCol = cursorOn ? '#f4b829' : (isDone ? '#43c25c' : (item.crit ? '#ff6a4d' : '#7eb6eb'));
+        const fCol = item.crit || cpm.veil ? '#ffeae3' : '#e6f0fa';
+        const barCol = cursorOn ? '#f4b829' : (isDone ? '#43c25c' : cpm.veil ? '#d9c08c' : (item.crit ? '#ff6a4d' : '#7eb6eb'));
         if (vis([0, 1, 0]) && wSpan >= 4.2) {
           det += shape([[x0 + 0.8, y1 + 0.12, 11.2], [x1 - 0.8, y1 + 0.12, 11.2], [x1 - 0.8, y1 + 0.12, 16.5], [x0 + 0.8, y1 + 0.12, 16.5]], '#27231e', 0.65);
           det += shape([[x0 + 1.1, y1 + 0.16, 15.2], [x1 - 1.1, y1 + 0.16, 15.2], [x1 - 1.1, y1 + 0.16, 16.1], [x0 + 1.1, y1 + 0.16, 16.1]], barCol, 0.3);
@@ -491,7 +518,7 @@
     }
 
     // Canal físico de holgura visible entre EF_i y ES_F (cuando HT > 0)
-    function renderSlackChannel(item, x0, x1, y0, y1, k) {
+    function renderSlackChannel(item, x0, x1, y0, y1, k, guided) {
       const ym = (y0 + y1) / 2;
       let s = '';
       // Cama guía del canal de holgura (z = 9..10.4)
@@ -512,7 +539,7 @@
         s += `<g opacity="${f(k)}">${cylX(x0 + 0.2, x1 - 0.2, ym, 17.8, 0.55, M_AMBER, toneI, 0.6, 10)}</g>`;
       }
       if (span >= 7) {
-        s += txRoof((x0 + x1) / 2, ym, 10.35, `+${item.ht}d HT`, 2.25, '#2b4d70', 800);
+        s += txRoof((x0 + x1) / 2, ym, 10.35, guided ? `+${item.ht} DÍAS` : `+${item.ht}d HT`, 2.25, '#2b4d70', 800);
       }
       return act(`mod_${item.code}`, s);
     }
@@ -545,7 +572,7 @@
         const stepD = geo.Tscale <= 24 ? 2 : 4;
         for (let t = 0; t <= geo.Tscale; t += stepD) {
           const txp = geo.dayX(t);
-          det += line([[txp, 16.5, 9.06], [txp, 59.5, 9.06]], t === 0 || t === cpm.T ? 0.95 : 0.45);
+          if (!cpm.hideT) det += line([[txp, 16.5, 9.06], [txp, 59.5, 9.06]], t === 0 || t === cpm.T ? 0.95 : 0.45);
         }
         // Regla graduada frontal (+y = 63)
         if (vis([0, 1, 0])) {
@@ -553,7 +580,7 @@
           for (let t = 0; t <= geo.Tscale; t += stepD) {
             const txp = geo.dayX(t);
             det += line([[txp, y1 + 0.18, 7.2], [txp, y1 + 0.18, 8.3]], 0.7);
-            if (t === 0 || t % (stepD * 2) === 0 || t === cpm.T) {
+            if (!cpm.hideT && (t === 0 || t % (stepD * 2) === 0 || t === cpm.T)) {
               det += txFrontY(txp, y1 + 0.28, 5.5, `${t}`, t === cpm.T ? 2.4 : 2.1, t === cpm.T ? '#8c2a19' : INK, 800);
             }
           }
@@ -564,7 +591,7 @@
           for (let t = 0; t <= geo.Tscale; t += stepD) {
             const txp = geo.dayX(t);
             det += line([[txp, y0 - 0.18, 7.2], [txp, y0 - 0.18, 8.3]], 0.7);
-            if (t === 0 || t % (stepD * 2) === 0 || t === cpm.T) {
+            if (!cpm.hideT && (t === 0 || t % (stepD * 2) === 0 || t === cpm.T)) {
               det += txBackY(txp, y0 - 0.28, 5.5, `${t}`, t === cpm.T ? 2.4 : 2.1, t === cpm.T ? '#8c2a19' : INK, 800);
             }
           }
@@ -595,7 +622,7 @@
     }
 
     // Estación de arranque (x=7..11.5) y Estación de cierre PERT/CPM (x=101.8..106.8)
-    function renderEndDock(isStart, cpm, palMat, k) {
+    function renderEndDock(isStart, cpm, palMat, k, st) {
       const x0 = isStart ? 7.0 : 101.8;
       const x1 = isStart ? 11.5 : 106.8;
       const y0 = 26, y1 = 50, z0 = 9, z1 = isStart ? 19.5 : 22.5;
@@ -607,16 +634,16 @@
           // Consola digital PERT/CPM en cara +x, más placas en +y y -y para 360°
           if (vis([1, 0, 0])) {
             det += shape([[x1 + 0.15, 29, 12], [x1 + 0.15, 47, 12], [x1 + 0.15, 47, 20.5], [x1 + 0.15, 29, 20.5]], '#1d2a26', 0.9);
-            det += tx(x1 + 0.28, 38, 16.5, `T=${cpm.T}d`, 2.8, '#8af0ae', 800);
-            det += tx(x1 + 0.28, 38, 13.2, `95%:${cpm.T95.toFixed(1)}`, 2.15, '#f4b829', 700);
+            det += tx(x1 + 0.28, 38, 16.5, cpm.hideT ? '¿DÍA?' : isGuided(st) ? `DÍA ${cpm.T}` : `T=${cpm.T}d`, 2.8, '#8af0ae', 800);
+            if (!isGuided(st)) det += tx(x1 + 0.28, 38, 13.2, `95%:${cpm.T95.toFixed(1)}`, 2.15, '#f4b829', 700);
           }
           if (vis([0, 1, 0])) {
             det += shape([[x0 + 0.6, y1 + 0.14, 12.5], [x1 - 0.6, y1 + 0.14, 12.5], [x1 - 0.6, y1 + 0.14, 19.5], [x0 + 0.6, y1 + 0.14, 19.5]], '#1d2a26', 0.7);
-            det += txFrontY((x0 + x1) / 2, y1 + 0.26, 15.2, `${cpm.T}d`, 2.0, '#8af0ae', 800);
+            det += txFrontY((x0 + x1) / 2, y1 + 0.26, 15.2, cpm.hideT ? '?' : `${cpm.T}d`, 2.0, '#8af0ae', 800);
           }
           if (vis([0, -1, 0])) {
             det += shape([[x0 + 0.6, y0 - 0.14, 12.5], [x1 - 0.6, y0 - 0.14, 12.5], [x1 - 0.6, y0 - 0.14, 19.5], [x0 + 0.6, y0 - 0.14, 19.5]], '#1d2a26', 0.7);
-            det += txBackY((x0 + x1) / 2, y0 - 0.26, 15.2, `${cpm.T}d`, 2.0, '#8af0ae', 800);
+            det += txBackY((x0 + x1) / 2, y0 - 0.26, 15.2, cpm.hideT ? '?' : `${cpm.T}d`, 2.0, '#8af0ae', 800);
           }
           det += txRoof((x0 + x1) / 2, 38, z1 + 0.1, `FIN`, 2.4, INK, 800);
         } else {
@@ -641,7 +668,7 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeCPMScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const cpm = computeCPM(st);
+      const cpm = viewCPM(st);
       const geo = timelineGeo(cpm);
       const curDay = clampVal(Number(st.dayCursor) || 0, 0, cpm.T);
       const gx = geo.dayX(curDay);
@@ -684,23 +711,23 @@
       // Estaciones extremas (Inicio y Fin)
       parts.push({
         box: [[7.0, 26, 9], [11.5, 50, 19.5]],
-        svg: renderEndDock(true, cpm, palMat, k)
+        svg: renderEndDock(true, cpm, palMat, k, st)
       });
       parts.push({
         box: [[101.8, 26, 9], [106.8, 50, 22.5]],
-        svg: renderEndDock(false, cpm, palMat, k)
+        svg: renderEndDock(false, cpm, palMat, k, st)
       });
 
       // Colectores de precedencia en cortes X = dayX(EF_A) y dayX(ES_F)
       const xSplitA = geo.dayX(cpm.ef.A);
       parts.push({
         box: [[xSplitA - 0.35, 24, 9], [xSplitA + 0.35, 52, 19]],
-        svg: renderJunctionSlice(xSplitA, [25, 38, 51], [cpm.criticalEdges['A->B'], true, cpm.criticalEdges['A->C']], k)
+        svg: renderJunctionSlice(xSplitA, [25, 38, 51], [cpm.veil || cpm.criticalEdges['A->B'], true, cpm.veil || cpm.criticalEdges['A->C']], k)
       });
       const xJoinF = geo.dayX(cpm.es.F);
       parts.push({
         box: [[xJoinF - 0.35, 24, 9], [xJoinF + 0.35, 52, 19]],
-        svg: renderJunctionSlice(xJoinF, [25, 38, 51], [cpm.criticalEdges['D->F'], true, cpm.criticalEdges['E->F']], k)
+        svg: renderJunctionSlice(xJoinF, [25, 38, 51], [cpm.veil || cpm.criticalEdges['D->F'], true, cpm.veil || cpm.criticalEdges['E->F']], k)
       });
 
       // Los 6 módulos de actividades (A, B, C, D, E, F) con separación limpia en X
@@ -718,29 +745,29 @@
       }
 
       // Canales físicos de holgura cuando D o E tienen HT > 0
-      if (cpm.ef.D < cpm.es.F) {
+      if (cpm.ef.D < cpm.es.F && !cpm.veil) {
         const sx0 = geo.dayX(cpm.ef.D) + 0.38;
         const sx1 = geo.dayX(cpm.es.F) - 0.38;
         if (sx1 > sx0 + 0.8) {
           parts.push({
             box: [[sx0, LANE_Y.top[0], 9], [sx1, LANE_Y.top[1], 18.5]],
-            svg: renderSlackChannel(cpm.itemMap.D, sx0, sx1, LANE_Y.top[0], LANE_Y.top[1], k)
+            svg: renderSlackChannel(cpm.itemMap.D, sx0, sx1, LANE_Y.top[0], LANE_Y.top[1], k, isGuided(st))
           });
         }
       }
-      if (cpm.ef.E < cpm.es.F) {
+      if (cpm.ef.E < cpm.es.F && !cpm.veil) {
         const sx0 = geo.dayX(cpm.ef.E) + 0.38;
         const sx1 = geo.dayX(cpm.es.F) - 0.38;
         if (sx1 > sx0 + 0.8) {
           parts.push({
             box: [[sx0, LANE_Y.bot[0], 9], [sx1, LANE_Y.bot[1], 18.5]],
-            svg: renderSlackChannel(cpm.itemMap.E, sx0, sx1, LANE_Y.bot[0], LANE_Y.bot[1], k)
+            svg: renderSlackChannel(cpm.itemMap.E, sx0, sx1, LANE_Y.bot[0], LANE_Y.bot[1], k, isGuided(st))
           });
         }
       }
 
       // Tuberías RETORNO (LS -> LF) desplazadas en Rayos X para actividades con HT > 0
-      if (k > 0.02) {
+      if (k > 0.02 && !cpm.veil) {
         for (const item of cpm.items) {
           if (item.ht <= 0) continue;
           const [ly0, ly1] = LANE_Y[item.lane];
@@ -1000,6 +1027,98 @@
       `;
     }
 
+    /* ---------- Gráficas de los pasos guiados ---------- */
+    const MONO = 'font-family="ui-monospace,Menlo,monospace"';
+
+    // Qué tarea va después de cuál (paso 1, antes de predecir: sin fechas)
+    function buildFlow(cpm) {
+      const narrow = isNarrow();
+      const W = narrow ? 380 : 740, bw = narrow ? 76 : 122, bh = 46;
+      const col = i => 10 + i * ((W - 20 - bw) / 3);
+      const pos = { A: [0, 78], B: [1, 26], D: [2, 26], C: [1, 130], E: [2, 130], F: [3, 78] };
+      const arrows = EDGES.map(([u, v]) => {
+        const [cu, yu] = pos[u], [cv, yv] = pos[v];
+        return `<line x1="${col(cu) + bw + 1}" y1="${yu + bh / 2}" x2="${col(cv) - 3}" y2="${yv + bh / 2}" stroke="#5d6672" stroke-width="1.6" marker-end="url(#cpmFlow)"/>`;
+      }).join('');
+      const boxes = cpm.items.map(it => {
+        const [c, y] = pos[it.code];
+        const cx = col(c) + bw / 2;
+        return `<rect x="${col(c)}" y="${y}" width="${bw}" height="${bh}" rx="5" fill="#fff" stroke="#231e16" stroke-width="1.3"/>
+          <text x="${cx}" y="${y + 19}" text-anchor="middle" ${MONO} font-size="${narrow ? 10 : 12}" font-weight="700" fill="#231e16">${NAMES[it.code]}</text>
+          <text x="${cx}" y="${y + 36}" text-anchor="middle" ${MONO} font-size="12" fill="#5d6672">${it.d} días</text>`;
+      }).join('');
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Qué tarea espera a cuál</span></div>
+        <svg class="cy-chart" viewBox="0 0 ${W} 202" role="img" aria-label="Cimentación va primero. Después avanzan a la vez estructura y máquina por un lado, tablero y cableado por el otro. Pruebas espera a máquina y cableado.">
+          <defs><marker id="cpmFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#5d6672"/></marker></defs>
+          ${arrows}${boxes}</svg>`;
+    }
+
+    // Calendario del último plan probado; los colores de ruta aparecen al resolver
+    function buildCalendar(st, limit) {
+      const cpm = viewCPM(st);
+      const { last, reveal } = st.cy;
+      const W = isNarrow() ? 380 : 740, x0 = 96, x1 = W - 18;
+      const X = t => x0 + (t / 24) * (x1 - x0);
+      const rows = cpm.items.map((it, i) => {
+        const y = 24 + i * 26;
+        const col = !reveal ? '#8f7a52' : it.crit ? '#cf5038' : '#4c749e';
+        return `<text x="${x0 - 8}" y="${y + 13}" text-anchor="end" ${MONO} font-size="11.5" fill="#231e16">${NAMES[it.code]}</text>
+          <rect x="${X(it.es).toFixed(1)}" y="${y}" width="${(X(it.ef) - X(it.es)).toFixed(1)}" height="18" rx="3" fill="${col}"/>
+          <text x="${X((it.es + it.ef) / 2).toFixed(1)}" y="${y + 13}" text-anchor="middle" ${MONO} font-size="11" font-weight="700" fill="#fff">${it.d}</text>`;
+      }).join('');
+      const grid = [0, 4, 8, 12, 16, 20, 24].map(t => `<line x1="${X(t)}" x2="${X(t)}" y1="18" y2="182" stroke="#e6e1d4"/><text x="${X(t)}" y="197" text-anchor="middle" ${MONO} font-size="11" fill="#5d6672">${t}</text>`).join('');
+      const mark = (t, col, txt, left) => `<line x1="${X(t)}" x2="${X(t)}" y1="16" y2="182" stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/><text x="${X(t) + (left ? -5 : 5)}" y="34" text-anchor="${left ? 'end' : 'start'}" ${MONO} font-size="11" font-weight="700" fill="${col}">${txt}</text>`;
+      const legend = reveal
+        ? `<circle cx="${x0 + 4}" cy="213" r="4.5" fill="#cf5038"/><text x="${x0 + 14}" y="217" ${MONO} font-size="11" fill="#231e16">sin margen</text><circle cx="${x0 + 104}" cy="213" r="4.5" fill="#4c749e"/><text x="${x0 + 114}" y="217" ${MONO} font-size="11" fill="#231e16">con margen</text>` : '';
+      return `<div class="cy-chart-head"><span class="cy-chart-title">${reveal ? 'Calendario con tu decisión' : last ? 'Calendario de tu última prueba' : 'Calendario de hoy'}</span></div>
+        <svg class="cy-chart" viewBox="0 0 ${W} 224" role="img" aria-label="Calendario. ${cpm.items.map(it => `${NAMES[it.code]}: del día ${it.es} al ${it.ef}`).join('; ')}.">
+          ${grid}${rows}${limit ? mark(limit, '#0d6e52', `plazo: ${limit}`, true) : ''}${mark(cpm.T, '#8c2a19', `entrega: ${cpm.T}`, cpm.T > 20)}${legend}
+          <text x="${x1}" y="217" text-anchor="end" ${MONO} font-size="11" fill="#5d6672">días</text></svg>`;
+    }
+
+    // Pasos 2 y 3: un punto por prueba; la línea completa aparece al resolver
+    function buildDecisionChart(st) {
+      const { step, trials, reveal } = st.cy;
+      const late = step === 1;
+      const cur = late ? st.dC : st.cutB;
+      const val = v => (late ? computeCPM({ ...st, dC: v }).T : crashGain(st, v));
+      const xs = late ? [3, 4, 5, 6, 7, 8, 9, 10] : [0, 1, 2, 3, 4, 5, 6];
+      const color = '#3b74b8';
+      const dots = reveal
+        ? [{ x: cur, y: val(cur), color: '#f4b829', text: String(cur), strong: true }]
+        : [{ x: xs[0], y: val(xs[0]), color: '#231e16', text: 'hoy' }, ...trials.filter(t => t.x !== xs[0]).map((t, i) => ({ x: t.x, y: val(t.x), color, text: String(t.x), strong: i === trials.length - 1 }))];
+      return LabCycle.chart({
+        title: late ? 'Día de entrega según los días del tablero' : 'Ganancia según los días recortados',
+        label: `${late ? 'Día de entrega' : 'Ganancia'} de cada prueba: ${dots.map(d => `${d.x} días, ${late ? 'día ' : '$'}${d.y}`).join('; ')}`,
+        x: { min: xs[0] - 0.4, max: xs[xs.length - 1] + 0.4, ticks: xs, label: late ? 'días del tablero' : 'días recortados' },
+        y: late ? { min: 14, max: 24, ticks: [14, 16, 18, 20, 22, 24] } : { min: 0, max: 2000, ticks: [0, 500, 1000, 1500, 2000], fmt: v => `$${fmtInt(v)}` },
+        series: reveal ? [{ color, points: xs.map(v => [v, val(v)]) }] : [],
+        dots,
+      });
+    }
+
+    /* Paso 3: cada día recortado a la estructura cuesta $500 y cada día de adelanto vale $900 */
+    function crashGain(st, cut) {
+      return (computeCPM({ ...st, cutB: 0 }).T - computeCPM({ ...st, cutB: cut }).T) * 900 - cut * 500;
+    }
+    const dias = n => `${n} ${n === 1 ? 'día' : 'días'}`;
+    const planLine = st => {
+      const what = { C: '2 días al tablero', E: '2 días al cableado', CE: '2 días al tablero y 2 al cableado', D: '2 días a la máquina' }[st.plan];
+      const T = computeCPM(st).T;
+      return `Recortar ${what}: la entrega queda el <strong>día ${T}</strong>${T === 18 ? ', igual que hoy' : `, ${dias(18 - T)} antes`}.`;
+    };
+    const lateLine = st => {
+      const c = computeCPM(st);
+      return `Con ${st.dC} días para el tablero ahorras <strong>$${fmtInt((st.dC - 3) * 200)}</strong>. El cableado termina el día ${c.ef.E}, la máquina el día ${c.ef.D} y la entrega queda el <strong>día ${c.T}</strong>.`;
+    };
+    const crashLine = st => {
+      const adv = 20 - computeCPM(st).T;
+      return st.cutB === 0 ? 'Sin recortes la entrega queda el <strong>día 20</strong>.'
+        : `Recortar ${dias(st.cutB)} cuesta $${fmtInt(st.cutB * 500)} y adelanta la entrega ${dias(adv)}, que valen $${fmtInt(adv * 900)}. Ganancia: <strong>$${fmtInt(crashGain(st, st.cutB))}</strong>.`;
+    };
+    const mixCost = st => st.cutA * 900 + st.cutB * 400;
+    const mixLine = st => `Quitar ${dias(st.cutA)} a la cimentación y ${dias(st.cutB)} a la estructura cuesta <strong>$${fmtInt(mixCost(st))}</strong>. La entrega queda el <strong>día ${computeCPM(st).T}</strong>.`;
+
     /* ---------- Estado Inicial ---------- */
     const initState = {
       pal: 'mustard',
@@ -1017,9 +1136,19 @@
       simRun: 0,
       selectedAct: null,
       userInteracted: false,
+      plan: null,
+      cutA: 0,
+      cutB: 0,
     };
 
     let ui = null;
+    // En los pasos solo se dicen los días de la tarea; las fechas y la holgura quedan para la exploración libre
+    const taskFlash = (st, code) => {
+      const it = viewCPM(st).itemMap[code];
+      return isGuided(st)
+        ? `${it.name}: ${dias(it.d)}`
+        : `${it.code} ${it.name} (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d · HL=${it.hl}d`;
+    };
 
     /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
     mountLab({
@@ -1027,8 +1156,8 @@
       semester: 'Semestre 5 · Investigación de Operaciones I',
       stepLabel: 'Pieza 3 de 3',
       title: 'Redes de Proyectos: Ruta Crítica (CPM) y Holguras',
-      subtitle: 'Calcula fechas tempranas y tardías (ES/EF/LS/LF), identifica las tareas sin holgura y comprende cuándo cambia la ruta crítica.',
-      intuition: 'Acelerar una actividad que tiene holgura no recorta ni un solo día la fecha de entrega del proyecto. Solo comprimir la Ruta Crítica (HT = 0) reduce la duración total… hasta que otra rama paralela alcanza el mismo tiempo y también se vuelve crítica.',
+      subtitle: 'Averigua cuánto dura una obra, qué tareas pueden atrasarse y dónde conviene pagar para terminar antes.',
+      cycle: true,
       prev: { label: 'Pieza 8 · Transporte y Asignación', href: '02-transporte-asignacion.html' },
       next: { label: 'Pieza 10 · Teoría de Colas', href: '../semestre-06/01-teoria-colas.html' },
       getUI: () => ui,
@@ -1048,111 +1177,185 @@
         }
       })),
 
+      freeSetup: st => loadCase(st, 4, 6, 3, 5, 4, 3),
+
       lessons: [
         {
-          id: 'l1_ruta_critica',
-          title: 'Identificar la Ruta Crítica (HT = 0)',
-          summary: 'La secuencia más larga de inicio a fin fija la duración mínima del proyecto.',
-          body: `
-            <p>En una <strong>red AON</strong> (<em>Activity-on-Node</em>, cada caja representa una actividad y las flechas indican precedencia), el <strong>pase hacia adelante</strong> (<code>ES</code>, <code>EF</code>) acumula tiempos tomando el máximo de las predecesoras en los puntos de convergencia (<code>F</code> espera tanto a <code>D</code> como a <code>E</code>).</p>
-            <p>El <strong>pase hacia atrás</strong> (<code>LS</code>, <code>LF</code>) muestra qué tareas tienen holgura total <code>HT = LS − ES = 0</code>. En el caso base, <code>A–B–D–F</code> suma <strong>18 días</strong> sin un solo día de margen.</p>
-          `,
-          buttonLabel: 'Cargar caso base (18 días)',
-          apply: (st, uiRef) => {
-            simAnimId++;
-            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
-            st.dayCursor = 0; st.simActive = false; st.simRun = 0; st.selectedAct = null;
-            if (uiRef) uiRef.setXR(false);
+          id: 'c09_cuanto_dura',
+          title: '¿Cuánto dura el proyecto?',
+          story: '<p>Una planta se monta con seis tareas. Primero va la cimentación. Después trabajan <strong>dos equipos a la vez</strong>: uno hace la estructura y luego la máquina; el otro hace el tablero eléctrico y luego el cableado. Las pruebas empiezan cuando terminan los dos equipos.</p>',
+          setup: st => loadCase(st, 4, 6, 4, 5, 4, 3, { plan: 'C' }),
+          data: [['Cimentación', '4 días'], ['Estructura', '6'], ['Máquina', '5'], ['Tablero', '4'], ['Cableado', '4'], ['Pruebas', '3']],
+          control: { key: 'plan', label: '¿Qué recorte pagarías?', choices: [['C', 'Tablero: 2 días menos'], ['E', 'Cableado: 2 días menos'], ['CE', 'Tablero y cableado: 2 menos cada uno'], ['D', 'Máquina: 2 días menos']] },
+          predict: {
+            q: '¿En cuántos días queda lista la planta?',
+            unit: 'días',
+            actual: '18 días. Las seis tareas suman 26, pero los dos equipos avanzan a la vez y esos días no se suman entre sí.',
           },
-          challengeTitle: 'Reto 1 · Recorre la ruta crítica',
-          challengeText: 'Con las duraciones base (<strong><code>T = 18 días</code></strong>), pulsa <strong>Simular avance del proyecto</strong> en la maqueta 3D para que el pórtico recorra la ruta <code>A–B–D–F</code> de principio a fin.',
-          check: st => (st.simRun || 0) >= 1 && computeCPM(st).T === 18,
-          feedback: st => {
-            const cpm = computeCPM(st);
-            return `Simulaciones ejecutadas: ${st.simRun || 0}/1 · Ruta crítica actual: ${cpm.cpLabel} (${cpm.T} d)`;
-          }
+          goal: 'Hoy la entrega es el día 18 y solo puedes pagar una de estas opciones. Elige la que adelanta la entrega.',
+          trial: {
+            label: 'Probar el recorte',
+            max: 2,
+            out: 'Mira en el calendario qué tarea termina justo antes de que empiecen las pruebas.',
+            start: 'Hoy la planta queda lista el <strong>día 18</strong>. Elige un recorte y pruébalo.',
+            run: st => { const T = computeCPM(st).T; return { T, hit: T < 18 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${planLine({ ...st, plan: t.x })} Ese dinero no sirvió para terminar antes.`,
+            live: st => planLine(st),
+            after: (st, uiRef) => startProjectSim(st, uiRef),
+          },
+          explain: {
+            q: 'Quitar 4 días entre tablero y cableado no adelanta la entrega. ¿Por qué?',
+            options: [
+              { t: 'Porque son tareas más cortas que las otras', why: 'Las pruebas duran solo 3 días y recortarlas sí adelantaría la entrega. Fíjate en el orden, no en el tamaño.' },
+              { t: 'Porque las pruebas siguen esperando a la máquina', ok: true },
+              { t: 'Porque hacía falta recortar todavía más días', why: 'Aunque ese equipo terminara de inmediato, la máquina seguiría lista el día 15. Mira quién termina de último.' },
+            ],
+            concept: '<p>La cadena de tareas más larga, de inicio a fin, fija la duración. Se llama <strong>ruta crítica</strong>. Aquí es cimentación, estructura, máquina y pruebas.</p><p class="cy-formula">T = A + máx(B + D, C + E) + F</p><p>T es la duración total. Cada letra son los días de una tarea: A cimentación, B estructura, D máquina, C tablero, E cableado y F pruebas. "máx" significa tomar el mayor de los dos.</p>',
+          },
+          apply: [
+            { q: 'Para abrir una cafetería se firma el contrato (3 días). Después, a la vez, se pinta el local (6 días) y se tramita el permiso (10 días). Con ambas cosas listas se prepara la apertura (2 días). ¿Cuántos días toma todo?', unit: 'días', answer: 15, tol: 0.3, hint: 'Pintar y tramitar ocurren a la vez. Cuenta solo lo que más tarda de los dos.', solution: '3 + máx(6, 10) + 2 = 15 días.' },
+            { q: 'Una página web necesita diseño (5 días). Después, a la vez, se programa (9 días) y se escriben los textos (4 días). Con ambas cosas listas se revisa (2 días). ¿Cuántos días toma todo?', unit: 'días', answer: 16, tol: 0.3, hint: 'Programar y escribir ocurren a la vez. Cuenta solo lo que más tarda de los dos.', solution: '5 + máx(9, 4) + 2 = 16 días.' },
+            { q: 'Para una feria se elige el lugar (2 días). Después un equipo diseña el stand (4 días) y lo construye (5 días), mientras otro imprime los folletos (7 días). Con todo listo se monta (1 día). ¿Cuántos días toma todo?', unit: 'días', answer: 12, tol: 0.24, hint: 'Suma primero los días de cada equipo y quédate con el que más tarda.', solution: '2 + máx(4 + 5, 7) + 1 = 12 días.' },
+          ],
         },
         {
-          id: 'l2_holgura_inutil',
-          title: 'Qué ocurre si aceleras una tarea con holgura',
-          summary: 'Comprimir C o E cuando tienen HT > 0 no recorta ni un día la entrega final.',
-          body: `
-            <p>En el caso base, la rama eléctrica <code>A–C–E–F</code> suma <code>14 días</code> frente a <code>18 días</code> de <code>A–B–D–F</code>: tanto <code>C</code> como <code>E</code> tienen <code>HT = 4 d</code> (y <code>E</code> tiene además holgura libre <code>HL = 4 d</code>).</p>
-            <p>Si gastas recursos acelerando <code>C</code> o <code>E</code>, solo agrandas el <strong>canal físico de holgura</strong> azul antes de <code>F</code>; la entrega sigue clavada por <code>B–D</code>.</p>
-          `,
-          buttonLabel: 'Reiniciar a caso base (HT = 4 d en C y E)',
-          apply: (st, uiRef) => {
-            simAnimId++;
-            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
-            st.dayCursor = 0; st.simActive = false; st.selectedAct = 'E';
-            if (uiRef) uiRef.setXR(false);
+          id: 'c09_cuanto_atraso',
+          title: '¿Cuánto se puede atrasar una tarea?',
+          story: '<p>El proveedor del tablero eléctrico pide más plazo y ofrece <strong>$200 de descuento por cada día extra</strong>. Hoy tarda 3 días. La entrega está prometida para el día 18. El otro equipo no cambia.</p>',
+          setup: st => loadCase(st, 4, 6, 3, 5, 4, 3),
+          data: [['Cimentación', '4 días'], ['Estructura + máquina', '6 + 5'], ['Cableado', '4'], ['Pruebas', '3'], ['Descuento', '$200 por día']],
+          control: { key: 'dC', label: 'Días para el tablero', min: 3, max: 10, step: 1, format: v => `${v} días` },
+          predict: {
+            q: 'Si el tablero tarda 1 día más, ¿qué pasa con la entrega?',
+            options: ['Se atrasa 1 día', 'Se atrasa medio día, porque trabajan dos equipos', 'Sigue en la misma fecha'],
+            actual: 'Sigue en la misma fecha. El equipo eléctrico terminaba antes y después esperaba a la máquina.',
           },
-          challengeTitle: 'Reto 2 · Acelera una tarea no crítica',
-          challengeText: 'Sin reducir <code>B</code> (<code>≥ 6 d</code>) ni <code>D</code> (<code>≥ 5 d</code>), baja <code>dC ≤ 2 d</code> o <code>dE ≤ 2 d</code> y comprueba en el Gantt que la duración total <code>T</code> permanece exactamente igual.',
-          check: st => {
-            const cpm = computeCPM(st);
-            return (st.dC <= 2 || st.dE <= 2) && cpm.ht.C > 0 && cpm.ht.E > 0 && st.dB >= 6 && st.dD >= 5;
+          goal: 'Consigue el mayor descuento posible sin mover la entrega del día 18.',
+          trial: {
+            label: 'Probar este plazo',
+            max: 4,
+            out: 'Compara el día en que termina el cableado con el día en que termina la máquina.',
+            start: 'Con 3 días para el tablero la entrega queda el <strong>día 18</strong>. Prueba otro plazo.',
+            run: st => { const T = computeCPM(st).T; return { T, hit: T === 18 && computeCPM({ ...st, dC: st.dC + 1 }).T > 18 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${lateLine({ ...st, dC: t.x })} ${t.T > 18 ? 'Es demasiado plazo.' : 'Todavía puedes ceder más días.'}`,
+            live: st => lateLine(st),
+            after: (st, uiRef) => startProjectSim(st, uiRef),
           },
-          feedback: st => {
-            const cpm = computeCPM(st);
-            return `dC=${st.dC}d, dE=${st.dE}d · HT(C,E)=${cpm.ht.E}d · B+D=${cpm.lenTop}d · T_proj=${cpm.T}d (meta: C o E ≤ 2d con B≥6, D≥5)`;
-          }
+          explain: {
+            q: 'Si el tablero usa los 4 días de margen, ¿cuántos días puede atrasarse después el cableado?',
+            options: [
+              { t: 'Cuatro, porque cada tarea tiene los suyos', why: 'Deja el tablero en 7 días y mira cuándo termina el cableado: el mismo día que la máquina.' },
+              { t: 'Dos, porque el margen se reparte por mitades', why: 'El margen no se reparte solo. Mira en el calendario si queda espacio entre el cableado y las pruebas.' },
+              { t: 'Ninguno, porque comparten el mismo margen', ok: true },
+            ],
+            concept: '<p>Los días que una tarea puede atrasarse sin mover la entrega se llaman <strong>holgura total</strong>. Las tareas seguidas de una misma cadena la comparten.</p><p class="cy-formula">HT = LS − ES</p><p>ES es el día más temprano en que la tarea puede empezar. LS es el más tardío sin mover la entrega. Para el tablero: 8 − 4 = 4 días. En la ruta crítica la holgura es 0.</p>',
+          },
+          apply: [
+            { q: 'Antes de abrir una tienda, un equipo pinta durante 12 días. A la vez, otro instala muebles (5 días) y después limpia (3 días). ¿Cuántos días pueden atrasarse los muebles sin mover la apertura?', unit: 'días', answer: 4, tol: 0.08, hint: 'Suma los días del segundo equipo y compáralos con los 12 del primero.', solution: '12 − (5 + 3) = 4 días.' },
+            { q: 'Para publicar un libro, el interior tarda 11 días. A la vez se diseña la portada (4 días) y se imprime la cubierta (2 días). Se encuaderna cuando todo está listo. ¿Cuántos días puede atrasarse la portada sin mover la fecha?', unit: 'días', answer: 5, tol: 0.1, hint: 'Suma portada y cubierta, y compáralas con lo que tarda el interior.', solution: '11 − (4 + 2) = 5 días.' },
+            { q: 'En una auditoría, revisar inventarios tarda 15 días. A la vez se piden facturas (6 días) y se verifican (3 días). El informe espera a las dos cosas. ¿Cuántos días puede atrasarse el pedido de facturas sin mover el informe?', unit: 'días', answer: 6, tol: 0.12, hint: 'Suma pedir y verificar, y compáralo con los 15 días de inventarios.', solution: '15 − (6 + 3) = 6 días.' },
+          ],
         },
         {
-          id: 'l3_cambio_ruta',
-          title: 'Cambio de Ruta Crítica',
-          summary: 'Un retraso que supera la holgura convierte a la rama alterna en cuello de botella.',
-          body: `
-            <p>La holgura total <code>HT = 4 d</code> indica el retraso máximo tolerable en <code>C</code> o <code>E</code> antes de atrasar el proyecto entero.</p>
-            <p>Activa <strong>Rayos X</strong> para ver la tubería superior <code>ES/EF</code> frente al retorno inferior desplazado <code>LS/LF</code> y retrasa manualmente <strong>Cableado PLC (E)</strong> hasta agotar esa holgura.</p>
-          `,
-          buttonLabel: 'Cargar caso base para inspección (HT_E = 4 d)',
-          apply: (st, uiRef) => {
-            simAnimId++;
-            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
-            st.dayCursor = 0; st.simActive = false; st.selectedAct = 'E';
-            if (uiRef) uiRef.setXR(false);
+          id: 'c09_hasta_cuando',
+          title: '¿Hasta cuándo sirve acelerar?',
+          story: '<p>En otra obra la estructura tarda 8 días. Con turnos extra se puede recortar hasta 6 días, a <strong>$500 por día</strong>. El cliente paga <strong>$900 por cada día</strong> que la planta quede lista antes del día 20.</p>',
+          setup: st => loadCase(st, 4, 8, 4, 5, 5, 3),
+          data: [['Cimentación', '4 días'], ['Estructura + máquina', '8 + 5'], ['Tablero + cableado', '4 + 5'], ['Pruebas', '3']],
+          control: { key: 'cutB', label: 'Días que recortas a la estructura', min: 0, max: 6, step: 1, format: v => dias(v) },
+          predict: {
+            q: 'Si recortas 6 días a la estructura, ¿cuántos días antes queda lista la planta?',
+            unit: 'días',
+            actual: 'Solo 4 días antes. Los dos últimos días recortados no movieron la entrega.',
           },
-          challengeTitle: 'Reto 3 · Invierte la Ruta Crítica con Rayos X',
-          challengeText: 'Activa <strong>Rayos X</strong> y aumenta la duración de <strong>Cableado PLC (<code>dE</code>)</strong> hasta superar la rama superior y volver crítica a <code>A–C–E–F</code> (<code>HT_E = 0</code> y <code>HT_B &gt; 0</code>).',
-          check: st => {
-            const cpm = computeCPM(st);
-            return st.xr > 0.5 && cpm.ht.E === 0 && cpm.ht.B > 0;
+          goal: 'Encuentra el recorte que deja la mayor ganancia: lo que paga el cliente menos los turnos extra.',
+          trial: {
+            label: 'Probar este recorte',
+            max: 4,
+            out: 'Revisa en qué prueba los días pagados dejaron de ser iguales a los días adelantados.',
+            start: 'Elige cuántos días recortar y pruébalo. Cada día adelantado deja $900 y cada día recortado cuesta $500.',
+            run: st => {
+              const gain = crashGain(st, st.cutB);
+              return { gain, hit: [0, 1, 2, 3, 4, 5, 6].every(c => crashGain(st, c) <= gain) };
+            },
+            ok: t => t.hit,
+            text: (t, st) => `${crashLine({ ...st, cutB: t.x })} Hay otro recorte que deja más.`,
+            live: st => crashLine(st),
+            after: (st, uiRef) => startProjectSim(st, uiRef),
           },
-          feedback: st => {
-            const cpm = computeCPM(st);
-            return `Rayos X: ${st.xr > 0.5 ? 'activo' : 'apagado'} · C+E=${cpm.lenBot}d (HT_E=${cpm.ht.E}d) vs B+D=${cpm.lenTop}d (HT_B=${cpm.ht.B}d)`;
-          }
+          explain: {
+            q: 'Después del cuarto día recortado, ¿qué detiene la entrega?',
+            options: [
+              { t: 'El tablero y el cableado, que ahora terminan de últimos', ok: true },
+              { t: 'La estructura, que sigue siendo la tarea más larga', why: 'Con 4 días recortados la estructura dura 4, menos que la máquina. Mira qué equipo termina de último si recortas 5 o 6.' },
+              { t: 'Las pruebas, porque nadie les quitó días', why: 'Las pruebas duran 3 días antes y después. Mira qué tarea termina justo antes de que empiecen.' },
+            ],
+            concept: '<p>Acortar la ruta crítica sirve hasta que otra ruta tarda lo mismo. Desde ahí hay <strong>dos rutas críticas</strong> y recortar solo una ya no adelanta nada.</p><p class="cy-formula">Días útiles = ruta más larga − segunda ruta</p><p>Aquí: estructura y máquina suman 13, tablero y cableado suman 9. Quedan 13 − 9 = 4 días útiles.</p>',
+          },
+          apply: [
+            { q: 'En una mudanza, dos equipos trabajan a la vez: uno tarda 14 días y el otro 9. Pagas para que el primero termine 7 días antes de lo previsto. ¿Cuántos días antes termina la mudanza?', unit: 'días', answer: 5, tol: 0.1, hint: 'El primer equipo quedaría en 7 días. ¿Quién termina de último?', solution: 'El segundo equipo sigue en 9 días: 14 − 9 = 5 días antes.' },
+            { q: 'Una película se edita en dos partes a la vez: imagen, 20 días, y sonido, 17 días. La edición de imagen se acorta 5 días. ¿Cuántos días antes queda lista la película?', unit: 'días', answer: 3, tol: 0.06, hint: 'La imagen quedaría en 15 días. ¿Qué parte termina de última?', solution: 'El sonido sigue en 17 días: 20 − 17 = 3 días antes.' },
+            { q: 'Un informe tiene dos partes que se escriben a la vez: una tarda 18 días y la otra 10. La primera se acorta 5 días. ¿Cuántos días antes queda listo el informe?', unit: 'días', answer: 5, tol: 0.1, hint: 'La primera parte quedaría en 13 días. ¿Ya la alcanzó la segunda?', solution: 'La primera baja a 13 y sigue siendo la más larga: los 5 días cuentan.' },
+          ],
         },
         {
-          id: 'l4_crashing',
-          title: 'Reto de compresión (Crashing) a ≤ 13 días',
-          summary: 'Al acortar la ruta crítica, la rama paralela empata en 14 d y te obliga a comprimir ambas.',
-          body: `
-            <p>Supón que Cimentación (<code>dA ≥ 4</code>) y Pruebas (<code>dF ≥ 3</code>) son inamovibles por fraguado y normativa. Necesitas entregar la planta en <strong>13 días o menos</strong>.</p>
-            <p>Cuando comprimes <code>B+D</code> hasta <code>7 d</code>, empata con la rama eléctrica (<code>C+E = 7 d → T = 14 d</code>). Para bajar a <strong>13 días</strong>, ya no basta tocar una sola rama: debes comprimir ambas ramas paralelas.</p>
-          `,
-          buttonLabel: 'Cargar caso base para Crashing (18 d)',
-          apply: (st, uiRef) => {
-            simAnimId++;
-            st.dA = 4; st.dB = 6; st.dC = 3; st.dD = 5; st.dE = 4; st.dF = 3;
-            st.dayCursor = 0; st.simActive = false; st.selectedAct = null;
-            if (uiRef) uiRef.setXR(false);
+          id: 'c09_plazo_costo',
+          title: '¿Cómo cumplir el plazo gastando menos?',
+          story: '<p>Una planta más grande tardaría 22 días y el cliente la necesita <strong>el día 16</strong>. Puedes pagar turnos extra en la cimentación o en la estructura. El otro equipo, tablero y cableado, no se puede acelerar.</p>',
+          setup: st => loadCase(st, 6, 8, 4, 5, 5, 3),
+          data: [['Cimentación', '6 días'], ['Estructura + máquina', '8 + 5'], ['Tablero + cableado', '4 + 5'], ['Pruebas', '3'], ['Recortar cimentación', '$900 por día'], ['Recortar estructura', '$400 por día']],
+          control: [
+            { key: 'cutA', label: 'Días menos de cimentación', min: 0, max: 4, step: 1, format: v => dias(v) },
+            { key: 'cutB', label: 'Días menos de estructura', min: 0, max: 6, step: 1, format: v => dias(v) },
+          ],
+          predict: {
+            q: 'Hay que adelantar 6 días. ¿Qué conviene recortar?',
+            options: ['Solo la estructura, porque cada día cuesta menos', 'Solo la cimentación, porque todo depende de ella', 'Una parte de cada una'],
+            actual: 'Una parte de cada una. La estructura es más barata, pero sus recortes dejan de servir antes de llegar al día 16.',
           },
-          challengeTitle: 'Reto 4 · Meta T_proj ≤ 13 días (doble compresión)',
-          challengeText: 'Manteniendo <code>dA ≥ 4 d</code> y <code>dF ≥ 3 d</code>, supera el empate en 14 días comprimiendo ambas ramas paralelas hasta lograr <strong><code>T_proj ≤ 13 días</code></strong>.',
-          check: st => {
-            const cpm = computeCPM(st);
-            return st.dA >= 4 && st.dF >= 3 && cpm.T <= 13;
+          goal: 'Entrega el día 16 o antes con un gasto máximo de $3,500.',
+          trial: {
+            label: 'Probar el plan',
+            max: 5,
+            out: 'Usa primero el recorte barato, solo mientras adelante la entrega. Completa con el otro.',
+            start: 'Sin recortes la entrega queda el <strong>día 22</strong>. Reparte los días y prueba el plan.',
+            run: st => { const T = computeCPM(st).T, cost = mixCost(st); return { T, cost, hit: T <= 16 && cost <= 3500 }; },
+            ok: t => t.hit,
+            text: (t, st) => {
+              const over = t.cost - 3500, late = t.T - 16;
+              return `${mixLine({ ...st, ...t.v })} ${late > 0 && over > 0 ? `Llegas ${dias(late)} tarde y además gastas de más.` : late > 0 ? `Llegas ${dias(late)} tarde.` : `Cumples el plazo, pero te pasas $${fmtInt(over)}.`}`;
+            },
+            live: st => mixLine(st),
+            after: (st, uiRef) => startProjectSim(st, uiRef),
           },
-          feedback: st => {
-            const cpm = computeCPM(st);
-            return `T actual = ${cpm.T} d (meta ≤ 13 d) · dA=${st.dA}d (≥4), dF=${st.dF}d (≥3) · B+D=${cpm.lenTop}d vs C+E=${cpm.lenBot}d`;
-          }
-        }
+          explain: {
+            q: '¿Por qué conviene pasar a la cimentación aunque cada día cueste más?',
+            options: [
+              { t: 'Porque la estructura ya no tiene días que recortar', why: 'Todavía tiene: puedes quitarle hasta 6. Pon 6 en la estructura y mira si la entrega cambia.' },
+              { t: 'Porque los dos equipos la esperan y siempre adelanta', ok: true },
+              { t: 'Porque es la tarea más larga de todo el proyecto', why: 'La estructura dura 8 días y la cimentación 6. Lo importante es quién espera a esa tarea.' },
+            ],
+            concept: '<p>Pagar para acortar tareas se llama <strong>compresión del proyecto</strong>. Un recorte solo sirve si acorta todas las rutas críticas. Cuando hay dos, compara:</p><p class="cy-formula">costo por día = mín(tarea común, suma de una tarea por ruta)</p><p>"mín" es el menor de los dos. La tarea común está en todas las rutas, como la cimentación. Aquí el plan más barato cuesta 4 · $400 + 2 · $900 = $3,400.</p>',
+          },
+          apply: [
+            { q: 'Una remodelación tiene dos rutas críticas. Acortar un día cuesta $300 en pintura (ruta 1), $500 en muebles (ruta 2) y $700 en el permiso, que está en ambas rutas. ¿Cuánto cuesta, como mínimo, terminar un día antes?', unit: '$', answer: 700, tol: 14, hint: 'Recortar una sola ruta no basta. Compara pintura más muebles con el permiso.', solution: 'Pintura y muebles: 300 + 500 = $800. El permiso solo: $700. El mínimo es $700.' },
+            { q: 'Un festival tiene dos rutas críticas. Acortar un día cuesta $200 en sonido (ruta 1), $250 en luces (ruta 2) y $600 en el escenario, que está en ambas rutas. ¿Cuánto cuesta, como mínimo, terminar un día antes?', unit: '$', answer: 450, tol: 9, hint: 'Recortar una sola ruta no basta. Compara sonido más luces con el escenario.', solution: 'Sonido y luces: 200 + 250 = $450. El escenario solo: $600. El mínimo es $450.' },
+            { q: 'Un lanzamiento tiene dos rutas críticas. Acortar un día cuesta $400 en empaque (ruta 1), $350 en publicidad (ruta 2) y $900 en el registro, que está en ambas rutas. ¿Cuánto cuesta, como mínimo, terminar un día antes?', unit: '$', answer: 750, tol: 15, hint: 'Recortar una sola ruta no basta. Compara empaque más publicidad con el registro.', solution: 'Empaque y publicidad: 400 + 350 = $750. El registro solo: $900. El mínimo es $750.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c09_cuanto_dura', name: 'Duración del proyecto', formula: 'T = A + máx(B + D, C + E) + F', note: 'La ruta más larga, de inicio a fin, fija la duración.' },
+            { id: 'c09_cuanto_atraso', name: 'Holgura total', formula: 'HT = LS − ES', note: 'Días que una tarea puede atrasarse sin mover la entrega.' },
+            { id: 'c09_hasta_cuando', name: 'Recorte útil', formula: 'ruta más larga − segunda ruta', note: 'Después de esos días aparece otra ruta crítica.' },
+            { id: 'c09_plazo_costo', name: 'Compresión', formula: 'mín(tarea común, suma de una tarea por ruta)', note: 'Costo de adelantar un día cuando hay varias rutas críticas.' },
+          ]);
+        }
         const cpm = computeCPM(st);
         const rows = cpm.items.map(it => `
           <tr class="${it.crit ? 'is-crit' : 'has-slack'}">
@@ -1213,6 +1416,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const cpm = computeCPM(st);
         if (cpm.bothCritical) {
           return `<strong>Doble Ruta Crítica empatada (T = ${cpm.T} d):</strong> ambas ramas paralelas suman exactamente <code>${cpm.lenTop} días</code> (<code>B+D = ${cpm.lenTop} d</code> y <code>C+E = ${cpm.lenBot} d</code>), por lo que <strong>las 6 actividades tienen HT = 0</strong>. Para acortar un día más, debes comprimir ambas ramas o una tarea común (<code>A</code> o <code>F</code>). Entrega al 95% PERT: <code>${cpm.T95.toFixed(1)} d</code>.`;
@@ -1225,119 +1429,110 @@
         return `<strong>Ruta Crítica ${cpm.cpLabel} (T = ${cpm.T} días):</strong> la rama <code>${critBranchName}</code> dicta el ritmo con <code>HT = 0</code>. La rama alterna <code>${slackBranchName}</code> tiene <strong>${cpm.altSlack} ${slackUnit} de holgura total</strong> (<code>${leadSlackAct.code}</code> tiene <code>HL = ${leadSlackAct.hl} d</code> y <code>${tailSlackAct.code}</code> tiene <code>HL = ${tailSlackAct.hl} d</code>). Con incertidumbre PERT (<code>σ_CP = ${cpm.sigmaCP.toFixed(2)} d</code>), la fecha al 95% de confianza es <strong>${cpm.T95.toFixed(1)} días</strong>.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => {
+        if (!isGuided(st)) return buildLiveDiagrams(st);
+        const { step, stage } = st.cy;
+        if (step === 0) return stage === 0 ? buildFlow(viewCPM(st)) : buildCalendar(st);
+        return step === 3 ? buildCalendar(st, 16) : buildDecisionChart(st);
+      },
 
       quiz: [
         {
-          id: 'q1_ht_vs_hl',
-          q: 'En el caso base (T = 18 d), C (Tablero Eléctrico) tiene HT = 4 d y HL = 0 d, mientras E (Cableado PLC) tiene HT = 4 d y HL = 4 d. ¿Qué distingue a ambas holguras?',
+          id: 'c09_q1_margen',
+          q: 'Una tarea tiene 3 días de holgura y se atrasa 5 días. ¿Cuánto se atrasa la entrega?',
+          options: ['5 días', '2 días', 'Nada'],
+          answer: 1,
+          explain: 'Los primeros 3 días los absorbe la holgura. Los otros 2 empujan la entrega, porque la tarea pasó a la ruta crítica.',
+        },
+        {
+          id: 'c09_q2_tercera_ruta',
+          q: 'Tres equipos trabajan a la vez y tardan 16, 15 y 11 días. Tienes dinero para quitarle 4 días al primero. ¿Cuántos días antes terminas?',
+          options: ['4 días', '5 días', '1 día'],
+          answer: 2,
+          explain: 'El primero bajaría a 12, pero el segundo sigue en 15. El conjunto pasa de 16 a 15 días.',
+        },
+        {
+          id: 'c09_q3_vigilar',
+          q: 'Solo puedes supervisar de cerca una tarea. ¿Cuál eliges para cuidar la fecha de entrega?',
           options: [
-            'HT = 4 d indica cuánto puede retrasarse la actividad sin atrasar el proyecto final (F), mientras HL = 0 d en C significa que cualquier retraso en C empuja de inmediato el ES de su sucesora E.',
-            'C pertenece a la ruta crítica porque su HL = 0, aunque su HT sea 4 días.',
-            'HT se calcula en el pase hacia adelante y HL no depende de las fechas tempranas de las sucesoras.'
+            'Una de 2 días que no tiene holgura',
+            'Una de 12 días que tiene 6 de holgura',
+            'La que cuesta más dinero en total',
           ],
           answer: 0,
-          explain: 'La holgura libre HL = mín(ES_suc) − EF mide el margen sin tocar el ES de la siguiente tarea (C entra justo cuando empieza E, HL=0; E llega 4 días antes que D a F, HL=4). La holgura total HT = LS − ES mide el margen antes de retrasar todo el proyecto.'
+          explain: 'Cualquier atraso en una tarea sin holgura mueve la entrega, aunque la tarea sea corta. La de 12 días puede atrasarse hasta 6 sin consecuencias en la fecha.',
         },
-        {
-          id: 'q2_no_critica',
-          q: 'Si pagas horas extra para recortar la actividad no crítica E (HT = 4 d) de 4 días a 2 días, ¿cuánto se reduce la duración total del proyecto (18 días)?',
-          options: [
-            'Se reduce 2 días (baja a 16 días) porque cada hora ahorrada en planta recorta el plazo final.',
-            'Se reduce 1 día al promediar las dos ramas paralelas.',
-            '0 días: el proyecto sigue en 18 días porque la ruta crítica A–B–D–F no cambió y solo aumentó la holgura de E a 6 días.'
-          ],
-          answer: 2,
-          explain: 'Las tareas con HT > 0 no gobiernan el cuello de botella temporal: comprimir una rama que ya llega sobrada antes de F solo desperdicia presupuesto.'
-        },
-        {
-          id: 'q3_empate_ramas',
-          q: 'Tras comprimir B y D, la rama superior (B+D) empata en 7 días con la rama eléctrica (C+E = 7 días). Para recortar el proyecto 1 día adicional sin tocar A ni F, ¿qué debes hacer?',
-          options: [
-            'Comprimir únicamente B una vez más, porque históricamente era la rama crítica.',
-            'Comprimir simultáneamente al menos 1 día en la rama B–D y al menos 1 día en la rama C–E, porque ambas son críticas ahora.',
-            'Sumar 1 día de holgura ficticia a C para romper el empate.'
-          ],
-          answer: 1,
-          explain: 'Cuando dos ramas paralelas empatan, ambas tienen HT = 0 (doble ruta crítica). Reducir solo una deja a la otra fijando el mismo máximo en el nodo de convergencia F.'
-        }
       ],
 
       parts: [
         {
           badge: 'A',
-          name: 'Cimentación (pred: —)',
-          role: 'Estación inicial de obra civil; alimenta en paralelo a Estructura (B) y Tablero (C). Siempre crítica (HT = 0).',
+          name: 'Cimentación',
+          role: 'Primera tarea. Los dos equipos esperan a que termine.',
           focus: (st, uiRef) => {
-            const cpm = computeCPM(st); const it = cpm.itemMap.A;
             st.selectedAct = 'A';
             uiRef.camTo(28, 35);
-            uiRef.flash(`A Cimentación (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+            uiRef.flash(taskFlash(st, 'A'));
           }
         },
         {
           badge: 'B',
-          name: 'Estructura (pred: A)',
-          role: 'Pórticos metálicos en el carril superior; precede a Montaje Máquina (D).',
+          name: 'Estructura',
+          role: 'Trabajo del primer equipo. Le sigue el montaje de la máquina.',
           focus: (st, uiRef) => {
-            const cpm = computeCPM(st); const it = cpm.itemMap.B;
             st.selectedAct = 'B';
             uiRef.camTo(38, 36);
-            uiRef.flash(`B Estructura (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+            uiRef.flash(taskFlash(st, 'B'));
           }
         },
         {
           badge: 'C',
-          name: 'Tablero Eléctrico (pred: A)',
-          role: 'Armario de potencia en el carril inferior; alimenta a Cableado PLC (E) con HL = 0.',
+          name: 'Tablero Eléctrico',
+          role: 'Trabajo del segundo equipo. Le sigue el cableado.',
           focus: (st, uiRef) => {
-            const cpm = computeCPM(st); const it = cpm.itemMap.C;
             st.selectedAct = 'C';
             uiRef.camTo(52, 34);
-            uiRef.flash(`C Tablero (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d · HL=${it.hl}d`);
+            uiRef.flash(taskFlash(st, 'C'));
           }
         },
         {
           badge: 'D',
-          name: 'Montaje Máquina (pred: B)',
-          role: 'Instalación de husillo y prensa en el carril superior; converge en Pruebas (F).',
+          name: 'Montaje Máquina',
+          role: 'El primer equipo instala la máquina sobre la estructura.',
           focus: (st, uiRef) => {
-            const cpm = computeCPM(st); const it = cpm.itemMap.D;
             st.selectedAct = 'D';
             uiRef.camTo(42, 35);
-            uiRef.flash(`D Máquina (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+            uiRef.flash(taskFlash(st, 'D'));
           }
         },
         {
           badge: 'E',
-          name: 'Cableado PLC (pred: C)',
-          role: 'Tendido de control en el carril inferior; muestra el canal físico de holgura antes de F cuando HT > 0.',
+          name: 'Cableado PLC',
+          role: 'El segundo equipo conecta el tablero con la máquina.',
           focus: (st, uiRef) => {
-            const cpm = computeCPM(st); const it = cpm.itemMap.E;
             st.selectedAct = 'E';
             uiRef.camTo(56, 33);
-            uiRef.flash(`E Cableado PLC (${it.d}d): ES=${it.es} · EF=${it.ef} · LS=${it.ls} · LF=${it.lf} · HT=${it.ht}d`);
+            uiRef.flash(taskFlash(st, 'E'));
           }
         },
         {
           badge: 'F',
-          name: 'Pruebas y Arranque (pred: D, E)',
-          role: 'Convergencia final: espera a máx(EF_D, EF_E) para fijar la duración total T_proj.',
+          name: 'Pruebas y Arranque',
+          role: 'Última tarea. Empieza cuando terminan la máquina y el cableado.',
           focus: (st, uiRef) => {
-            const cpm = computeCPM(st); const it = cpm.itemMap.F;
             st.selectedAct = 'F';
             uiRef.camTo(62, 34);
-            uiRef.flash(`F Pruebas (${it.d}d): ES=${it.es} · EF=${it.ef} (T_proj=${cpm.T}d) · HT=${it.ht}d`);
+            uiRef.flash(taskFlash(st, 'F'));
           }
         },
         {
           badge: '07',
-          name: 'Pórtico móvil y tuberías (Rayos X)',
-          role: 'Escáner longitudinal de avance diario y conductos internos ES/EF, LS/LF y amortiguadores de holgura.',
+          name: 'Pórtico de avance',
+          role: 'Recorre el calendario día por día, desde el inicio hasta la entrega.',
           focus: (_st, uiRef) => {
             uiRef.camTo(45, 36);
             uiRef.setXR(true);
-            uiRef.flash('Rayos X: tubería superior ES/EF, retorno inferior LS/LF y amortiguador HT');
+            uiRef.flash('Rayos X: por dentro se ve el recorrido de cada tarea');
           }
         }
       ],
@@ -1348,7 +1543,7 @@
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
         const node = e.target.closest('[data-actid]');
-        if (!node || !ui) return;
+        if (!node || !ui || isGuided(ui.st)) return;
         const code = node.dataset.actid;
         const cpm = computeCPM(ui.st);
         const it = cpm.itemMap[code];
@@ -1360,11 +1555,28 @@
     }
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    // En los pasos, las etiquetas muestran los días de cada tarea y la decisión que se está moviendo
+    function guidedLabels(st) {
+      const cpm = viewCPM(st);
+      const now = computeCPM(st);
+      const today = computeCPM({ ...st, ...BASE_DECISION[st.cy.step] });
+      const geo = timelineGeo(cpm);
+      const y = { top: 25, mid: 38, bot: 51 };
+      return cpm.items.map(it => {
+        const a = today.d[it.code], b = now.d[it.code];
+        return {
+          at: [geo.dayX((it.es + it.ef) / 2), y[it.lane], 22],
+          text: `${NAMES[it.code].toUpperCase()} ${a === b ? a : `${a} → ${b}`}`,
+          on: a !== b,
+        };
+      });
+    }
     const sceneWithXR = xrWrap(makeCPMScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: CPM_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const cpm = computeCPM(st);
         const geo = timelineGeo(cpm);
         const out = [
@@ -1381,11 +1593,12 @@
         return out;
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const cpm = computeCPM(st);
         const geo = timelineGeo(cpm);
         const out = [
           { at: [geo.dayX((cpm.es.A + cpm.ef.A) / 2), 38, 20], text: `A ${cpm.d.A}D`, on: cpm.ht.A === 0 },
-          { at: [geo.dayX((cpm.es.B + cpm.ef.D) / 2), 25, 22], text: `B+D ${cpm.lenTop}D`, on: cpm.topIsCrit },
+          { at: [geo.dayX(cpm.es.B + 1), 25, 22], text: `B+D ${cpm.lenTop}D`, on: cpm.topIsCrit },
           { at: [geo.dayX((cpm.es.C + cpm.ef.E) / 2), 51, 22], text: `C+E ${cpm.lenBot}D`, on: cpm.botIsCrit },
           { at: [geo.dayX((cpm.es.F + cpm.ef.F) / 2), 38, 26], text: `F FIN ${cpm.T}D`, on: true },
         ];
@@ -1414,7 +1627,7 @@
       mountEl: '#cf-mount',
       fig: '09',
       turn: 'full',
-      title: 'Cronograma 3D · Red AON, Ruta Crítica y Holguras',
+      title: 'Calendario de una obra con dos equipos',
       credit: false,
       palette: 'mustard',
       size: [CPM_W, CPM_D, CPM_H],
@@ -1428,6 +1641,13 @@
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const v = viewCPM(st);
+          const { step, last, reveal } = st.cy;
+          const out = [{ label: reveal ? 'Entrega' : last ? 'Entrega en la última prueba' : 'Entrega hoy', value: v.hideT ? '?' : `Día ${v.T}` }];
+          if (step === 3) out.push({ label: 'Gasto en recortes', value: reveal || last ? `$${fmtInt(mixCost(reveal ? st : { ...st, ...last.v }))}` : '$0', small: true });
+          return out;
+        }
         const cpm = computeCPM(st);
         return [
           { label: 'DURACIÓN TOTAL', value: `${cpm.T} d` },
@@ -1471,9 +1691,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: por dentro se ve el recorrido de cada tarea, de su inicio a su fin.';
       const cpm = computeCPM(st);
       return `Rayos X activo: tubería superior ES/EF, retorno inferior LS/LF, ruta crítica ${cpm.cpLabel} (${cpm.T} d) y amortiguador físico de holgura (${cpm.altSlack} d en rama alterna).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.13, height: 0.74 });
 
     if (window.__lab) window.__lab.sync();
   })();
