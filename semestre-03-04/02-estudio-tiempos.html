@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Estudio de Tiempos, Suplementos OIT y Curva de Aprendizaje — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .tm-extra-head {
       display: flex;
@@ -99,6 +100,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -190,6 +192,41 @@
       };
     }
 
+    /* ---------- Ciclo guiado (shared/lab-cycle.js) ----------
+       Mientras no se resuelve el experimento, los resultados solo cambian al hacer una prueba. */
+    const { guided: isGuided, narrow: isNarrow } = LabCycle;
+    const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const f1 = v => (Math.round(v * 10) / 10).toString();
+
+    const LUIS = 24; // paso 1: segundos por pieza a ritmo normal
+    const metaDe = ritmo => 20 * ritmo / 100;
+    const horaDe = meta => { // paso 2: minutos de trabajo y de pausas que pide una meta por hora
+      const work = meta * 24 / 60, rest = work * 0.20;
+      return { work, rest, total: work + rest };
+    };
+    const unidadDe = n => computeTimes({ t_obs: 100, ritmo_pct: 100, supl_pct: 0, learn_pct: 80, n_lote: n }).Y_N; // paso 3
+    const PLAZO = 8 * 3600, PEDIDO = 1000, FONDOS = 1350; // paso 4
+    const costoMetodo = s => 40 * s * s;
+    const costoPuesto = p => 8 * p * p;
+    const turnoDe = (metodo, puesto) => {
+      const m = computeTimes({ t_obs: 30 - metodo, ritmo_pct: 100, supl_pct: 20 - puesto, learn_pct: 85, n_lote: 1 });
+      return { est: m.T_est, piezas: Math.floor(PLAZO / m.T_est + 1e-9), costo: costoMetodo(metodo) + costoPuesto(puesto) };
+    };
+
+    /* Lo que muestra la escena: la decisión se ve al moverla; el resultado, solo después de probar */
+    function sceneState(st) {
+      if (!isGuided(st)) return { clock: computeTimes(st).T_obs, pile: st.n_lote, pileTag: `N=${st.n_lote}`, side: null };
+      const { step, last, reveal } = st.cy;
+      if (step === 0) return { clock: 20, pile: 8, pileTag: 'PIEZAS', side: ['RITMO', `${st.ritmo_pct}%`] };
+      if (step === 1) return { clock: 24, pile: Math.round(st.meta_h / 5), pileTag: `META ${st.meta_h}`, side: ['PAUSAS', '20%'] };
+      if (step === 2) {
+        const n = reveal ? st.n_lote : last ? last.x : null;
+        return { clock: n == null ? null : unidadDe(n), pile: st.n_lote, pileTag: `UNIDAD ${st.n_lote}`, side: ['UNIDAD', `${st.n_lote}`] };
+      }
+      const seen = reveal ? turnoDe(st.mejM, st.mejP) : last ? turnoDe(last.v.mejM, last.v.mejP) : turnoDe(0, 0);
+      return { clock: 30 - st.mejM, pile: Math.round(seen.piezas / 25), pileTag: `${seen.piezas} PZS`, side: ['PAUSAS', `${20 - st.mejP}%`] };
+    }
+
     /* ---------- Cinemática de los 4 Elementos ---------- */
     function palletSlotCenter(idx) {
       const layer = Math.floor(idx / 16);
@@ -269,7 +306,8 @@
       };
     }
 
-    function computePose(st) {
+    function computePose(st0) {
+      const st = { ...st0, n_lote: sceneState(st0).pile };
       if (st.cycleRunning) {
         return poseForProgress(clamp(st.cycleProg || 0, 0, 1), st.n_lote);
       }
@@ -744,10 +782,10 @@
 
         const elemIdx = pose.elem >= 0 ? pose.elem : 0;
         const elemObj = ELEMENTS[elemIdx];
-        const tObsVal = computeTimes(st).T_obs;
-        const timeStr = st.cycleRunning
-          ? `${(clamp(st.cycleProg || 0, 0, 1) * tObsVal).toFixed(1)}s`
-          : `${tObsVal.toFixed(1)}s`;
+        const view = sceneState(st);
+        const timeStr = view.clock == null
+          ? '--'
+          : `${((st.cycleRunning ? clamp(st.cycleProg || 0, 0, 1) : 1) * view.clock).toFixed(1)}s`;
 
         const drawScreen = () => {
           let scr = '';
@@ -764,10 +802,11 @@
           if (vis([1, 0, 0])) {
             const healthyOit = st.supl_pct >= 11;
             scr += shape([[x1 + 0.15, 42.5, 55.2], [x1 + 0.15, 49.5, 55.2], [x1 + 0.15, 49.5, 65.4], [x1 + 0.15, 42.5, 65.4]], '#fff4d6', 0.8);
-            scr += tx(x1 + 0.3, 46, 62.6, 'RITMO', 2.1, INK, 800);
-            scr += tx(x1 + 0.3, 46, 59.8, `${st.ritmo_pct}%`, 2.5, '#14191f', 800);
-            scr += shape([[x1 + 0.22, 43.2, 55.8], [x1 + 0.22, 48.8, 55.8], [x1 + 0.22, 48.8, 58.6], [x1 + 0.22, 43.2, 58.6]], healthyOit ? '#dff0e4' : '#f6deda', 0.5);
-            scr += tx(x1 + 0.3, 46, 56.6, healthyOit ? `OIT ${st.supl_pct}%` : `FATIGA!`, 1.75, healthyOit ? '#0a543e' : '#8c2a19', 800);
+            const [sideTop, sideVal] = view.side || ['RITMO', `${st.ritmo_pct}%`];
+            scr += tx(x1 + 0.3, 46, 62.6, sideTop, sideTop.length > 5 ? 1.75 : 2.1, INK, 800);
+            scr += tx(x1 + 0.3, 46, 59.8, sideVal, 2.5, '#14191f', 800);
+            if (!view.side) scr += shape([[x1 + 0.22, 43.2, 55.8], [x1 + 0.22, 48.8, 55.8], [x1 + 0.22, 48.8, 58.6], [x1 + 0.22, 43.2, 58.6]], healthyOit ? '#dff0e4' : '#f6deda', 0.5);
+            if (!view.side) scr += tx(x1 + 0.3, 46, 56.6, healthyOit ? `OIT ${st.supl_pct}%` : 'FATIGA', 1.75, healthyOit ? '#0a543e' : '#8c2a19', 800);
           }
           return scr;
         };
@@ -808,6 +847,7 @@
     // 8. Tarima y Pila Física 3D del Lote N (1..64 unidades discretas)
     function buildPalletParts(st, m) {
       const parts = [];
+      const view = sceneState(st);
       // Tarima de madera (x=136..166, y=40..80, z=4..9)
       let palSvg = '';
       for (const ry of [41.5, 58.5, 75.5]) {
@@ -818,12 +858,12 @@
       }
       if (vis([1, 0, 0])) {
         palSvg += shape([[165.7, 50, 4.4], [165.7, 70, 4.4], [165.7, 70, 8.8], [165.7, 50, 8.8]], '#fff4d6', 0.7);
-        palSvg += tx(165.9, 60, 5.7, `N=${st.n_lote}`, 3.0, INK, 800);
+        palSvg += tx(165.9, 60, 5.7, view.pileTag, view.pileTag.length > 8 ? 2.6 : 3.0, INK, 800);
       }
       parts.push({ box: [[136, 40, 4], [166, 80, 9]], svg: act('tarima', palSvg) });
 
       // Unidades terminadas apiladas 1..64 en cuadrícula 4x4x4
-      const count = clamp(Math.round(Number(st.n_lote) || 1), 1, 64);
+      const count = clamp(Math.round(Number(view.pile) || 1), 1, 64);
       for (let i = 0; i < count; i++) {
         const layer = Math.floor(i / 16);
         const rem = i % 16;
@@ -874,7 +914,7 @@
         boxCorners(73, 39, 77, 79, 64, 92),
         boxCorners(109, 41, 33, 126, 51, 67),
         // Tarima + pila N
-        boxCorners(136, 40, 4, 166, 80, 9 + Math.ceil(st.n_lote / 16) * 4.5),
+        boxCorners(136, 40, 4, 166, 80, 9 + Math.ceil(sceneState(st).pile / 16) * 4.5),
       ];
       s += clipTo(BTOP, shadowGroups.map(pts => castShadow(pts, 4)).join(''));
 
@@ -945,6 +985,9 @@
       sawFastPace: false,
       changedSupl: false,
       userInteracted: false,
+      meta_h: 150, // paso 2: piezas por hora prometidas
+      mejM: 0,     // paso 4: segundos que quita el método
+      mejP: 0,     // paso 4: puntos de pausas que ahorra un puesto menos cansado
     };
 
     let ui = null;
@@ -959,7 +1002,7 @@
       let prevElem = 0;
       let elapsed = 0;
       const mNow = computeTimes(st);
-      const DURATION = clamp(1.0 + (mNow.T_obs * (100 / Math.max(50, st.ritmo_pct)) * Math.pow(mNow.nLote, mNow.b)) * 0.085, 0.85, 4.2);
+      const DURATION = isGuided(st) ? 1.8 : clamp(1.0 + (mNow.T_obs * (100 / Math.max(50, st.ritmo_pct)) * Math.pow(mNow.nLote, mNow.b)) * 0.085, 0.85, 4.2);
 
       uiRef.animate(dt => {
         if (id !== cycleAnimId) return false;
@@ -976,7 +1019,7 @@
           st.cyclesRun += 1;
           st.userInteracted = true;
           const m = computeTimes(st);
-          uiRef.flash(`Ciclo completado (4 elem.) · T_est = ${m.T_est.toFixed(1)} s`);
+          if (!isGuided(st)) uiRef.flash(`Ciclo completado (4 elem.) · T_est = ${m.T_est.toFixed(1)} s`);
         }
 
         if (curElem !== prevElem || done) {
@@ -987,14 +1030,110 @@
       }, { camOnly: true });
     }
 
+    /* ---------- Gráficas de los pasos guiados: solo lo que el estudiante ya probó ---------- */
+    const uniq = (trials, key) => [...new Map(trials.map(t => [key(t), t])).values()];
+    function guidedChart(st) {
+      const { step, trials, reveal, last } = st.cy;
+      const seen = uniq(trials, t => t.x);
+      const isLast = t => last && t.x === last.x;
+      if (step === 0) {
+        return LabCycle.chart({
+          title: 'Meta por pieza según el ritmo que le asignas a Ana',
+          x: { min: 70, max: 130, ticks: [70, 80, 90, 100, 110, 120, 130].map(v => [v, `${v}%`]), label: isNarrow() ? '' : 'ritmo de Ana' },
+          y: { min: 0, max: 30, ticks: [0, 10, 20, 30], fmt: v => `${v} s` },
+          hline: [{ at: LUIS, color: '#0d6e52' }],
+          series: reveal ? [{ color: '#3b74b8', points: [70, 130].map(r => [r, metaDe(r)]) }] : [],
+          dots: reveal
+            ? [{ x: st.ritmo_pct, y: metaDe(st.ritmo_pct), color: '#f4b829', strong: true, text: `${f1(metaDe(st.ritmo_pct))} s` }]
+            : seen.map(t => ({ x: t.x, y: metaDe(t.x), color: isLast(t) ? '#f4b829' : '#231e16', strong: isLast(t), text: `${f1(metaDe(t.x))} s` })),
+          legend: [{ name: 'Luis: 24 s', color: '#0d6e52' }, { name: reveal ? 'meta' : 'metas que probaste', color: '#f4b829' }],
+        });
+      }
+      if (step === 1) {
+        const cur = reveal ? [st.meta_h] : seen.map(t => t.x);
+        return LabCycle.chart({
+          title: 'Minutos que pide cada meta',
+          x: { min: 100, max: 160, ticks: [100, 110, 120, 130, 140, 150, 160], label: isNarrow() ? '' : 'piezas por hora' },
+          y: { min: 0, max: 100, ticks: [0, 20, 40, 60, 80, 100], fmt: v => `${v} min` },
+          hline: [{ at: 60, color: '#a63228' }],
+          series: reveal ? [
+            { color: '#3b74b8', points: [100, 160].map(v => [v, horaDe(v).work]) },
+            { color: '#231e16', points: [100, 160].map(v => [v, horaDe(v).total]) },
+          ] : [],
+          dots: cur.flatMap(v => [
+            { x: v, y: horaDe(v).work, color: '#3b74b8' },
+            { x: v, y: horaDe(v).total, color: '#231e16', strong: true, text: `${f1(horaDe(v).total)}` },
+          ]),
+          legend: [{ name: 'trabajo', color: '#3b74b8' }, { name: 'con pausas', color: '#231e16' }, { name: 'una hora', color: '#a63228' }],
+        });
+      }
+      if (step === 2) {
+        const pts = [[1, '100 s'], [2, '80 s'], ...(reveal ? [] : seen.map(t => t.x).filter(n => n > 2).map(n => [n, `${f1(unidadDe(n))} s`]))];
+        return LabCycle.chart({
+          title: 'Tiempo de cada unidad',
+          x: { min: 1, max: 64, ticks: [1, 8, 16, 24, 32, 48, 64], label: isNarrow() ? 'unidad' : 'número de la unidad' },
+          y: { min: 0, max: 120, ticks: [0, 40, 80, 120], fmt: v => `${v} s` },
+          hline: [{ at: 50, color: '#0d6e52', text: '50 s' }],
+          series: reveal ? [{ color: '#3b74b8', points: Array.from({ length: 64 }, (_, i) => [i + 1, unidadDe(i + 1)]) }] : [],
+          dots: [
+            ...pts.map(([n, text]) => ({ x: n, y: unidadDe(n), color: '#231e16', text })),
+            ...(reveal ? [{ x: st.n_lote, y: unidadDe(st.n_lote), color: '#f4b829', strong: true, text: st.n_lote > 2 ? `${f1(unidadDe(st.n_lote))} s` : '' }] : []),
+          ],
+          legend: [{ name: 'unidades medidas', color: '#231e16' }],
+        });
+      }
+      const all = uniq(trials, t => `${t.v.mejM}|${t.v.mejP}`).map(t => turnoDe(t.v.mejM, t.v.mejP));
+      const now = turnoDe(st.mejM, st.mejP);
+      const only = (n, stp, fn) => Array.from({ length: Math.round(n / stp) + 1 }, (_, i) => fn(i * stp)).map(o => [o.costo, o.piezas]);
+      let best = 0;
+      const mixed = [];
+      if (reveal) {
+        const grid = [];
+        for (let a = 0; a <= 8; a += 0.5) for (let b = 0; b <= 10; b++) grid.push(turnoDe(a, b));
+        grid.sort((p, q) => p.costo - q.costo || q.piezas - p.piezas).forEach(o => { if (o.piezas > best) { best = o.piezas; mixed.push([o.costo, o.piezas]); } });
+      }
+      return LabCycle.chart({
+        title: 'Piezas del turno según lo que gastas',
+        x: { min: 0, max: 3400, ticks: [0, 1000, 2000, 3000].map(v => [v, `$${fmtInt(v)}`]), label: 'gasto' },
+        y: { min: 750, max: 1200, ticks: [750, 900, 1050, 1200], fmt: fmtInt },
+        hline: [{ at: PEDIDO, color: '#0d6e52', text: 'pedido: 1,000' }],
+        vline: [{ at: FONDOS, color: '#a63228', text: 'presupuesto' }],
+        series: reveal ? [
+          { name: 'solo método', color: '#3b74b8', points: only(8, 0.5, a => turnoDe(a, 0)) },
+          { name: 'solo puesto', color: '#c85a17', points: only(10, 1, b => turnoDe(0, b)) },
+          { name: 'repartido', color: '#231e16', points: mixed },
+        ] : [],
+        dots: reveal
+          ? [{ x: now.costo, y: now.piezas, color: '#f4b829', strong: true, text: fmtInt(now.piezas) }]
+          : [{ x: 0, y: 800, color: '#857d6e', text: 'hoy' }, ...all.map((o, i) => ({ x: o.costo, y: o.piezas, color: i === all.length - 1 ? '#f4b829' : '#231e16', strong: i === all.length - 1, text: fmtInt(o.piezas) }))],
+        legend: reveal ? null : [{ name: 'planes que probaste', color: '#231e16' }],
+      });
+    }
+
+    /* Frases de resultado de cada paso */
+    const ritmoLine = r => `Con un ritmo de <strong>${r}%</strong>, la meta sería de <strong>${f1(metaDe(r))} s</strong> por pieza.`;
+    const horaLine = v => {
+      const h = horaDe(v);
+      return `<strong>${v} piezas</strong>: ${f1(h.work)} min de trabajo y ${f1(h.rest)} min de pausas. En total, <strong>${f1(h.total)} minutos</strong>.`;
+    };
+    const unidadLine = n => `La unidad <strong>${n}</strong> tarda <strong>${f1(unidadDe(n))} s</strong>.`;
+    const turnoLine = (a, b) => {
+      const o = turnoDe(a, b);
+      return `Cada pieza queda en ${o.est.toFixed(1)} s con sus pausas. Salen <strong>${fmtInt(o.piezas)} piezas</strong> en el turno y gastas <strong>$${fmtInt(o.costo)}</strong>.`;
+    };
+    const loadCase = (st, extra) => {
+      cycleAnimId++;
+      Object.assign(st, { t_obs: 24, ritmo_pct: 100, supl_pct: 15, learn_pct: 85, n_lote: 8, meta_h: 150, mejM: 0, mejP: 0, activeElem: -1, fixedElem: null, cycleRunning: false, cycleProg: 0, cyclesRun: 0 }, extra);
+    };
+
     /* ---------- Panel Pedagógico (mountLab) ---------- */
     mountLab({
       id: 's3_02_tiempos',
       semester: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
       stepLabel: 'Pieza 2 de 3',
       title: 'Estudio de Tiempos, Suplementos OIT y Curva de Aprendizaje',
-      subtitle: 'Convierte un tiempo cronometrado en tiempo estándar justo (ritmo + OIT) y proyecta cómo la repetición acelera el lote.',
-      intuition: 'Un operario rápido no debe ser castigado ni un turno sostenible ignora la fatiga. Valorar el ritmo normaliza el desempeño humano y los suplementos de la OIT (Organización Internacional del Trabajo) añaden pausas reales; luego, cada duplicación acumulada acelera el lote según Wright.',
+      subtitle: 'Decide cuánto tiempo es justo pedir por pieza y cuántas caben en un turno.',
+      cycle: true,
       prev: { label: 'Pieza 4 · TLC y Distribuciones', href: '01-tlc-distribuciones.html' },
       next: { label: 'Pieza 6 · Ergonomía de Puesto', href: '03-ergonomia-puesto.html' },
       getUI: () => ui,
@@ -1043,108 +1182,182 @@
         },
       ],
 
+      freeSetup: st => loadCase(st, { ritmo_pct: 105 }),
+
       lessons: [
         {
-          id: 'l1_elementos',
-          title: 'Descomponer en 4 elementos',
-          summary: 'Cada ciclo manual se divide en micro-etapas cronometrables.',
-          body: `
-            <p>Antes de calcular un estándar, el analista divide la tarea en <strong>elementos observables</strong> con puntos de quiebre claros:</p>
-            <ul>
-              <li><strong>1. Tomar (20%):</strong> alcanzar y extraer la pieza de la bandeja.</li>
-              <li><strong>2. Posicionar (25%):</strong> asentar en el fixture y cerrar la mordaza neumática.</li>
-              <li><strong>3. Atornillar (35%):</strong> bajar el atornillador suspendido y dar torque.</li>
-              <li><strong>4. Retirar (20%):</strong> liberar, cruzar el sensor óptico y apilar en tarima.</li>
-            </ul>
-          `,
-          buttonLabel: 'Mostrar etiquetas del puesto 3D',
-          apply: (_st, uiRef) => {
-            if (uiRef) {
-              uiRef.setLabels(true);
-              uiRef.camTo(45, 34);
-              uiRef.flash('Pulsa "Ejecutar 1 ciclo (4 elem.)" para cronometrar');
-            }
+          id: 'c05_ritmo_justo',
+          title: '¿Qué tiempo es justo pedir?',
+          story: '<p>Un taller va a fijar cuántos segundos por pieza se piden a todos. Luis trabaja a <strong>ritmo normal</strong> y tarda 24 s. El cronómetro solo midió a Ana, que es más rápida: tardó <strong>20 s</strong>. La meta se calcula con el tiempo de Ana y el ritmo que tú le asignes.</p>',
+          setup: st => loadCase(st, { t_obs: 20, ritmo_pct: 100 }),
+          data: [['Tiempo de Ana', '20 s'], ['Tiempo de Luis', '24 s'], ['Ritmo normal', '100%']],
+          control: { key: 'ritmo_pct', label: 'Ritmo de Ana', min: 70, max: 130, step: 5, format: v => `${v}% del normal` },
+          predict: {
+            q: '¿Qué hay que hacer con los 20 s de Ana para tener una meta que cualquiera pueda sostener?',
+            options: ['Dejarlos en 20 s, porque eso midió el cronómetro', 'Bajarlos, porque ya se vio que se puede ir rápido', 'Subirlos, porque Ana va más rápido de lo normal'],
+            actual: 'Hay que subirlos. Los 20 s de Ana equivalen a 24 s a ritmo normal.',
           },
-          challengeTitle: 'Reto 1 · Cronometra un ciclo completo',
-          challengeText: 'Pulsa <strong>Ejecutar 1 ciclo (4 elem.)</strong> sobre la estación 3D y observa el recorrido físico de los 4 elementos en la escena y en el diagrama.',
-          check: st => st.cyclesRun >= 1,
-          feedback: st => `Ciclos ejecutados: ${st.cyclesRun} (meta ≥ 1) · Elemento actual: ${st.activeElem >= 0 ? ELEMENTS[st.activeElem].name : 'Listo'}`
+          goal: 'Encuentra el ritmo de Ana con el que la meta queda a menos de medio segundo de lo que tarda Luis.',
+          trial: {
+            label: 'Calcular la meta',
+            max: 4,
+            out: 'Compara: ¿cuánto más tarda Luis que Ana, en porcentaje?',
+            start: 'Asigna un ritmo y calcula qué meta le tocaría a todo el taller.',
+            run: st => ({ meta: metaDe(st.ritmo_pct), hit: Math.abs(metaDe(st.ritmo_pct) - LUIS) < 0.5 }),
+            ok: t => t.hit,
+            text: t => `${ritmoLine(t.x)} ${t.x < 100
+              ? 'Es menos de lo que tarda la propia Ana: castiga a todos por su rapidez.'
+              : t.meta < LUIS ? `A ritmo normal se tarda 24 s, así que Luis no la cumple por ${f1(LUIS - t.meta)} s.`
+              : `A Luis le sobran ${f1(t.meta - LUIS)} s por pieza: Ana no es tan rápida.`}`,
+            live: st => ritmoLine(st.ritmo_pct),
+            after: (st, uiRef) => runCycle(st, uiRef),
+          },
+          explain: {
+            q: 'Ana tardó menos que Luis. ¿Por qué la meta salió mayor que su tiempo?',
+            options: [
+              { t: 'Porque así se premia su rapidez', why: 'La meta es la misma para todos, así que no premia a nadie. Mira a quién se parece el resultado: a Luis.' },
+              { t: 'Porque se pasó a ritmo normal', ok: true },
+              { t: 'Porque se le sumaron las pausas', why: 'Todavía no hay pausas en la cuenta. Solo cambiaste el ritmo de Ana.' },
+            ],
+            concept: '<p>Pasar lo que midió el cronómetro a ritmo normal da el <strong>tiempo normal</strong>. Así la meta no depende de a quién cronometraste.</p><p class="cy-formula">Tn = To · R</p><p>Tn es el tiempo normal, To el tiempo observado y R el ritmo (100% es lo normal). Para Ana: 20 · 1.20 = 24 s.</p>',
+          },
+          apply: [
+            { q: 'Una cajera cobra un pedido en 50 s y trabaja a un ritmo de 110%. ¿Cuál es el tiempo normal?', unit: 'segundos', answer: 55, tol: 1, hint: 'Es más rápida que lo normal: el tiempo normal debe ser mayor que 50.', solution: '50 · 1.10 = 55 segundos.' },
+            { q: 'Un aprendiz solda una unión en 40 s a un ritmo de 85%. ¿Cuál es el tiempo normal?', unit: 'segundos', answer: 34, tol: 0.7, hint: 'Va más lento que lo normal: el tiempo normal debe ser menor que 40.', solution: '40 · 0.85 = 34 segundos.' },
+            { q: 'Un empacador cierra una caja en 30 s a un ritmo de 120%. ¿Cuál es el tiempo normal?', unit: 'segundos', answer: 36, tol: 0.7, hint: 'Multiplica el tiempo observado por el ritmo en decimales.', solution: '30 · 1.20 = 36 segundos.' },
+          ],
         },
         {
-          id: 'l2_ritmo',
-          title: 'Valoración de ritmo (no castigar al rápido)',
-          summary: 'Normalizar convierte el tiempo observado al ritmo estándar de 100%.',
-          body: `
-            <p>Un operario veterano trabajando al <code>120%</code> hace el ciclo en menos segundos que el promedio sostenible de un turno.</p>
-            <p>Si usáramos su <code>T_obs</code> directo, castigaríamos su destreza exigiendo metas imposibles. Por eso multiplicamos: <code>T_normal = T_obs × (R / 100)</code>.</p>
-          `,
-          buttonLabel: 'Cargar operario a ritmo lento (85%)',
-          apply: (st, uiRef) => {
-            st.t_obs = 24;
-            st.ritmo_pct = 85;
-            st.sawFastPace = false;
-            st.userInteracted = true;
-            if (uiRef) uiRef.flash('Ritmo lento (85%): T_normal < T_obs');
+          id: 'c05_pausas',
+          title: '¿Se puede trabajar 60 minutos por hora?',
+          story: '<p>Cada pieza pide <strong>24 s</strong> de trabajo a ritmo normal. Nadie sostiene ese ritmo sin parar: por cada minuto de trabajo hacen falta <strong>12 s de pausa</strong> para descansar, tomar agua o ir al baño. El jefe quiere prometer 150 piezas por hora.</p>',
+          setup: st => loadCase(st, { supl_pct: 20, meta_h: 150 }),
+          data: [['Trabajo por pieza', '24 s'], ['Pausas', '20% del trabajo'], ['Tiempo', '60 minutos']],
+          control: { key: 'meta_h', label: 'Piezas que prometes por hora', min: 100, max: 160, step: 5, format: v => `${v}` },
+          predict: {
+            q: '¿Cuántas piezas por hora crees que se pueden prometer sin recortar las pausas?',
+            unit: 'piezas por hora',
+            actual: 'Caben 125 por hora: 50 minutos de trabajo y 10 de pausas. Las 150 solo salen si nadie para.',
           },
-          challengeTitle: 'Reto 2 · Protege al operario rápido',
-          challengeText: 'Ajusta la <strong>Valoración de ritmo</strong> a un nivel rápido (<code>R ≥ 115%</code>) con el deslizador o con el botón <strong>Ritmo</strong> y comprueba que <code>T_normal &gt; T_obs</code>.',
-          check: st => st.ritmo_pct >= 115 && !!st.sawFastPace,
-          feedback: st => {
-            const m = computeTimes(st);
-            return `T_obs = ${m.T_obs.toFixed(1)} s · Ritmo R = ${st.ritmo_pct}% · T_normal = ${m.T_normal.toFixed(1)} s (${m.T_normal > m.T_obs ? 'T_normal > T_obs ✓' : 'sube R a ≥ 115%'})`;
-          }
+          goal: 'Promete la mayor cantidad que quepa en la hora con sus pausas completas. Debe sobrar menos de 1 minuto.',
+          trial: {
+            label: 'Simular una hora',
+            max: 4,
+            out: 'Suma a los 24 s de cada pieza la pausa que le corresponde y mira cuántas caben.',
+            start: 'Elige una meta y simula cuántos minutos necesita.',
+            run: st => { const h = horaDe(st.meta_h); return { ...h, hit: h.total <= 60 + 1e-9 && h.total > 59 }; },
+            ok: t => t.hit,
+            text: t => `${horaLine(t.x)} ${t.total > 60 ? `Faltan ${f1(t.total - 60)} min: saldrían de las pausas.` : `Sobran ${f1(60 - t.total)} min: caben más piezas.`}`,
+            live: st => horaLine(st.meta_h),
+            after: (st, uiRef) => runCycle(st, uiRef),
+          },
+          explain: {
+            q: 'Sin pausas saldrían 150. Quitarle 20% daría 120, pero caben 125. ¿Por qué?',
+            options: [
+              { t: 'El 20% se suma al tiempo de cada pieza', ok: true },
+              { t: 'Después de descansar se trabaja más rápido', why: 'La cuenta usa siempre 24 s por pieza, antes y después de la pausa.' },
+              { t: 'Las pausas cortas no cuentan en la hora', why: 'Sí cuentan: mira la gráfica, los puntos negros las incluyen y llegan a 60 minutos.' },
+            ],
+            concept: '<p>Las pausas necesarias se llaman <strong>suplementos</strong>. La OIT (Organización Internacional del Trabajo) publica tablas para estimarlos. Al sumarlos se obtiene el <strong>tiempo estándar</strong>:</p><p class="cy-formula">Te = Tn · (1 + S)</p><p>Tn es el tiempo normal y S el suplemento. Aquí 24 · 1.20 = 28.8 s, y 3,600 s / 28.8 s = 125 piezas por hora.</p>',
+          },
+          apply: [
+            { q: 'Coser una prenda tiene un tiempo normal de 50 s y suplementos de 20%. ¿Cuántas prendas por hora se pueden pedir?', unit: 'prendas por hora', answer: 60, tol: 1, hint: 'Primero suma el 20% a los 50 s. Luego divide 3,600 s entre ese tiempo.', solution: '50 · 1.20 = 60 s, y 3,600 / 60 = 60 prendas por hora.' },
+            { q: 'Etiquetar un frasco tiene un tiempo normal de 40 s y suplementos de 12.5%. ¿Cuántos frascos por hora se pueden pedir?', unit: 'frascos por hora', answer: 80, tol: 1.5, hint: 'Primero suma el 12.5% a los 40 s. Luego divide 3,600 s entre ese tiempo.', solution: '40 · 1.125 = 45 s, y 3,600 / 45 = 80 frascos por hora.' },
+            { q: 'Armar una caja tiene un tiempo normal de 30 s y suplementos de 20%. ¿Cuántas cajas por hora se pueden pedir?', unit: 'cajas por hora', answer: 100, tol: 2, hint: 'Primero suma el 20% a los 30 s. Luego divide 3,600 s entre ese tiempo.', solution: '30 · 1.20 = 36 s, y 3,600 / 36 = 100 cajas por hora.' },
+          ],
         },
         {
-          id: 'l3_suplementos',
-          title: 'Suplementos OIT y Capacidad Horaria',
-          summary: 'Nadie trabaja 60 minutos sin pausas fisiológicas ni recuperación de fatiga.',
-          body: `
-            <p>El tiempo normal asume esfuerzo continuo sin pausas. La <strong>OIT</strong> suma suplementos porcentuales (<code>5%</code> fijo para necesidades personales + fatiga física, postura y atención): <code>T_est = T_normal × (1 + S)</code>.</p>
-            <p>Mejorar la ergonomía del puesto reduce la fatiga, baja <code>S</code> y eleva la capacidad horaria <code>3600 / T_est</code>.</p>
-          `,
-          buttonLabel: 'Cargar puesto con fatiga alta (S = 22%)',
-          apply: (st, uiRef) => {
-            st.t_obs = 24;
-            st.ritmo_pct = 100;
-            st.supl_pct = 22;
-            st.changedSupl = false;
-            st.userInteracted = true;
-            if (uiRef) uiRef.flash('Escenario cargado: S = 22%, T_obs = 24 s (cap = 123.0 pzas/h)');
+          id: 'c05_aprendizaje',
+          title: '¿Cuánto se aprende al repetir?',
+          story: '<p>El puesto empieza a armar un producto nuevo. La primera unidad tomó <strong>100 s</strong> y la segunda, <strong>80 s</strong>. El cliente quiere saber desde qué unidad cada una se hará en 50 s o menos.</p>',
+          setup: st => loadCase(st, { t_obs: 100, supl_pct: 0, learn_pct: 80, n_lote: 30 }),
+          data: [['Unidad 1', '100 s'], ['Unidad 2', '80 s'], ['Meta', '50 s']],
+          control: { key: 'n_lote', label: 'Unidad que quieres medir', min: 3, max: 64, step: 1, format: v => `la número ${v}` },
+          predict: {
+            q: 'La segunda unidad tardó 20 s menos que la primera. ¿Cuánto tardará la cuarta?',
+            unit: 'segundos',
+            actual: 'La cuarta tarda 64 s. De la primera a la segunda se ahorraron 20 s; de la segunda a la cuarta, 16.',
           },
-          challengeTitle: 'Reto 3 · Capacidad estándar saludable',
-          challengeText: 'Mejora la ergonomía bajando los <strong>Suplementos OIT (S)</strong> al rango saludable (<strong><code>11% – 15%</code></strong> sin anular las pausas de fatiga) y ajusta <code>T_obs</code> hasta lograr <strong><code>cap_h ≥ 140 pzas/h</code></strong>.',
-          check: st => !!st.changedSupl && st.supl_pct >= 11 && st.supl_pct <= 15 && computeTimes(st).cap_h >= 140,
-          feedback: st => {
-            const m = computeTimes(st);
-            const oitOk = st.supl_pct >= 11 && st.supl_pct <= 15;
-            return `Supl. OIT: ${st.supl_pct}% (${oitOk ? 'rango sano ✓' : 'meta 11%–15%'}) · T_obs = ${st.t_obs} s · Cap = ${m.cap_h.toFixed(1)} pzas/h (meta ≥ 140)`;
-          }
+          goal: 'Halla la primera unidad que tarda 50 s o menos. Puedes pasarte por 2 unidades.',
+          trial: {
+            label: 'Medir esa unidad',
+            max: 5,
+            out: 'Mira tus puntos en la gráfica: la unidad que buscas está entre el último por encima de 50 s y el primero por debajo.',
+            start: 'Elige una unidad y mide cuánto tarda.',
+            run: st => ({ t: unidadDe(st.n_lote), hit: st.n_lote >= 9 && st.n_lote <= 11 }),
+            ok: t => t.hit,
+            text: t => `${unidadLine(t.x)} ${t.t > 50 ? `Todavía le sobran ${f1(t.t - 50)} s: prueba una posterior.` : 'Cumple, pero hay unidades anteriores que también cumplen.'}`,
+            live: st => unidadLine(st.n_lote),
+            after: (st, uiRef) => runCycle(st, uiRef),
+          },
+          explain: {
+            q: 'De la unidad 1 a la 2 se ahorraron 20 s. De la 8 a la 9, apenas 2 s. ¿Por qué?',
+            options: [
+              { t: 'Desde la 8 el equipo ya no mejora más', why: 'Mueve el control: la 16 tarda 41 s y la 32 tarda 32.8 s. Sigue mejorando.' },
+              { t: 'Con el cansancio se pierde lo aprendido', why: 'Si se perdiera, los tiempos subirían. En la gráfica nunca suben.' },
+              { t: 'Se mejora cada vez que se duplica el total', ok: true },
+            ],
+            concept: '<p>Cada vez que se duplica el número de unidades hechas, el tiempo queda en 80% del anterior: 100, 80, 64 y 51.2 s en las unidades 1, 2, 4 y 8. Esto se llama <strong>curva de aprendizaje</strong>:</p><p class="cy-formula">T(N) = T₁ · Lᵏ</p><p>T₁ es el tiempo de la primera, L la tasa (0.80) y k las veces que se duplicó hasta llegar a N.</p>',
+          },
+          apply: [
+            { q: 'La primera instalación de un equipo tomó 60 minutos y la tasa de aprendizaje es de 90%. ¿Cuánto tomará la cuarta?', unit: 'minutos', answer: 48.6, tol: 0.9, hint: 'De 1 a 4 se duplica dos veces: multiplica por 0.90 dos veces.', solution: '60 · 0.90 · 0.90 = 48.6 minutos.' },
+            { q: 'El primer mueble tomó 200 minutos y la tasa de aprendizaje es de 80%. ¿Cuánto tomará el octavo?', unit: 'minutos', answer: 102.4, tol: 2, hint: 'De 1 a 8 se duplica tres veces: 2, 4 y 8.', solution: '200 · 0.80 · 0.80 · 0.80 = 102.4 minutos.' },
+            { q: 'El primer motor tomó 50 horas y la tasa de aprendizaje es de 90%. ¿Cuánto tomará el cuarto?', unit: 'horas', answer: 40.5, tol: 0.8, hint: 'De 1 a 4 se duplica dos veces: multiplica por 0.90 dos veces.', solution: '50 · 0.90 · 0.90 = 40.5 horas.' },
+          ],
         },
         {
-          id: 'l4_wright',
-          title: 'Reto de Curva de Aprendizaje (Wright)',
-          summary: 'Cada vez que duplicas N, el tiempo unitario cae a tasa constante.',
-          body: `
-            <p>En la ley de <strong>Wright</strong> (<code>Y_N = T_1 · N^b</code>), una curva del <code>85%</code> significa que al pasar de <code>N=1→2→4→8→16</code> unidades acumuladas, cada duplicación multiplica el tiempo por <code>0.85</code>.</p>
-          `,
-          buttonLabel: 'Cargar inicio de lote (L = 90%, N = 4)',
-          apply: (st, uiRef) => {
-            st.learn_pct = 90;
-            st.n_lote = 4;
-            st.userInteracted = true;
-            if (uiRef) uiRef.flash('Inicio de lote: L = 90%, N = 4 (Y_4 = 81.0% de T_1)');
+          id: 'c05_pedido',
+          title: '¿Cómo cumplir el pedido?',
+          story: '<p>Piden <strong>1,000 piezas</strong> para un turno de 8 horas. Hoy cada una lleva 30 s de trabajo más 20% de pausas, y salen 800. Puedes quitar segundos al método, o hacer el puesto menos cansado para necesitar menos pausas. En ambos, <strong>cada mejora adicional cuesta más que la anterior</strong>.</p>',
+          setup: st => loadCase(st, { t_obs: 30, supl_pct: 20 }),
+          data: [['Pedido', '1,000 piezas'], ['Turno', '8 horas'], ['Presupuesto', '$1,350']],
+          control: [
+            { key: 'mejM', label: 'Método', min: 0, max: 8, step: 0.5, format: v => `${v} s menos · $${fmtInt(costoMetodo(v))}` },
+            { key: 'mejP', label: 'Pausas', min: 0, max: 10, step: 1, format: v => `${20 - v}% · $${fmtInt(costoPuesto(v))}` },
+          ],
+          predict: {
+            q: '¿Dónde pondrías el presupuesto para llegar a 1,000 piezas?',
+            options: ['Todo en el método', 'Repartido entre los dos', 'Todo en el puesto'],
+            actual: 'Repartido. Con $1,350 solo en método salen 979 piezas, y con el puesto al máximo salen 872.',
           },
-          challengeTitle: 'Reto 4 · Acelera el lote por repetición',
-          challengeText: 'Experimenta ajustando la tasa de aprendizaje <code>L</code> y duplica el lote acumulado <code>N</code> hasta comprobar que el tiempo de la unidad <code>N</code> cae a <code>≤ 60%</code> de <code>T_1</code>.',
-          check: st => st.n_lote >= 2 && computeTimes(st).pct_of_T1 <= 60,
-          feedback: st => {
-            const m = computeTimes(st);
-            return `Curva L = ${st.learn_pct}% · N = ${st.n_lote} · Y_N/T_1 = ${m.pct_of_T1.toFixed(1)}% (meta ≤ 60%)`;
-          }
+          goal: 'Llega a 1,000 piezas en el turno sin gastar más de $1,350.',
+          trial: {
+            label: 'Simular el turno',
+            max: 6,
+            out: 'Fíjate en cuánto cuesta el último segundo que quitas y cuánto cuesta el último punto de pausas.',
+            start: 'Combina las dos mejoras y simula el turno.',
+            run: st => { const o = turnoDe(st.mejM, st.mejP); return { ...o, hit: o.piezas >= PEDIDO && o.costo <= FONDOS }; },
+            ok: t => t.hit,
+            text: t => `${turnoLine(t.v.mejM, t.v.mejP)} ${[t.piezas < PEDIDO ? `Faltan ${PEDIDO - t.piezas} piezas.` : '', t.costo > FONDOS ? `Te pasas del presupuesto por $${fmtInt(t.costo - FONDOS)}.` : ''].filter(Boolean).join(' ')}`,
+            live: st => turnoLine(st.mejM, st.mejP),
+            after: (st, uiRef) => runCycle(st, uiRef),
+          },
+          explain: {
+            q: '¿Por qué repartir el dinero rinde más que ponerlo todo en el método?',
+            options: [
+              { t: 'Los últimos segundos salen muy caros', ok: true },
+              { t: 'El método ya no se puede mejorar más', why: 'El control llega hasta 8 s menos. Mira cuánto cuesta pasar de 5 a 6 y de 7 a 8.' },
+              { t: 'Las pausas pesan más que el trabajo', why: 'Es al revés: hoy son 30 s de trabajo y 6 s de pausas por pieza. Compara lo que cuesta cada mejora.' },
+            ],
+            concept: '<p>Las piezas del turno salen de dividir el tiempo disponible entre el tiempo estándar:</p><p class="cy-formula">piezas = turno / (Tn · (1 + S))</p><p>Tn es el tiempo normal y S el suplemento. Cuando cada mejora cuesta más que la anterior, conviene pagar la que en ese momento da más piezas por peso, y eso suele llevar a repartir. Quitar pausas sin mejorar el puesto no cuenta: el cansancio sigue ahí.</p>',
+          },
+          apply: [
+            { q: 'Piden 400 sillas en un turno de 28,800 s. Los suplementos son de 20%. ¿Qué tiempo normal por silla se necesita como máximo?', unit: 'segundos', answer: 60, tol: 1, hint: 'Calcula cuántos segundos hay por silla y quítale las pausas dividiendo entre 1.20.', solution: '28,800 / 400 = 72 s por silla, y 72 / 1.20 = 60 s.' },
+            { q: 'Piden 600 lámparas en un turno de 27,000 s. Los suplementos son de 12.5%. ¿Qué tiempo normal por lámpara se necesita como máximo?', unit: 'segundos', answer: 40, tol: 0.8, hint: 'Calcula cuántos segundos hay por lámpara y divide entre 1.125.', solution: '27,000 / 600 = 45 s por lámpara, y 45 / 1.125 = 40 s.' },
+            { q: 'Piden 480 kits en un turno de 21,600 s. Los suplementos son de 25%. ¿Qué tiempo normal por kit se necesita como máximo?', unit: 'segundos', answer: 36, tol: 0.7, hint: 'Calcula cuántos segundos hay por kit y divide entre 1.25.', solution: '21,600 / 480 = 45 s por kit, y 45 / 1.25 = 36 s.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c05_ritmo_justo', name: 'Tiempo normal', formula: 'Tn = To · R', note: 'Lo observado, llevado a ritmo normal.' },
+            { id: 'c05_pausas', name: 'Tiempo estándar', formula: 'Te = Tn · (1 + S)', note: 'Suma las pausas necesarias. Piezas por hora: 3,600 / Te.' },
+            { id: 'c05_aprendizaje', name: 'Curva de aprendizaje', formula: 'T(N) = T₁ · Lᵏ', note: 'k es cuántas veces se duplicó el total hasta la unidad N.' },
+            { id: 'c05_pedido', name: 'Piezas del turno', formula: 'piezas = turno / Te', note: 'Bajan Te tanto el método como un puesto menos cansado.' },
+          ]);
+        }
         const m = computeTimes(st);
         return `
           <div class="formula-box">
@@ -1195,6 +1408,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const m = computeTimes(st);
         const paceTxt = st.ritmo_pct >= 100
           ? `El ritmo <strong>${st.ritmo_pct}%</strong> normaliza ${m.T_obs.toFixed(1)} s → <strong>${m.T_normal.toFixed(1)} s</strong>`
@@ -1204,6 +1418,7 @@
       },
 
       extraHTML: st => {
+        if (isGuided(st)) return guidedChart(st);
         const m = computeTimes(st);
         const maxScale = Math.max(32, Math.max(m.T_obs, m.T_normal, m.T_est) * 1.08);
         const barX0 = 22;
@@ -1378,98 +1593,74 @@
 
       quiz: [
         {
-          id: 'q1_ritmo',
-          q: 'Un operario experimentado completa una tarea en T_obs = 20 s mientras trabaja con una valoración de ritmo de R = 120%. ¿Cuál es su tiempo normal T_normal y por qué?',
-          options: [
-            '16.7 s, porque al ser rápido el estándar exige aún menos tiempo.',
-            '24.0 s, porque normalizar al 100% aumenta el tiempo observado sin castigar su destreza.',
-            '20.0 s, porque el cronómetro ya midió el tiempo real sin necesidad de ajuste.'
-          ],
+          id: 'c05_q1_dos_analistas',
+          q: 'Dos analistas cronometran el mismo trabajo. Uno mide a una persona rápida y el otro a una lenta. Si los dos valoran bien el ritmo, ¿qué obtienen?',
+          options: ['Un tiempo normal menor con la persona rápida', 'El mismo tiempo normal en los dos casos', 'Un tiempo normal mayor con la persona rápida'],
           answer: 1,
-          explain: 'Valorar el ritmo normaliza el desempeño al 100%. Como 120% es más rápido que el ritmo normal, T_normal = T_obs × (120/100) = 24.0 s, otorgando un estándar justo que un operario promedio puede sostener.'
+          explain: 'El ritmo corrige la diferencia: el tiempo corto se multiplica por más de 100% y el largo por menos. El tiempo normal describe el trabajo, no a la persona.',
         },
         {
-          id: 'q2_suplementos',
-          q: 'Si el tiempo normal es T_normal = 25.0 s y la OIT asigna 5% por necesidades personales más 15% por fatiga y atención (S = 20% total), ¿cuál es el tiempo estándar y la capacidad horaria?',
-          options: [
-            'T_est = 30.0 s y Capacidad = 120 pzas/h.',
-            'T_est = 26.25 s y Capacidad = 137 pzas/h.',
-            'T_est = 20.0 s y Capacidad = 180 pzas/h.'
-          ],
+          id: 'c05_q2_calor',
+          q: 'Un puesto pasa a una zona calurosa y sus suplementos suben de 10% a 25%. El tiempo normal no cambia. ¿Qué pasa con las piezas por hora que se pueden pedir?',
+          options: ['Bajan cerca de 12%', 'Bajan exactamente 15%', 'Siguen iguales'],
           answer: 0,
-          explain: 'Los suplementos OIT se suman juntos: T_est = T_normal × (1 + 0.20) = 25.0 × 1.20 = 30.0 s. En una hora (3600 s), la estación produce 3600 / 30.0 = 120 pzas/h.'
+          explain: 'El tiempo estándar pasa de 1.10 a 1.25 veces el normal. Las piezas por hora quedan en 1.10 / 1.25 = 88% de lo que eran.',
         },
         {
-          id: 'q3_wright',
-          q: 'En una estación con curva de aprendizaje de Wright del 80% y tiempo inicial T_1 = 30.0 s, ¿qué tiempo tomará ensamblar la unidad N = 4?',
-          options: [
-            '24.0 s, porque la mejora aplica solo una vez desde la unidad inicial.',
-            '19.2 s, porque la reducción del 20% se multiplica en cada duplicación acumulada (N = 2 y N = 4).',
-            '15.0 s, porque el tiempo desciende de forma lineal hasta llegar a cero.'
-          ],
-          answer: 1,
-          explain: 'La ley de Wright multiplica el tiempo por la tasa de aprendizaje cada vez que N se duplica: N=1 → 30.0 s; N=2 → 30.0 × 0.80 = 24.0 s; N=4 → 24.0 × 0.80 = 19.2 s.'
+          id: 'c05_q3_quinientas',
+          q: 'Una línea ya hizo 500 unidades y su tasa de aprendizaje es de 80%. ¿Cuánto bajará el tiempo por unidad al llegar a la 1,000?',
+          options: ['Casi nada, porque ya aprendieron', 'Cerca de la mitad', 'Cerca de 20%'],
+          answer: 2,
+          explain: 'De 500 a 1,000 el total se duplica una vez, así que el tiempo queda en 80%. Para bajar otro 20% habría que llegar a 2,000.',
         },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Bandeja de piezas (Tomar)',
-          role: 'Contiene las piezas sin ensamblar y el recipiente de tornillos al alcance izquierdo; corresponde al Elemento 1 (20%).',
-          focus: (st, uiRef) => {
-            const m = computeTimes(st);
-            st.fixedElem = 0;
-            st.activeElem = 0;
+          name: 'Bandeja de piezas',
+          role: 'Guarda las piezas sin armar y, al lado, los tornillos. Aquí empieza cada ciclo: tomar la pieza.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(30, 35);
-            uiRef.flash(`Tomar (20%): ${(m.T_obs * 0.20).toFixed(1)} s obs.`);
+            uiRef.flash('Tomar la pieza: 20% del ciclo');
           }
         },
         {
           badge: '02',
-          name: 'Prensa fixture',
-          role: 'Centra la pieza y la bloquea con su mordaza; en Rayos X muestra el pistón neumático bajo la mesa que la acciona.',
-          focus: (st, uiRef) => {
-            st.fixedElem = 1;
-            st.activeElem = 1;
+          name: 'Prensa',
+          role: 'Centra la pieza y la sujeta. Un cilindro de aire bajo la mesa cierra la mordaza.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(45, 34);
             uiRef.setXR(true);
-            uiRef.flash('Posicionar (25%): pistón neumático cierra la mordaza');
+            uiRef.flash('Posicionar la pieza: 25% del ciclo');
           }
         },
         {
           badge: '03',
-          name: 'Balanceador y atornillador',
-          role: 'Suspende el atornillador neumático sin peso en mano; en Rayos X revela el resorte espiral del tambor y el motor rotativo de aire.',
-          focus: (st, uiRef) => {
-            st.fixedElem = 2;
-            st.activeElem = 2;
+          name: 'Atornillador colgante',
+          role: 'Cuelga de un resorte para que la persona no cargue su peso. Menos esfuerzo significa menos pausas para descansar.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(52, 30);
             uiRef.setXR(true);
-            uiRef.flash('Atornillar (35%): motor rotativo neumático en acción');
+            uiRef.flash('Atornillar: 35% del ciclo');
           }
         },
         {
           badge: '04',
-          name: 'Cronómetro / sensor óptico',
-          role: 'Registra el tiempo por elemento y cuenta cada unidad terminada cuando cruza el haz óptico hacia la tarima.',
-          focus: (st, uiRef) => {
-            const m = computeTimes(st);
-            st.fixedElem = 3;
-            st.activeElem = 3;
+          name: 'Cronómetro',
+          role: 'Mide los segundos de cada pieza. El sensor de la salida avisa cuando la pieza terminada pasa hacia la tarima.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(62, 36);
-            uiRef.flash(`Retirar (20%) · T_est = ${m.T_est.toFixed(1)} s (${m.cap_h.toFixed(1)}/h)`);
+            uiRef.flash('Retirar la pieza: 20% del ciclo');
           }
         },
         {
           badge: '05',
-          name: 'Tarima del lote N',
-          role: 'Apila físicamente de 1 a 64 unidades ensambladas para visualizar cómo el tamaño acumulado reduce Y_N por curva de Wright.',
-          focus: (st, uiRef) => {
-            const m = computeTimes(st);
-            st.fixedElem = null;
+          name: 'Tarima',
+          role: 'Recibe las piezas terminadas. La pila crece con la cantidad que se produce o se promete.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(28, 38);
-            uiRef.flash(`Lote N = ${st.n_lote} · Unidad N: ${m.Y_N.toFixed(1)} s (${m.pct_of_T1.toFixed(1)}% de T_1)`);
+            uiRef.flash('Pila de piezas terminadas');
           }
         },
       ],
@@ -1480,7 +1671,7 @@
     if (extraContainer) {
       extraContainer.addEventListener('click', e => {
         const btn = e.target.closest('[data-elem-btn]');
-        if (!btn || !ui) return;
+        if (!btn || !ui || isGuided(ui.st)) return;
         const idx = +btn.dataset.elemBtn;
         cycleAnimId++;
         ui.st.cycleRunning = false;
@@ -1502,22 +1693,22 @@
         const pose = computePose(st);
         return [
           { at: [36, 59, 41],             text: 'BANDEJA',      on: pose.elem === 0 },
-          { at: [76, 60, 24],             text: 'FIXTURE',      on: pose.elem === 1 || pose.elem === 2 },
+          { at: [76, 60, 24],             text: 'PRENSA',       on: pose.elem === 1 || pose.elem === 2 },
           { at: [76, 60, 83],             text: 'BALANCEADOR',  on: pose.elem === 2 },
           { at: [76, 60, pose.toolZ + 9], text: 'ATORNILLADOR', on: pose.elem === 2 },
-          { at: [117, 46, 60],            text: 'CRONÓMETRO',   on: st.cycleRunning || pose.elem === 3 },
-          { at: [151, 60, 14],            text: 'LOTE N',       on: st.n_lote >= 16 },
+          { at: [117.5, 46, 45],          text: 'CRONÓMETRO',   on: st.cycleRunning || pose.elem === 3 },
+          { at: [151, 60, 14],            text: 'TARIMA',       on: false },
         ];
       },
       surface: st => {
         const pose = computePose(st);
         return [
           { at: [36, 59, 45],             text: 'BANDEJA',      on: pose.elem === 0 },
-          { at: [76, 60, 44],             text: 'FIXTURE',      on: pose.elem === 1 },
+          { at: [76, 60, 44],             text: 'PRENSA',       on: pose.elem === 1 },
           { at: [76, 60, 88],             text: 'BALANCEADOR',  on: pose.elem === 2 },
           { at: [76, 60, pose.toolZ + 9], text: 'ATORNILLADOR', on: pose.elem === 2 },
-          { at: [117, 46, 67],            text: 'CRONÓMETRO',   on: st.cycleRunning || pose.elem === 3 },
-          { at: [151, 60, 18],            text: 'LOTE N',       on: st.n_lote >= 16 },
+          { at: [117.5, 46, 45],          text: 'CRONÓMETRO',   on: st.cycleRunning || pose.elem === 3 },
+          { at: [151, 60, 18],            text: 'TARIMA',       on: false },
         ];
       },
     });
@@ -1535,11 +1726,40 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const m = computeTimes(st);
         return `T_est=${m.T_est.toFixed(1)}s · Cap=${m.cap_h.toFixed(1)} pzas/h · N=${m.nLote} · Y_N=${m.Y_N.toFixed(1)}s`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const { step, last, reveal } = st.cy;
+          const small = true;
+          if (step === 0) {
+            const r = reveal ? st.ritmo_pct : last && last.x;
+            return [
+              { label: r ? `Meta con ritmo de ${r}%` : 'Meta por pieza', value: r ? `${f1(metaDe(r))} s` : '—' },
+              { label: 'Ana tardó', value: '20 s', small },
+            ];
+          }
+          if (step === 1) {
+            const v = reveal ? st.meta_h : last && last.x;
+            const h = v ? horaDe(v) : null;
+            return [
+              { label: h ? `${v} piezas piden` : 'Minutos que pide la meta', value: h ? `${f1(h.total)} min` : '—' },
+              { label: 'De ellos, pausas', value: h ? `${f1(h.rest)} min` : '—', small },
+            ];
+          }
+          if (step === 2) {
+            const n = reveal ? st.n_lote : last && last.x;
+            return [{ label: n ? `Unidad ${n}` : 'Tiempo medido', value: n ? `${f1(unidadDe(n))} s` : '—' }];
+          }
+          const o = reveal ? turnoDe(st.mejM, st.mejP) : last ? turnoDe(last.v.mejM, last.v.mejP) : turnoDe(0, 0);
+          return [
+            { label: last || reveal ? 'Piezas en el turno' : 'Hoy, piezas en el turno', value: fmtInt(o.piezas) },
+            { label: 'Gasto', value: `$${fmtInt(o.costo)}`, small },
+          ];
+        }
         const m = computeTimes(st);
         return [
           { label: 'TIEMPO ESTÁNDAR', value: `${m.T_est.toFixed(1)} s` },
@@ -1663,9 +1883,10 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
-      const m = computeTimes(st);
-      return `Rayos X activo: resorte espiral en el balanceador, motor rotativo y conducto de aire en el atornillador, pistón neumático bajo el fixture y sensor óptico de conteo (T_est = ${m.T_est.toFixed(1)} s · Y_${m.nLote} = ${m.Y_N.toFixed(1)} s).`;
+      return 'Rayos X: se ven el resorte del balanceador, el motor de aire del atornillador y el pistón que cierra la prensa.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui);
 
     if (window.__lab) window.__lab.sync();
   })();
