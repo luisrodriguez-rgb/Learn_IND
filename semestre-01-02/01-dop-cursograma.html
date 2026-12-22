@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DOP y Cursograma de Procesos (Norma ASME) — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .asme-card-head {
       display: flex;
@@ -296,6 +297,13 @@
       font-weight: 600;
       color: var(--ink);
     }
+    .cy-rows { display: grid; gap: 7px; }
+    .cy-rows .va-row { grid-template-columns: 88px 1fr 118px; }
+    .cy-rows .va-row-lbl { text-transform: none; font-size: 11.5px; color: var(--ink); }
+    .cy-rows .va-row-stat { font-size: 11.5px; }
+    .cy-rows .va-bar-track { height: 16px; }
+    .cy-rows .is-unknown { border-style: dashed; background: transparent; }
+    .cy-rows .is-unknown + .va-row-stat { font-weight: 500; color: #5d6672; }
     .dot-swatch {
       display: inline-block;
       width: 9px;
@@ -353,6 +361,7 @@
 
 <script src="../shared/iso-core.js"></script>
 <script src="../shared/lab-shell.js"></script>
+<script src="../shared/lab-cycle.js"></script>
 <script>
 (() => {
   /* =====================================================================
@@ -430,6 +439,33 @@
     [0, 1, 2].map(k => Math.max(...pts.map(p => p[k])) + pad),
   ];
 
+  /* ---------- Casos de los pasos guiados (shared/lab-cycle.js) ----------
+     El estudiante solo mueve su decisión; los demás tiempos salen de aquí. */
+  const { guided: isGuided } = LabCycle;
+  const BASE_CASE = { t_alm: 16, t_trans: 14, t_op: 18, t_dem: 28, t_insp: 8, dist_m: 18, cut: null };
+  const FAR_CASE = { ...BASE_CASE, t_trans: 24, dist_m: 30 };
+  const TODAY = [BASE_CASE, BASE_CASE, FAR_CASE, FAR_CASE];
+  const BELT_SPEED = 1.25; // m/s
+
+  function liveCase(st) {
+    if (!isGuided(st)) return st;
+    const c = Object.create(st);
+    if (st.cy.step === 0 && st.cut) {
+      c[st.cut] = BASE_CASE[st.cut] / 2;
+      if (st.cut === 't_trans') c.dist_m = BASE_CASE.dist_m / 2;
+    }
+    if (st.cy.step >= 2) c.t_trans = st.dist_m / BELT_SPEED;
+    return c;
+  }
+  const caseWith = (st, v) => liveCase(Object.assign(Object.create(st), v));
+  // Lo que ya se puede mostrar: la última prueba, o el caso actual cuando el paso está resuelto
+  function seenCase(st) {
+    const { step, reveal, last } = st.cy;
+    return reveal ? liveCase(st) : caseWith(st, last ? last.v : TODAY[step]);
+  }
+  const n1 = v => (Math.round(v * 10) / 10).toString();
+  const money = v => '$' + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
   function calcMetrics(st) {
     const tOp = +st.t_op || 0;
     const tInsp = +st.t_insp || 0;
@@ -504,21 +540,6 @@
     const i = Math.min(3, Math.floor(p));
     const t = p - i;
     return lerpVal(lay.stops[i], lay.stops[i + 1], t);
-  }
-
-  function markVisited(st, idx) {
-    if (!Array.isArray(st.visited)) st.visited = [true, false, false, false, false];
-    st.visited[idx] = true;
-    st.visitedMask = st.visited.reduce((acc, v, i) => acc | (v ? (1 << i) : 0), 0);
-  }
-
-  function visitedCount(st) {
-    return Array.isArray(st.visited) ? st.visited.filter(Boolean).length : 1;
-  }
-
-  function visitedLabels(st) {
-    if (!Array.isArray(st.visited)) return '▽';
-    return STATIONS.filter((s, i) => st.visited[i]).map(s => s.sym).join(' ');
   }
 
   /* ---------- Primitivas 3D auxiliares (sin colisionar con iso-core.js) ---------- */
@@ -1284,7 +1305,7 @@
     mech: () => '',
     inside: st => {
       if (st.station == null) return [];
-      const lay = calcLayout(st);
+      const lay = calcLayout(liveCase(st));
       const xMot = (lay.x1_0 + lay.x1_1) / 2;
       return [
         { at: [(lay.x0_0 + lay.x0_1) / 2, CY, 44], text: 'ALMACÉN ▽',       on: st.station === 0 },
@@ -1293,24 +1314,24 @@
         { at: [lay.x2c, CY, 46],                  text: 'CILINDRO ○',       on: st.station === 2 },
         { at: [(lay.x3_0 + lay.x3_1) / 2, CY, 25],text: 'ZONA DEMORA D',    on: st.station === 3 },
         { at: [lay.x4_0 + 8, CY, 49],             text: 'SENSOR ÓPTICO □',  on: st.station === 4 },
-        { at: [102, 20, 32],                      text: 'TABLERO PLC',      on: !!st.running || st.station === 1 || st.station === 2 || st.station === 4 },
+        ...(isGuided(st) ? [] : [{ at: [102, 20, 32], text: 'TABLERO PLC', on: !!st.running || st.station === 1 || st.station === 2 || st.station === 4 }]),
       ];
     },
     surface: st => {
       if (st.station == null) return [];
-      const lay = calcLayout(st);
+      const lay = calcLayout(liveCase(st));
       return [
         { at: [(lay.x0_0 + lay.x0_1) / 2, CY, 56], text: 'ALMACÉN ▽',       on: st.station === 0 },
         { at: [(lay.x1_0 + lay.x1_1) / 2, CY, 23], text: 'BANDA →',          on: st.station === 1 },
         { at: [lay.x2c, CY, 68],                   text: 'PRENSA ○',         on: st.station === 2 },
         { at: [(lay.x3_0 + lay.x3_1) / 2, CY, 25], text: 'ZONA DEMORA D',    on: st.station === 3 },
         { at: [lay.x4_0 + 8, CY, 54],              text: 'INSPECCIÓN □',     on: st.station === 4 },
-        { at: [102, 20, 44],                       text: 'TABLERO PLC',      on: !!st.running },
+        ...(isGuided(st) ? [] : [{ at: [102, 20, 44], text: 'TABLERO PLC', on: !!st.running }]),
       ];
     },
   };
 
-  const sceneFn = xrWrap(buildRawScene, XR_SPEC);
+  const sceneFn = xrWrap((st, palM) => buildRawScene(liveCase(st), palM), XR_SPEC);
 
   /* ---------- Animación del proceso físico ---------- */
   function goToStation(st, targetIdx, uiObj, msgText) {
@@ -1318,7 +1339,6 @@
     const animKey = ++st.animId;
     st.running = false;
     st.station = idx;
-    markVisited(st, idx);
 
     const startPos = st.pos || 0;
     const endPos = idx;
@@ -1357,16 +1377,16 @@
   }
 
   function runFullCycle(st, uiObj) {
+    const shown = isGuided(st) ? seenCase(st) : st; // en los pasos, la pieza recorre el último caso probado
     const animKey = ++st.animId;
     st.running = true;
     st.processed = false;
     st.pressDrop = 0;
     st.pos = 0;
     st.station = 0;
-    markVisited(st, 0);
-    uiObj.flash('Iniciando ciclo completo ASME: ▽ → → → ○ → D → □');
+    uiObj.flash(isGuided(st) ? 'Una pieza recorre la línea' : 'Iniciando ciclo completo ASME: ▽ → → → ○ → D → □');
 
-    const mCycle = calcMetrics(st);
+    const mCycle = calcMetrics(shown);
     const f0 = Math.max(0.05, mCycle.tAlm / mCycle.total);
     const f1 = Math.max(0.05, mCycle.tTrans / mCycle.total);
     const f2 = Math.max(0.08, mCycle.tOp / mCycle.total);
@@ -1393,27 +1413,23 @@
         st.pos = 0;
       } else if (p < c1) {
         st.station = 1;
-        markVisited(st, 1);
         const k = (p - c0) / Math.max(0.01, c1 - c0);
         st.pos = lerpVal(0, 2, ease(k));
-        st.beltPhase = (st.beltPhase || 0) + dt * 2.4 * clampVal(14 / Math.max(2, st.t_trans), 0.5, 2.4);
+        st.beltPhase = (st.beltPhase || 0) + dt * 2.4 * clampVal(14 / Math.max(2, shown.t_trans), 0.5, 2.4);
       } else if (p < c2) {
         st.station = 2;
-        markVisited(st, 2);
         st.pos = 2;
         const k = (p - c1) / Math.max(0.01, c2 - c1);
         st.pressDrop = Math.sin(k * Math.PI);
         if (k > 0.5) st.processed = true;
       } else if (p < c3) {
         st.station = 3;
-        markVisited(st, 3);
         st.pressDrop = 0;
         st.processed = true;
         const k = (p - c2) / Math.max(0.01, c3 - c2);
         st.pos = lerpVal(2, 3, ease(Math.min(1, k * 1.4)));
       } else {
         st.station = 4;
-        markVisited(st, 4);
         st.processed = true;
         const k = (p - c3) / Math.max(0.01, 1 - c3);
         st.pos = lerpVal(3, 4, ease(Math.min(1, k * 1.4)));
@@ -1425,7 +1441,7 @@
         st.station = 4;
         st.pressDrop = 0;
         st.running = false;
-        uiObj.flash('Ciclo completo terminado · Pieza verificada en □');
+        if (!isGuided(st)) uiObj.flash('Ciclo completo terminado · Pieza verificada en □');
       }
 
       // Solo reconstruye paneles/DOM cuando cambia de estación, cambia estado procesado o termina
@@ -1468,7 +1484,92 @@
     </span>`;
   }
 
+  /* ---------- Gráficas de los pasos guiados: solo lo que ya se probó ---------- */
+  const ACTIVITIES = [['t_alm', 'Almacén'], ['t_trans', 'Traslado'], ['t_op', 'Prensa'], ['t_dem', 'Espera'], ['t_insp', 'Inspección']];
+  const GREEN = '#3d7a5a', RED = '#c75b46';
+  const pctTxt = m => `${m.vaPct.toFixed(1)}%`;
+
+  // Barras horizontales: filas [{ name, segs: [[segundos, clase]], text }]; sin segs = todavía sin medir
+  const barRows = (rows, max) => `<div class="cy-rows">${rows.map(r => `
+    <div class="va-row"><span class="va-row-lbl">${r.name}</span>
+      <div class="va-bar-track ${r.segs ? '' : 'is-unknown'}">${(r.segs || []).map(([v, c]) => `<div class="va-bar-seg-${c}" style="width:${(v / max * 100).toFixed(1)}%"></div>`).join('')}</div>
+      <span class="va-row-stat">${r.text}</span></div>`).join('')}</div>`;
+  const barLegend = `<div class="va-bar-legend" style="margin-top:9px"><span><i class="dot-swatch" style="background:${GREEN}"></i>transforma la pieza</span><span><i class="dot-swatch" style="background:${RED}"></i>no la transforma</span></div>`;
+
+  function guidedChart(st) {
+    const { step, trials, reveal } = st.cy;
+    const now = calcMetrics(liveCase(st));
+    if (step === 0) {
+      const rows = ACTIVITIES.map(([k, name]) => {
+        const known = reveal || trials.some(t => t.v.cut === k);
+        const sec = reveal && st.cut === k ? BASE_CASE[k] / 2 : BASE_CASE[k];
+        return known
+          ? { name, segs: [[sec, k === 't_op' ? 'va' : 'nva']], text: sec === BASE_CASE[k] ? `${sec} s` : `${BASE_CASE[k]} → ${sec} s` }
+          : { name, text: 'sin medir' };
+      });
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Segundos de cada actividad</span></div>${barRows(rows, 30)}${reveal ? barLegend : ''}`;
+    }
+    if (step === 1 && reveal) {
+      const row = (name, op) => ({ name, segs: [[op, 'va'], [66, 'nva']], text: `${op + 66} s · ${(op / (op + 66) * 100).toFixed(1)}%` });
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Tiempo de una pieza, antes y ahora</span></div>${barRows([row('Antes', 18), row('Ahora', st.t_op)], 110)}${barLegend}`;
+    }
+    const seen = trials.map(t => ({ t, m: calcMetrics(caseWith(st, t.v)) }));
+    if (step === 1) {
+      return LabCycle.chart({
+        title: 'Parte del tiempo que transforma la pieza',
+        x: { min: 8, max: 42, ticks: [10, 20, 30, 40], label: 'segundos de prensa' },
+        y: { min: 0, max: 50, ticks: [0, 25, 50], fmt: v => v + '%' },
+        bands: [{ y0: 35, y1: 50, color: '#0d6e52', text: 'meta: 35% o más' }],
+        dots: [{ x: 18, y: BASE_VA_PCT, color: '#231e16', text: 'hoy' },
+          ...seen.map((s, i) => ({ x: s.m.tOp, y: s.m.vaPct, color: GREEN, strong: i === seen.length - 1, text: pctTxt(s.m) }))],
+      });
+    }
+    if (step === 2) {
+      return LabCycle.chart({
+        title: 'Segundos que tarda una pieza según la distancia',
+        x: { min: 0, max: 34, ticks: [0, 10, 20, 30], label: 'metros entre máquinas' },
+        y: reveal ? { min: 0, max: 120, ticks: [0, 40, 80, 120], fmt: v => v + ' s' } : { min: 60, max: 105, ticks: [60, 80, 100], fmt: v => v + ' s' },
+        bands: reveal
+          ? [{ y0: 0, y1: 70, color: RED, text: 'las otras cuatro actividades: 70 s' }, { y0: 70, y1: 82, color: '#0d6e52', text: 'meta' }]
+          : [{ y0: 60, y1: 82, color: '#0d6e52', text: 'meta: 82 s o menos' }],
+        series: reveal ? [{ color: '#231e16', points: [[4, 73.2], [30, 94]] }] : [],
+                dots: [{ x: 30, y: 94, color: '#231e16', text: 'hoy' },
+          ...(reveal ? [{ x: st.dist_m, y: now.total, color: '#f4b829', strong: true, text: `${n1(now.total)} s` }]
+            : seen.map((s, i) => ({ x: s.t.v.dist_m, y: s.m.total, color: '#c75b46', strong: i === seen.length - 1, text: `${n1(s.m.total)} s` })))],
+      });
+    }
+    return LabCycle.chart({
+      title: 'Gasto y resultado de cada plan probado',
+      x: { min: 0, max: 8500, ticks: [[0, '$0'], [2000, '$2,000'], [4000, '$4,000'], [6000, '$6,000'], [8000, '$8,000']], label: LabCycle.narrow() ? '' : 'gasto' },
+      y: { min: 10, max: 40, ticks: [10, 20, 30, 40], fmt: v => v + '%' },
+      bands: [{ y0: 30, y1: 40, color: '#0d6e52', text: 'meta: 30% o más' }],
+      vline: [{ at: 5200, color: '#a63228', text: 'presupuesto' }],
+      dots: [{ x: 0, y: 18 / 94 * 100, color: '#231e16', text: 'hoy' },
+        ...(reveal ? [{ x: planCost(st), y: now.vaPct, color: '#f4b829', strong: true, text: pctTxt(now) }]
+          : seen.map((s, i) => ({ x: planCost(s.t.v), y: s.m.vaPct, color: GREEN, strong: i === seen.length - 1, text: pctTxt(s.m) })))],
+    });
+  }
+
+  /* ---------- Frases de resultado de los pasos guiados ---------- */
+  const moveCost = v => (30 - v.dist_m) * 200;
+  const planCost = v => moveCost(v) + (28 - v.t_dem) * 100;
+  const cutLine = cut => {
+    const half = BASE_CASE[cut] / 2;
+    const name = { t_alm: 'El almacén', t_trans: 'El traslado', t_dem: 'La espera', t_insp: 'La inspección' }[cut];
+    return `<strong>${name}</strong> tomaba ${BASE_CASE[cut]} s. Con la mitad, la pieza sale en <strong>${BASE_TOTAL - half} s</strong> en vez de ${BASE_TOTAL}: ahorra ${half} s.`;
+  };
+  const pressLine = (op, full) => {
+    const m = op / (op + 66) * 100;
+    return `Con la prensa en <strong>${op} s</strong>, el <strong>${m.toFixed(1)}%</strong> del tiempo transforma la pieza.${full ? ` La pieza tarda <strong>${op + 66} s</strong> en salir${op === 18 ? ', igual que antes' : `, ${Math.abs(op - 18)} s ${op > 18 ? 'más' : 'menos'} que antes`}.` : ''}`;
+  };
+  const distLine = d => `Con <strong>${d} m</strong>, el traslado toma ${n1(d / BELT_SPEED)} s y la pieza sale en <strong>${n1(70 + d / BELT_SPEED)} s</strong>. Mover las máquinas cuesta <strong>${money(moveCost({ dist_m: d }))}</strong>.`;
+  const planLine = (st, v) => {
+    const m = calcMetrics(caseWith(st, v));
+    return `Espera de <strong>${v.t_dem} s</strong> y recorrido de <strong>${v.dist_m} m</strong>: la pieza sale en ${n1(m.total)} s, el <strong>${pctTxt(m)}</strong> la transforma y el cambio cuesta <strong>${money(planCost(v))}</strong>.`;
+  };
+
   function buildExtraHTML(st) {
+    if (isGuided(st)) return guidedChart(st);
     const m = calcMetrics(st);
     const cur = STATIONS[st.station || 0];
     const domNva = getDominantNVA(st);
@@ -1552,6 +1653,7 @@
   }
 
   function buildInsightHTML(st) {
+    if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
     const m = calcMetrics(st);
     const idx = st.station || 0;
     const domNva = getDominantNVA(st);
@@ -1578,7 +1680,15 @@
     return `${actDesc} ${domTxt}`;
   }
 
-  function buildFormulaHTML(st) {
+  function buildFormulaHTML(st, cycle) {
+    if (isGuided(st)) {
+      return LabCycle.formulas(cycle, [
+        { id: 'c01_tiempo', name: 'Porcentaje de valor agregado', formula: '%VA = T_operación / T_total · 100', note: 'Qué parte del tiempo transforma la pieza.' },
+        { id: 'c01_prensa', name: 'Tiempo total', formula: 'T_total = T_operación + T_resto', note: 'El porcentaje solo se entiende junto a este tiempo.' },
+        { id: 'c01_distancia', name: 'Tiempo de traslado', formula: 'T_traslado = distancia / velocidad', note: 'Acercar las máquinas solo recorta esta parte.' },
+        { id: 'c01_rediseno', name: 'Costo de ahorrar un segundo', formula: 'costo por segundo = costo / segundos ahorrados', note: 'Sirve para comparar dos mejoras distintas.' },
+      ]);
+    }
     const m = calcMetrics(st);
     return `
       <div class="formula-box">
@@ -1640,17 +1750,18 @@
     semester: 'Semestre 1–2 · Cómo funciona un proceso físico',
     stepLabel: 'Pieza 1 de 3',
     title: 'DOP y Cursograma de Procesos (Norma ASME)',
-    subtitle: 'Distingue qué actividad agrega valor real y dónde se esconde el desperdicio en una línea física.',
-    intuition: 'Un Diagrama de Operaciones (DOP) solo registra ○ Operación y □ Inspección. El Cursograma Analítico añade ▽ Almacenamiento, → Transporte y D Demora para desenmascarar el tiempo en que la pieza solo viaja o espera sin transformarse.',
+    subtitle: 'Sigue una pieza por la línea y descubre en qué se va su tiempo.',
+    cycle: true,
+    cycleActs: ['st0', 'st1', 'st2', 'st3', 'st4'],
     prev: null,
     next: { label: 'Pieza 2 · Metrología', href: '02-metrologia-tolerancias.html' },
     getUI: () => ui,
 
     params: [
-      { key: 't_op',    label: 'Operación ○ (Prensa VA)',       min: 5,  max: 40, step: 1, unit: 's', onChange: st => { st.touchedOpInsp = true; } },
-      { key: 't_insp',  label: 'Inspección □ (Sensor óptico)',  min: 2,  max: 20, step: 1, unit: 's', onChange: st => { st.touchedOpInsp = true; } },
+      { key: 't_op',    label: 'Operación ○ (Prensa VA)',       min: 5,  max: 40, step: 1, unit: 's' },
+      { key: 't_insp',  label: 'Inspección □ (Sensor óptico)',  min: 2,  max: 20, step: 1, unit: 's' },
       { key: 't_trans', label: 'Transporte → (Banda 1.25 m/s)',  min: 2,  max: 30, step: 1, unit: 's', onChange: (st, _u, val) => { st.dist_m = clampVal(Math.round(val * 1.25), 2, 40); } },
-      { key: 't_dem',   label: 'Demora D (Cola WIP)',           min: 0,  max: 60, step: 1, unit: 's', onChange: (st, _u, val) => { if (val >= 38 && calcMetrics(st).vaPct < 25) st.sawBottleneck = true; } },
+      { key: 't_dem',   label: 'Demora D (Cola WIP)',           min: 0,  max: 60, step: 1, unit: 's' },
       { key: 't_alm',   label: 'Almacenamiento ▽ (Rack)',       min: 2,  max: 40, step: 1, unit: 's' },
       { key: 'dist_m',  label: 'Distancia de recorrido (→)',     min: 2,  max: 40, step: 1, unit: 'm', onChange: (st, _u, val) => { st.t_trans = clampVal(Math.round(val / 1.25), 2, 30); } },
     ],
@@ -1661,124 +1772,202 @@
 
     quiz: [
       {
-        id: 'q1_asme_simbolos',
-        q: 'En un Cursograma de Procesos bajo norma ASME, ¿qué símbolo representa una espera no programada de piezas en cola entre dos máquinas?',
-        options: [
-          '○ (Círculo): cambio físico intencional en la pieza',
-          'D (Semielipse): demora o detención temporal en el flujo',
-          '□ (Cuadrado): verificación dimensional o de calidad',
-          '▽ (Triángulo invertido): almacenamiento controlado en rack',
-        ],
-        answer: 1,
-        explain: 'El símbolo D representa Demora (colas WIP o esperas no programadas entre estaciones). ○ es Operación, □ es Inspección y ▽ es Almacenamiento controlado.',
-      },
-      {
-        id: 'q2_valor_lean',
-        q: 'Según el enfoque Lean, ¿por qué el Transporte (→) y la Inspección (□) se clasifican como actividades que No Agregan Valor (NVA)?',
-        options: [
-          'Porque nunca se cronometran dentro del tiempo de ciclo total',
-          'Porque no transforman física ni funcionalmente el producto por el que paga el cliente',
-          'Porque solo ocurren cuando la banda transportadora está detenida',
-          'Porque siempre toman más tiempo que la operación en prensa',
-        ],
-        answer: 1,
-        explain: 'Para agregar valor (VA), una actividad debe transformar forma, ajuste o función de la pieza y el cliente debe querer pagar por ella. Moverla (→) o verificarla (□) solo desplaza o controla el proceso.',
-      },
-      {
-        id: 'q3_trampa_va',
-        q: 'Un analista duplica el tiempo de mecanizado en la prensa ○ de 18 s a 36 s para subir el %VA del 21% al 35%, manteniendo iguales las demoras. ¿Logró una mejora Lean real?',
-        options: [
-          'No: frenó la operación ○ e incrementó el tiempo total de ciclo de 84 s a 102 s; el %VA real debe subir eliminando desperdicio NVA sin ralentizar ○.',
-          'Sí: cualquier aumento numérico en %VA reduce automáticamente los costos de planta.',
-          'Sí: porque una prensa más lenta elimina la cola de Demora D al instante.'
-        ],
+        id: 'c01_q1_lavanderia',
+        q: 'En una lavandería una camisa pasa 6 horas: 1 hora de lavado y planchado, y 5 horas en canastas. Una máquina nueva ahorra 30 minutos de lavado. ¿Cuánto baja el tiempo total?',
+        options: ['Cerca de 8%', 'Cerca de 25%', 'Cerca de 50%'],
         answer: 0,
-        explain: 'Subir T_op solo infla el numerador a costa de perder capacidad horaria. La mejora Lean consiste en mantener o agilizar ○ mientras se comprimen ▽, →, D y □.',
+        explain: 'Media hora de 6 horas es 8%. El lavado se redujo a la mitad, pero la camisa pasa casi todo el tiempo en una canasta.',
+      },
+      {
+        id: 'c01_q2_hospital',
+        q: 'Un hospital informa que el tiempo con el médico pasó de 20% a 30% de la visita. ¿Qué dato falta para saber si el paciente salió ganando?',
+        options: ['Cuántos médicos atienden por turno', 'Cuánto dura ahora la visita completa', 'Cuántos pacientes llegan cada día'],
+        answer: 1,
+        explain: 'El porcentaje también sube si la consulta se alarga y la espera sigue igual. La duración total dice si el paciente sale antes.',
+      },
+      {
+        id: 'c01_q3_segundos',
+        q: 'Con $900 un taller puede ahorrar 6 minutos de traslado, o con $1,000 puede ahorrar 10 minutos de espera. Necesita ahorrar 5 minutos y puede pagar solo una parte de cada mejora. ¿Cuál le cuesta menos?',
+        options: ['El traslado, porque el total es menor', 'Las dos cuestan lo mismo por minuto', 'La espera, porque cada minuto cuesta menos'],
+        answer: 2,
+        explain: 'El traslado cuesta $900 / 6 = $150 por minuto y la espera $1,000 / 10 = $100 por minuto. Cinco minutos cuestan $750 o $500.',
       },
     ],
 
+    freeSetup: st => {
+      Object.assign(st, BASE_CASE, { viewMode: 'cursograma', station: 0, pos: 0, processed: false, running: false, pressDrop: 0 });
+      st.animId++;
+    },
+
     lessons: [
       {
-        id: 'l1_simbolos',
-        title: 'DOP vs. Cursograma (los 5 símbolos ASME)',
-        summary: 'El DOP ve ○ y □; el Cursograma completo revela ▽, → y D.',
-        body: `
-          <p>El estándar <strong>ASME</strong> clasifica cualquier flujo físico en cinco símbolos universales. Un <strong>DOP</strong> solo registra transformación (<code>○</code>) y control (<code>□</code>), mientras el <strong>Cursograma</strong> incluye espera y movimiento:</p>
-          <ul>
-            <li><strong>▽ Almacenamiento:</strong> material guardado en el rack esperando orden.</li>
-            <li><strong>→ Transporte:</strong> traslado por banda (acoplado a la distancia) sin alterar la pieza.</li>
-            <li><strong>○ Operación:</strong> la prensa corta, perfora o transforma el producto (único VA).</li>
-            <li><strong>D Demora:</strong> espera no programada en cola (inventario en proceso WIP).</li>
-            <li><strong>□ Inspección:</strong> verificación dimensional en el arco óptico.</li>
-          </ul>
-        `,
-        buttonLabel: 'Ver Operación ○ con etiquetas',
-        apply: (st, u) => {
-          u.setLabels(true);
-          goToStation(st, 2, u, 'Estación ○: la prensa transforma físicamente la pieza');
+        id: 'c01_tiempo',
+        title: '¿En qué se va el tiempo de una pieza?',
+        story: '<p>Una pieza tarda <strong>84 segundos</strong> en cruzar la línea: sale del almacén, viaja por la banda, pasa por la prensa, espera turno y la inspeccionan. Solo la prensa la transforma. Toca la escena para ver pasar una pieza.</p>',
+        setup: st => Object.assign(st, BASE_CASE, { cut: 't_insp', station: 0, pos: 0, processed: false }),
+        data: [['Tiempo en la línea', '84 s'], ['Actividades', '5'], ['Prensa', 'no se puede recortar']],
+        control: {
+          key: 'cut', label: 'Actividad que recortas a la mitad',
+          choices: ACTIVITIES,
+          onChange: (st, u, v) => goToStation(st, STATIONS.findIndex(s => s.key === v), u),
         },
-        challengeTitle: 'Reto 1 · Recorre la línea física',
-        challengeText: 'Usa "Avanzar 1 estación" (o haz clic en el cursograma) hasta visitar al menos 3 estaciones distintas y prueba alternar entre vista DOP y Cursograma.',
-        check: st => visitedCount(st) >= 3,
-        feedback: st => `Estaciones visitadas: ${visitedCount(st)}/5 (${visitedLabels(st)})`,
+        predict: {
+          q: 'De esos 84 segundos, ¿cuántos crees que trabaja la prensa sobre la pieza?',
+          options: ['Unos 18', 'Unos 42, la mitad', 'Unos 65, casi todos'],
+          actual: 'La prensa trabaja 18 de los 84 segundos, el 21%. El resto es guardar, mover, esperar y revisar.',
+        },
+        goal: 'Encuentra la actividad que más tiempo ahorra al recortarla a la mitad, sin tocar la prensa.',
+        trial: {
+          label: 'Recortar y medir',
+          max: 2,
+          out: 'Toca la escena y mira dónde pasa más tiempo quieta la pieza.',
+          start: 'Mira pasar una pieza, elige dónde recortar y mídelo.',
+          run: st => ({ hit: st.cut === 't_dem' }),
+          ok: t => t.hit,
+          text: t => t.v.cut === 't_op'
+            ? 'Con 9 s de prensa la pieza sale sin terminar: necesita sus 18 s. Recorta otra actividad.'
+            : `${cutLine(t.v.cut)} Hay otra actividad que ahorra más.`,
+          live: st => (st.cut === 't_op' ? 'Con 9 s de prensa la pieza sale sin terminar: necesita sus 18 s.' : cutLine(st.cut)),
+          after: (st, u) => runFullCycle(st, u),
+        },
+        explain: {
+          q: 'La línea bajó de 84 a 70 s y la prensa sigue en 18 s. ¿Qué pasó con el porcentaje del tiempo que transforma la pieza?',
+          options: [
+            { t: 'Sigue en 21%, porque la prensa tarda lo mismo', why: 'La prensa tarda lo mismo, pero ahora esos 18 s se comparan con 70 y no con 84.' },
+            { t: 'Subió a 26%, porque la pieza sale antes', ok: true },
+            { t: 'Bajó, porque se quitó una parte del proceso', why: 'Lo que se quitó fue espera. Divide los 18 s de prensa entre los 70 s que tarda ahora.' },
+          ],
+          concept: '<p>Transformar la pieza se llama <strong>agregar valor</strong>. Su porcentaje es:</p><p class="cy-formula">%VA = T_operación / T_total · 100</p><p>T_operación es el tiempo de la prensa y T_total el de toda la línea: 18 / 84 = 21%.</p><p>El <strong>cursograma</strong> registra las cinco actividades: ○ operación, → transporte, D demora, □ inspección y ▽ almacén. El <strong>DOP</strong> anota solo operación e inspección, así que no muestra la espera.</p>',
+        },
+        apply: [
+          { q: 'En una cafetería un pedido tarda 10 minutos desde que se paga: 2 de preparación y 8 en la fila de pedidos. ¿Qué porcentaje del tiempo agrega valor?', unit: '%', answer: 20, tol: 0.5, hint: 'Divide el tiempo de preparación entre el tiempo total.', solution: '2 / 10 = 20%.' },
+          { q: 'En un taller una camisa pasa por corte (4 min), espera (10 min), costura (8 min) y revisión (3 min). ¿Qué porcentaje del tiempo agrega valor?', unit: '%', answer: 48, tol: 1, hint: 'Corte y costura cambian la camisa. Divide su suma entre los 25 minutos.', solution: '(4 + 8) / (4 + 10 + 8 + 3) = 12 / 25 = 48%.' },
+          { q: 'Un trámite tarda 40 horas en total y el funcionario trabaja en él 6 horas. ¿Qué porcentaje del tiempo agrega valor?', unit: '%', answer: 15, tol: 0.4, hint: 'Divide las horas trabajadas entre las horas totales.', solution: '6 / 40 = 15%.' },
+        ],
       },
       {
-        id: 'l2_va_nva',
-        title: 'Valor Agregado (VA) vs. Desperdicio (NVA)',
-        summary: 'Solo ○ transforma la pieza; todo lo demás cuesta tiempo y dinero.',
-        body: `
-          <p>El cliente paga por la transformación física (<strong>○ Operación</strong>), no por ver la pieza viajar en banda o esperar en una mesa pulmón.</p>
-          <p>Activa los <strong>Rayos X</strong> para distinguir qué elementos internos ejecutan trabajo real sobre la pieza (cilindro hidráulico en <strong>○</strong>) frente a traslado y espera.</p>
-        `,
-        buttonLabel: 'Reiniciar valores base (Rayos X apagado)',
-        apply: (st, u) => {
-          st.t_op = 18; st.t_insp = 8; st.t_trans = 14; st.t_dem = 28; st.t_alm = 16; st.dist_m = 18;
-          st.touchedOpInsp = false;
-          u.setLabels(true);
-          u.setXR(false, true);
-          goToStation(st, 2, u, 'Valores base cargados: enciende Rayos X y experimenta con ○ o □');
+        id: 'c01_prensa',
+        title: '¿Sirve hacer más lenta la prensa?',
+        story: '<p>El gerente quiere que al menos <strong>35%</strong> del tiempo transforme la pieza. Hoy es 21%. Un supervisor propone lo más fácil: cambiar solo el tiempo de la prensa y dejar lo demás igual.</p>',
+        setup: st => Object.assign(st, BASE_CASE, { station: 2, pos: 2, processed: false }),
+        data: [['Prensa hoy', '18 s'], ['Las otras cuatro', '66 s'], ['Hoy transforma', '21.4%']],
+        control: { key: 't_op', label: 'Segundos de prensa', min: 10, max: 40, step: 1, format: v => `${v} s` },
+        predict: {
+          q: 'Si la prensa trabaja más lento, ¿qué pasa con ese porcentaje?',
+          options: ['Baja, porque la línea va más lenta', 'No cambia, porque la pieza es la misma', 'Sube, aunque la línea vaya más lenta'],
+          actual: 'Sube. Con 36 s de prensa pasa de 21% a 35%, pero la pieza tarda 102 s en vez de 84.',
         },
-        challengeTitle: 'Reto 2 · Inspecciona el trabajo real',
-        challengeText: 'Activa <strong>Rayos X</strong> (≥ 60%) y ajusta el slider de Operación ○ o Inspección □ para medir su efecto en el % VA.',
-        check: st => (st.xr || 0) >= 0.6 && (!!st.touchedOpInsp || st.t_op !== 18 || st.t_insp !== 8),
-        feedback: st => `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Apagado (actívalo)'} · T_op = ${st.t_op} s · T_insp = ${st.t_insp} s · %VA = ${calcMetrics(st).vaPct.toFixed(1)}%`,
+        goal: 'Llega a 35% o más moviendo solo el tiempo de la prensa.',
+        trial: {
+          label: 'Probar la prensa',
+          max: 4,
+          out: 'Compara tus pruebas en la gráfica: ¿hacia qué lado sube el porcentaje?',
+          start: 'Elige los segundos de prensa y mide el porcentaje.',
+          run: st => ({ hit: st.t_op / (st.t_op + 66) >= 0.35 }),
+          ok: t => t.hit,
+          text: t => `${pressLine(t.v.t_op, t.hit)}${t.hit ? '' : ' Falta para llegar a 35%.'}`,
+          live: st => pressLine(st.t_op, true),
+          after: (st, u) => runFullCycle(st, u),
+        },
+        explain: {
+          q: 'Cumpliste la meta del gerente. ¿Mejoró la línea?',
+          options: [
+            { t: 'Sí: ahora se aprovecha mejor cada segundo', why: 'Mira la barra roja: los 66 segundos que no transforman siguen ahí.' },
+            { t: 'Sí: la pieza recibe el doble de trabajo', why: 'La pieza sale igual que antes. Con 18 s de prensa ya quedaba terminada.' },
+            { t: 'No: la espera sigue igual y la pieza tarda más', ok: true },
+          ],
+          concept: '<p>Un porcentaje sube de dos maneras: porque crece la parte o porque baja el total.</p><p class="cy-formula">%VA = T_operación / (T_operación + T_resto) · 100</p><p>T_resto es lo que no transforma la pieza. Alargar la operación sube el porcentaje y empeora la línea. Por eso el <strong>%VA</strong> se lee siempre junto al tiempo total.</p>',
+        },
+        apply: [
+          { q: 'En un banco la fila dura 12 minutos y la atención 4. El cajero empieza a atender en 8 minutos y la fila sigue igual. ¿Qué porcentaje del tiempo es atención ahora?', unit: '%', answer: 40, tol: 1, hint: 'El total también cambió: suma fila y atención nuevas.', solution: '8 / (12 + 8) = 40%. Antes era 25%, pero el cliente ahora tarda 4 minutos más.' },
+          { q: 'En una clínica la consulta dura 10 minutos y la espera baja de 30 a 10. ¿Qué porcentaje del tiempo es consulta ahora?', unit: '%', answer: 50, tol: 1, hint: 'Suma consulta y espera nuevas para tener el total.', solution: '10 / (10 + 10) = 50%. Antes era 25%, y el paciente sale 20 minutos antes.' },
+          { q: 'Dos talleres subieron su porcentaje de 20% a 40%. El taller A acortó la espera. El taller B alargó la operación. ¿En cuál sale antes la pieza?', options: ['En el taller A', 'En el taller B', 'En los dos'], answer: 0, hint: 'Piensa qué le pasó al tiempo total en cada uno.', solution: 'En A el total bajó. En B subió, aunque el porcentaje sea el mismo.' },
+        ],
       },
       {
-        id: 'l3_demora',
-        title: 'El veneno de la Demora y el Transporte',
-        summary: 'Una espera entre máquinas congela capital y hunde la eficiencia.',
-        body: `
-          <p>Cuando la cola en la <strong>Zona de Demora D</strong> crece, los bloques WIP se apilan físicamente frente a inspección y el ciclo se dispara.</p>
-          <p>Sube <strong>T<sub>dem</sub></strong> en los parámetros y observa cómo crece la pila WIP y el ciclo animado se alarga.</p>
-        `,
-        buttonLabel: 'Cargar línea equilibrada (D = 20 s)',
-        apply: (st, u) => {
-          st.t_op = 18; st.t_insp = 8; st.t_dem = 20; st.t_trans = 14; st.t_alm = 16; st.dist_m = 18;
-          st.sawBottleneck = false;
-          goToStation(st, 3, u, 'Escenario equilibrado: sube Demora D para provocar cuello de botella');
+        id: 'c01_distancia',
+        title: '¿Cuánto acercar las máquinas?',
+        story: '<p>En otra planta la pieza recorre <strong>30 metros</strong> sobre una banda que avanza 1.25 metros por segundo. Tarda 94 segundos en salir. Acercar las máquinas cuesta <strong>$200 por metro</strong>.</p>',
+        setup: st => Object.assign(st, FAR_CASE, { station: 1, pos: 1, processed: false }),
+        data: [['Banda', '1.25 m/s'], ['Las otras cuatro', '70 s'], ['Acercar', '$200 por metro'], ['Presupuesto', '$3,200']],
+        control: { key: 'dist_m', label: 'Recorrido entre máquinas', min: 4, max: 30, step: 1, format: v => `${v} m` },
+        predict: {
+          q: 'Si el recorrido bajara a la tercera parte, de 30 a 10 metros, ¿cuánto bajaría el tiempo total de 94 s?',
+          options: ['A la tercera parte, unos 31 s', 'Cerca de la mitad, unos 47 s', 'Un poco, a unos 78 s'],
+          actual: 'Baja a 78 s. El traslado cae de 24 a 8 s, pero las otras cuatro actividades siguen sumando 70 s.',
         },
-        challengeTitle: 'Reto 3 · Provoca y diagnostica el cuello',
-        challengeText: 'Ajusta el deslizador de <strong>Demora D</strong> a <code>≥ 38 s</code> hasta que la pila WIP sature la mesa y el <strong>% VA</strong> caiga por debajo del <strong>25%</strong>.',
-        check: st => st.t_dem >= 38 && calcMetrics(st).vaPct < 25,
-        feedback: st => `T_dem = ${st.t_dem} s (req. ≥ 38 s) · %VA = ${calcMetrics(st).vaPct.toFixed(1)}% (meta < 25%)`,
+        goal: 'Logra que la pieza salga en 82 segundos o menos sin gastar más de $3,200.',
+        trial: {
+          label: 'Probar este recorrido',
+          max: 4,
+          out: 'Calcula cuántos metros recorre la banda en los segundos que tienes que ahorrar.',
+          start: 'Elige el recorrido y mide el tiempo y el gasto.',
+          run: st => ({ hit: 70 + st.dist_m / BELT_SPEED <= 82 + 1e-9 && moveCost(st) <= 3200 }),
+          ok: t => t.hit,
+          text: t => `${distLine(t.v.dist_m)}${t.hit ? '' : moveCost(t.v) > 3200 ? ' Se pasa del presupuesto.' : ' Todavía tarda más de 82 s.'}`,
+          live: st => distLine(st.dist_m),
+          after: (st, u) => runFullCycle(st, u),
+        },
+        explain: {
+          q: 'Con el recorrido a la mitad, el tiempo total bajó solo 13%. ¿Por qué no bajó a la mitad?',
+          options: [
+            { t: 'Las otras cuatro actividades tardan lo mismo', ok: true },
+            { t: 'La banda se mueve más lento en tramos cortos', why: 'La banda sigue a 1.25 metros por segundo. Mira la franja roja de la gráfica.' },
+            { t: 'El presupuesto no alcanzó para acercar más', why: 'Ya puedes mover el control sin límite de dinero: con 4 metros el total queda en 73.2 s.' },
+          ],
+          concept: '<p>El tiempo de traslado depende de la distancia y de la velocidad:</p><p class="cy-formula">T_traslado = distancia / velocidad</p><p>Aquí 30 / 1.25 = 24 s. Acercar las máquinas solo recorta esa parte. Aunque el traslado llegara a cero, quedarían los 70 s de las demás actividades.</p>',
+        },
+        apply: [
+          { q: 'Un montacargas recorre 60 metros a 1.5 metros por segundo. ¿Cuánto tarda?', unit: 'segundos', answer: 40, tol: 0.8, hint: 'Divide la distancia entre la velocidad.', solution: '60 / 1.5 = 40 segundos.' },
+          { q: 'Un proceso dura 100 segundos e incluye un recorrido de 30 metros a 1 metro por segundo. El recorrido baja a 10 metros. ¿Cuánto dura ahora el proceso?', unit: 'segundos', answer: 80, tol: 1.6, hint: 'Calcula cuántos segundos se ahorran en el recorrido y réstalos de 100.', solution: 'El recorrido baja de 30 a 10 segundos: 100 − 20 = 80 segundos.' },
+          { q: 'Una banda avanza a 0.5 metros por segundo. El recorrido baja de 20 a 12 metros. ¿Cuántos segundos se ahorran?', unit: 'segundos', answer: 16, tol: 0.4, hint: 'Son 8 metros menos a 0.5 metros por segundo.', solution: '(20 − 12) / 0.5 = 16 segundos.' },
+        ],
       },
       {
-        id: 'l4_lean',
-        title: 'Reto de Rediseño Lean',
-        summary: 'Acerca las máquinas y vacía esperas sin frenar la operación ○.',
-        body: `
-          <p>En Ingeniería Industrial no inflas el %VA haciendo más lenta la prensa: <strong>eliminas desperdicios</strong>. Al acortar la distancia, el tiempo de transporte en banda cae proporcionalmente.</p>
-          <p>Combina distancia corta, baja espera D y bajo almacenamiento ▽ manteniendo <code>T_op ≤ 18 s</code>.</p>
-        `,
-        buttonLabel: 'Cargar línea ineficiente inicial',
-        apply: (st, u) => {
-          st.t_op = 18; st.t_insp = 8; st.t_trans = 14; st.t_dem = 28; st.t_alm = 16; st.dist_m = 18;
-          goToStation(st, 0, u, 'Línea ineficiente cargada: optimízala eliminando desperdicios');
+        id: 'c01_rediseno',
+        title: '¿Qué conviene recortar con poco dinero?',
+        story: '<p>La misma planta quiere que <strong>30%</strong> del tiempo transforme la pieza, sin tocar los 18 segundos de prensa. Hoy es 19%. Reorganizar turnos para reducir la espera cuesta <strong>$100 por segundo</strong>. Acercar máquinas cuesta <strong>$200 por metro</strong>.</p>',
+        setup: st => Object.assign(st, FAR_CASE, { station: 3, pos: 3, processed: true }),
+        data: [['Prensa', '18 s'], ['Almacén e inspección', '24 s'], ['Banda', '1.25 m/s'], ['Presupuesto', '$5,200']],
+        control: [
+          { key: 't_dem', label: 'Espera ($100 por segundo menos)', min: 2, max: 28, step: 2, format: v => `${v} s` },
+          { key: 'dist_m', label: 'Recorrido ($200 por metro menos)', min: 4, max: 30, step: 1, format: v => `${v} m` },
+        ],
+        predict: {
+          q: 'Para ahorrar 10 segundos, ¿qué sale más barato?',
+          options: ['Acercar las máquinas', 'Reducir la espera', 'Las dos cuestan lo mismo'],
+          actual: 'Reducir la espera: 10 s cuestan $1,000. Para ahorrar 10 s de banda hay que acercar 12.5 metros, que cuestan $2,500.',
         },
-        challengeTitle: 'Reto 4 · Diseña una célula Lean sin trampa',
-        challengeText: 'Alcanza <strong>% VA ≥ 45%</strong>, <strong>Demora D ≤ 5 s</strong> y <strong>Distancia ≤ 10 m</strong> manteniendo <strong>Operación ○ ≤ 18 s</strong>.',
-        check: st => calcMetrics(st).vaPct >= 45 && st.t_dem <= 5 && st.dist_m <= 10 && st.t_op <= 18,
-        feedback: st => `%VA: ${calcMetrics(st).vaPct.toFixed(1)}% (≥45%) · D: ${st.t_dem}s (≤5s) · Dist: ${st.dist_m}m (≤10m) · T_op: ${st.t_op}s (≤18s)`,
+        goal: 'Llega a 30% o más sin gastar más de $5,200.',
+        trial: {
+          label: 'Probar este plan',
+          max: 5,
+          out: 'Calcula cuánto debe durar todo para que 18 s sean el 30%, y empieza por la mejora más barata.',
+          start: 'Ajusta las dos decisiones y prueba el plan completo.',
+          run: st => ({ hit: 18 / (42 + st.t_dem + st.dist_m / BELT_SPEED) >= 0.3 - 1e-9 && planCost(st) <= 5200 }),
+          ok: t => t.hit,
+          text: (t, st) => {
+            const low = calcMetrics(caseWith(st, t.v)).vaPct < 30 - 1e-6;
+            const over = planCost(t.v) - 5200;
+            return `${planLine(st, t.v)}${low && over > 0 ? ' No llega a 30% y se pasa del presupuesto: reparte distinto el dinero.' : low ? ' Falta para llegar a 30%.' : over > 0 ? ` Cumple la meta, pero se pasa por ${money(over)}.` : ''}`;
+          },
+          live: st => planLine(st, { t_dem: st.t_dem, dist_m: st.dist_m }),
+          after: (st, u) => runFullCycle(st, u),
+        },
+        explain: {
+          q: '¿Por qué conviene gastar primero en la espera?',
+          options: [
+            { t: 'Porque la espera no agrega valor y el traslado sí', why: 'Ninguno de los dos transforma la pieza. Compara lo que cuesta ahorrar un segundo en cada uno.' },
+            { t: 'Porque ahí cada segundo ahorrado cuesta menos', ok: true },
+            { t: 'Porque acercar las máquinas no ahorra tiempo', why: 'Sí ahorra: cada metro menos quita 0.8 s. La diferencia está en el precio de ese ahorro.' },
+          ],
+          concept: '<p>Para comparar dos mejoras, calcula cuánto cuesta ahorrar un segundo con cada una:</p><p class="cy-formula">costo por segundo = costo / segundos ahorrados</p><p>La espera cuesta $100 por segundo. Acercar un metro cuesta $200 y ahorra 0.8 s, es decir, $250 por segundo. Se empieza por la más barata y se sigue con la otra si todavía falta.</p>',
+        },
+        apply: [
+          { q: 'Un taller puede ahorrar 12 minutos con un carrito de $600, o 20 minutos reorganizando mesas por $1,400. ¿Cuánto cuesta cada minuto en la opción más barata por minuto?', unit: '$', answer: 50, tol: 1, hint: 'Divide el costo entre los minutos en cada opción y compara.', solution: 'Carrito: 600 / 12 = $50 por minuto. Mesas: 1,400 / 20 = $70 por minuto.' },
+          { q: 'En un hospital la visita dura 90 minutos y la consulta 18. Quieren que la consulta sea el 30% del tiempo sin alargarla. ¿Cuántos minutos hay que recortar?', unit: 'minutos', answer: 30, tol: 0.6, hint: 'Primero calcula el total que hace que 18 minutos sean el 30%.', solution: '18 / 0.30 = 60 minutos en total, así que se recortan 90 − 60 = 30.' },
+          { q: 'En un laboratorio el análisis toma 20 minutos y debe ser el 40% del tiempo total. ¿Cuánto puede durar todo el proceso?', unit: 'minutos', answer: 50, tol: 1, hint: 'Busca el total del que 20 minutos son el 40%.', solution: '20 / 0.40 = 50 minutos.' },
+        ],
       },
     ],
 
@@ -1786,37 +1975,37 @@
       {
         badge: '▽',
         name: 'Almacenamiento (Rack de entrada)',
-        role: 'Estantería metálica de materia prima en espera de entrar a proceso (NVA).',
-        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[0][0], STATION_CAMS[0][1]); goToStation(st, 0, u, 'Rack ▽: materia prima en espera'); },
+        role: 'Guarda los bloques antes de entrar a la línea. No los transforma.',
+        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[0][0], STATION_CAMS[0][1]); goToStation(st, 0, u, 'Almacén: material en espera'); },
       },
       {
         badge: '→',
         name: 'Transporte (Banda transportadora)',
-        role: 'Traslada las piezas entre rack y prensa sin transformar su geometría (NVA).',
-        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[1][0], STATION_CAMS[1][1]); goToStation(st, 1, u, 'Banda →: traslado sin valor agregado'); },
+        role: 'Lleva las piezas del almacén a la prensa sin cambiarlas.',
+        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[1][0], STATION_CAMS[1][1]); goToStation(st, 1, u, 'Banda: traslada la pieza'); },
       },
       {
         badge: '○',
         name: 'Operación (Prensa / Taladro CNC)',
-        role: 'Estación central de Valor Agregado: el husillo mecaniza la pieza físicamente.',
-        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[2][0], STATION_CAMS[2][1]); goToStation(st, 2, u, 'Prensa ○: única actividad VA'); },
+        role: 'Da forma a la pieza. Es la única estación que la transforma.',
+        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[2][0], STATION_CAMS[2][1]); goToStation(st, 2, u, 'Prensa: transforma la pieza'); },
       },
       {
         badge: 'D',
-        name: 'Demora (Zona de espera WIP)',
-        role: 'Mesa pulmón donde se acumulan bloques en cola cuando el flujo se desbalancea.',
-        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[3][0], STATION_CAMS[3][1]); goToStation(st, 3, u, 'Demora D: inventario WIP esperando turno'); },
+        name: 'Demora (Mesa de espera)',
+        role: 'Mesa donde las piezas esperan turno. Más bloques en la mesa, más espera.',
+        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[3][0], STATION_CAMS[3][1]); goToStation(st, 3, u, 'Demora: piezas esperando turno'); },
       },
       {
         badge: '□',
         name: 'Inspección (Arco lector óptico)',
-        role: 'Verifica tolerancias antes de embalar en la rampa de salida (NVA necesario).',
-        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[4][0], STATION_CAMS[4][1]); goToStation(st, 4, u, 'Inspección □: control óptico de salida'); },
+        role: 'Mide cada pieza antes de empacarla. Es necesaria, pero no la transforma.',
+        focus: (st, u) => { u.setLabels(true); u.camTo(STATION_CAMS[4][0], STATION_CAMS[4][1]); goToStation(st, 4, u, 'Inspección: control de salida'); },
       },
       {
         badge: '⚙',
         name: 'Motorreductor y Tablero PLC',
-        role: 'Accionamiento oculto bajo la banda y control eléctrico por canaletas (visible en Rayos X).',
+        role: 'El motor bajo la banda y el tablero que da las órdenes. Se ven con Rayos X.',
         focus: (st, u) => { u.setXR(true); u.setLabels(true); u.camTo(30, 38); u.flash('Rayos X: motorreductor, cilindro y tablero PLC'); },
       },
     ],
@@ -1826,7 +2015,7 @@
   const extraContainer = document.getElementById('lab-extra');
   if (extraContainer) {
     extraContainer.addEventListener('click', ev => {
-      if (!ui) return;
+      if (!ui || isGuided(ui.st)) return;
       const viewBtn = ev.target.closest('[data-asme-view]');
       if (viewBtn) {
         ui.st.viewMode = viewBtn.dataset.asmeView === 'dop' ? 'dop' : 'cursograma';
@@ -1847,11 +2036,17 @@
     });
   }
 
+  // En los pasos guiados, tocar la línea muestra pasar una pieza; el caso no cambia
+  const tapStation = (st, i, u) => (isGuided(st)
+    ? runFullCycle(st, u)
+    : goToStation(st, i, u, `${STATIONS[i].short} · ${STATIONS[i].role}`));
+
   ui = mountFigure({
     mountEl: '#cf-mount',
     fig: '01',
     turn: 'full',
     title: 'Línea de manufactura ASME (5 estaciones)',
+    credit: false,
     palette: 'mustard',
     size: [BW, BD, MAX_H],
     center: [BW / 2, BD / 2],
@@ -1863,10 +2058,7 @@
       beltPhase: 0,
       running: false,
       animId: 0,
-      visited: [true, false, false, false, false],
-      visitedMask: 1,
-      touchedOpInsp: false,
-      sawBottleneck: false,
+      cut: null,
       viewMode: 'cursograma',
       t_op: 18,
       t_insp: 8,
@@ -1879,11 +2071,21 @@
     },
     scene: sceneFn,
     readout: st => {
+      if (isGuided(st)) return '';
       const m = calcMetrics(st);
       return `${STATIONS[st.station].short} · %VA ${m.vaPct.toFixed(1)}% · Ciclo ${m.total} s`;
     },
     stats: st => {
-      const m = calcMetrics(st);
+      const m = calcMetrics(isGuided(st) ? seenCase(st) : st);
+      if (isGuided(st)) {
+        const { step, reveal, last } = st.cy;
+        const time = { label: last || reveal ? 'La pieza sale en' : 'Hoy la pieza sale en', value: `${n1(m.total)} s` };
+        const pct = { label: 'Transforma la pieza', value: pctTxt(m) };
+        if (step === 0) return reveal ? [time, { ...pct, small: true }] : [time];
+        if (step === 1) return reveal ? [pct, { ...time, small: true }] : [pct];
+        if (step === 2) return [time, { label: 'Gasto', value: money(reveal || last ? moveCost(reveal ? st : last.v) : 0), small: true }];
+        return [pct, { label: 'Gasto', value: money(reveal || last ? planCost(reveal ? st : last.v) : 0), small: true }];
+      }
       return [
         { label: '% Valor Agregado', value: m.vaPct.toFixed(1) + '%' },
         { label: 'Ciclo Total', value: Math.round(m.total) + ' s' },
@@ -1921,18 +2123,16 @@
           st.t_alm = 16;
           st.dist_m = 18;
           st.viewMode = 'cursograma';
-          st.touchedOpInsp = false;
-          st.sawBottleneck = false;
           goToStation(st, 0, u, 'Línea base restaurada (21.4% VA · 84 s)');
         },
       },
     ],
     acts: {
-      st0: (st, _el, u) => goToStation(st, 0, u, `${STATIONS[0].short} · ${STATIONS[0].role}`),
-      st1: (st, _el, u) => goToStation(st, 1, u, `${STATIONS[1].short} · ${STATIONS[1].role}`),
-      st2: (st, _el, u) => goToStation(st, 2, u, `${STATIONS[2].short} · ${STATIONS[2].role}`),
-      st3: (st, _el, u) => goToStation(st, 3, u, `${STATIONS[3].short} · ${STATIONS[3].role}`),
-      st4: (st, _el, u) => goToStation(st, 4, u, `${STATIONS[4].short} · ${STATIONS[4].role}`),
+      st0: (st, _el, u) => tapStation(st, 0, u),
+      st1: (st, _el, u) => tapStation(st, 1, u),
+      st2: (st, _el, u) => tapStation(st, 2, u),
+      st3: (st, _el, u) => tapStation(st, 3, u),
+      st4: (st, _el, u) => tapStation(st, 4, u),
     },
     params: (st, q) => {
       for (const k of ['t_op', 't_insp', 't_trans', 't_dem', 't_alm', 'dist_m']) {
@@ -1946,20 +2146,26 @@
         st.station = sIdx;
         st.pos = sIdx;
         st.processed = sIdx >= 2;
-        markVisited(st, sIdx);
       }
-      if (st.t_dem >= 38 && calcMetrics(st).vaPct < 25) st.sawBottleneck = true;
     },
     onRender: () => window.__lab && window.__lab.sync(),
   });
 
   xrMount(
     () => ui,
-    st => (st.xr || 0) > 0.5
+    st => (st.xr || 0) > 0.5 && !isGuided(st)
       ? 'Rayos X activo: las cubiertas transparentes revelan el motorreductor bajo la banda, el cilindro hidráulico de la prensa, el sensor óptico y el cableado hacia el tablero PLC.'
       : '',
     { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' }
   );
+
+  LabCycle.fitScene(ui, { top: 0.2, height: 0.7, side: 0.12 });
+  if (!LabCycle.narrow()) {
+    // Corre la escena a la izquierda para que la etiqueta del tablero no toque las cifras
+    const vb = document.getElementById('fig').viewBox.baseVal;
+    vb.x += vb.width * 0.035;
+    ui.render();
+  }
 
   if (window.__lab) window.__lab.sync();
 })();
