@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .vpn-extra-head {
       display: flex;
@@ -109,6 +110,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -171,8 +173,12 @@
     const fmtSignedK = val => `${val >= 0 ? '+' : '-'}$${Math.abs(val).toFixed(1)}k`;
     const fmtRate = val => (val == null || !isFinite(val)) ? 'N/A' : `${val.toFixed(1)}%`;
 
+    const money = k => `$${fmtInt(Math.round(k * 10) * 100)}`;
+
     function computeFinance(st) {
-      const I0_k = st.I0_k != null ? snapStep(st.I0_k, 10, 100, 350) : 200;
+      // En el paso 4, lo que se gasta en publicidad y en el proceso se suma a la inversión
+      const extraK = st.mejoras ? gasto(st) : 0;
+      const I0_k = (st.I0_k != null ? snapStep(st.I0_k, 10, 100, 350) : 200) + extraK;
       const Q_u = st.Q_u != null ? snapStep(st.Q_u, 100, 1000, 3600) : 2200;
       const cv_u = st.cv_u != null ? snapStep(st.cv_u, 5, 50, 95) : 70;
       const wacc = st.wacc != null ? snapStep(st.wacc, 1, 6, 24) : 14;
@@ -275,8 +281,26 @@
       };
     }
 
+    /* Ciclo guiado (shared/lab-cycle.js): hasta resolver el experimento, la balanza, el semáforo
+       y las cifras muestran la última prueba; las torres sí siguen la decisión. */
+    const { guided: isGuided, veiled: isVeiled } = LabCycle;
+    function viewFin(st) {
+      const fin = computeFinance(st);
+      if (!isGuided(st)) return { now: fin, seen: fin };
+      const { step, last, reveal } = st.cy;
+      const now = { ...fin, g: true, veil: !reveal, hoy5: step === 1 && !reveal ? st.hoy5 : null };
+      // En el paso 3, una diferencia menor de $2,000 cuenta como empate
+      now.tie = step === 2 && reveal && Math.abs(fin.vpn) < 2;
+      if (reveal) return { now, seen: now };
+      const showSum = last && step !== 1;
+      return { now, seen: { ...computeFinance(showSum ? { ...st, ...last.v } : st), g: true, veil: true, blank: !showSum } };
+    }
+
     /* ---------- Estado de animación finita (~3.2 s) ---------- */
     function getSimState(st, fin) {
+      if (fin.blank) {
+        return { active: false, phase: 1, yearFrac: [1, 1, 1, 1, 1], cumPvActive: 0, vpnActive: 0, pulseIdx: -1 };
+      }
       const tPhase = st.simPhase != null ? clampNum(st.simPhase, 0, 1) : null;
       if (tPhase == null) {
         return {
@@ -401,7 +425,7 @@
       const pedPts = ptsOfBox(x0, y0, 4, x1, y1, zPedTop);
       const pedScreens = (alpha) => {
         let det = '';
-        const capTxt = `CAPEX -$${fin.I0_k}k`;
+        const capTxt = `${fin.g ? 'INVERSIÓN' : 'CAPEX'} $${fin.I0_k}k`;
         if (vis([0, 1, 0])) {
           det += shape([[16, y1 + 0.14, 5.2], [36, y1 + 0.14, 5.2], [36, y1 + 0.14, 8.9], [16, y1 + 0.14, 8.9]], '#1d2a26', 0.8);
           det += txY(26, y1 + 0.28, 6.3, capTxt, 2.0, '#f4b829', 800);
@@ -461,7 +485,7 @@
         if (zMach1 > zMach0 + 0.6) {
           ins += box(18.5, 56.5, zMach0, 33.5, 69.5, zMach1, M_AMBER, toneI, 0.85);
           if (vis([0, 1, 0]) && zMach1 - zMach0 >= 2.4) {
-            ins += txY(26, 69.64, zMach0 + (zMach1 - zMach0) * 0.35, `CAPEX $${fin.I0_k}k`, 1.8, INK, 800);
+            ins += txY(26, 69.64, zMach0 + (zMach1 - zMach0) * 0.35, `${fin.g ? 'INV.' : 'CAPEX'} $${fin.I0_k}k`, 1.8, INK, 800);
           }
           if (vis([1, 0, 0]) && zMach1 - zMach0 >= 2.4) {
             ins += tx(33.64, 63, zMach0 + (zMach1 - zMach0) * 0.35, `I₀ $${fin.I0_k}k`, 1.8, INK, 800);
@@ -511,7 +535,7 @@
       out += box(13, 51, zBodyTop, 39, 75, zRoofTop, DARK, tone, 1.0);
       out += cyl(17.5, 55.5, zRoofTop, zRoofTop + 2.0, 1.9, M_AMBER, toneI, 0.8, 12);
       if (vis([0, 0, 1])) {
-        out += txTop(26.8, 63.8, zRoofTop + 0.18, `CAPEX -$${fin.I0_k}k`, 2.25, '#fbfaf3', 800);
+        out += txTop(26.8, 63.8, zRoofTop + 0.18, `${fin.g ? 'INVERSIÓN' : 'CAPEX'} $${fin.I0_k}k`, 2.25, '#fbfaf3', 800);
       }
 
       return act('capex', out);
@@ -524,7 +548,8 @@
       const y0 = cy - 5.6, y1 = cy + 5.6;
       const zZero = 16.6;
       const yearFill = sim.yearFrac[t - 1];
-      const coreMat = fin.approved ? palMat : M_ALERT;
+      const coreMat = fin.veil || fin.tie ? PALS.cobalt : fin.approved ? palMat : M_ALERT;
+      const hideCore = fin.hoy5 != null && t < 5;
 
       let out = '';
 
@@ -532,7 +557,8 @@
       const basePts = ptsOfBox(x0, y0, 4, x1, y1, 9.6);
       const pvVal = fin.pvFlows[t - 1] * yearFill;
       const pedTxt = `AÑO ${t}`;
-      const pvTxt = `${pvVal >= 0 ? '+' : '-'}$${Math.abs(pvVal).toFixed(0)}k`;
+      const pvTxt = fin.veil ? pedTxt : `${pvVal >= 0 ? '+' : '-'}$${Math.abs(pvVal).toFixed(0)}k`;
+      const pvCol = fin.veil ? '#f4b829' : fin.approved ? '#8af0ae' : '#ff9b8f';
 
       const pedBadges = (alpha) => {
         let det = '';
@@ -546,11 +572,11 @@
         }
         if (vis([1, 0, 0])) {
           det += shape([[x1 + 0.12, cy - 4.4, 4.8], [x1 + 0.12, cy + 4.4, 4.8], [x1 + 0.12, cy + 4.4, 8.8], [x1 + 0.12, cy - 4.4, 8.8]], '#1d2a26', 0.7);
-          det += tx(x1 + 0.24, cy, 6.0, pvTxt, 1.75, fin.approved ? '#8af0ae' : '#ff9b8f', 800);
+          det += tx(x1 + 0.24, cy, 6.0, pvTxt, 1.75, pvCol, 800);
         }
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.12, cy - 4.4, 4.8], [x0 - 0.12, cy + 4.4, 4.8], [x0 - 0.12, cy + 4.4, 8.8], [x0 - 0.12, cy - 4.4, 8.8]], '#1d2a26', 0.7);
-          det += txNegX(x0 - 0.24, cy, 6.0, pvTxt, 1.75, fin.approved ? '#8af0ae' : '#ff9b8f', 800);
+          det += txNegX(x0 - 0.24, cy, 6.0, pvTxt, 1.75, pvCol, 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -606,7 +632,7 @@
       if (fin.fcK > 0) {
         const hNom = nominalHeight(fin.fcK);
         const discFactor = 1 / Math.pow(1 + fin.wacc / 100, t);
-        const hPV = hNom * discFactor * yearFill;
+        const hPV = hideCore ? 0 : fin.hoy5 != null ? hNom * Math.min(1, fin.hoy5 / fin.fcK) : hNom * discFactor * yearFill;
         const zNom = zZero + hNom;
         const zPV = zZero + hPV;
 
@@ -631,7 +657,7 @@
           out += `<g opacity="${f(k)}">`;
           out += cyl(cx, cy, zZero, zNom - 0.3, 0.75, M_BRASS, toneI, 0.6, 10);
           // Banda de pérdida por descuento (zPV .. zNom) en ámbar suave
-          if (zNom - zPV > 0.9) {
+          if (zNom - zPV > 0.9 && !hideCore) {
             const bandRing = [[gx0 + 0.3, gy0 + 0.3, zPV], [gx1 - 0.3, gy0 + 0.3, zPV], [gx1 - 0.3, gy1 - 0.3, zPV], [gx0 + 0.3, gy1 - 0.3, zPV]];
             out += `<path d="${pd(bandRing)}" fill="none" stroke="#c85a17" stroke-width="1.25" stroke-dasharray="2.4 1.8"/>`;
           }
@@ -645,7 +671,7 @@
           out += box(cx - 2.9, cy - 2.9, zZero, cx + 2.9, cy + 2.9, zPV, coreMat, toneI, 0.85);
           out += `</g>`;
           // Tapa superior del núcleo VP en Rayos X (o en cara frontal si zPV queda pegado a tapa Yt)
-          if (k > 0.06) {
+          if (k > 0.06 && !fin.veil) {
             const pctStr = `${Math.round(discFactor * 100)}%`;
             if (zNom - zPV >= 3.2 && vis([0, 0, 1])) {
               out += txTop(cx, cy, zPV + 0.25, pctStr, 1.8, INK, 800);
@@ -668,13 +694,13 @@
         // 5) Tapa superior del flujo nominal
         out += box(gx0 - 0.4, gy0 - 0.4, zNom, gx1 + 0.4, gy1 + 0.4, zNom + 1.4, DARK, toneI, 0.85);
         if (vis([0, 0, 1])) {
-          out += txTop(cx, cy, zNom + 1.55, `Y${t}`, 2.1, '#fbfaf3', 800);
+          out += txTop(cx, cy, zNom + 1.55, `A${t}`, 2.1, '#fbfaf3', 800);
         }
       } else {
         // Caso extremo fcK <= 0: tapa cero sobre el anillo datum
         out += box(gx0 - 0.4, gy0 - 0.4, zZero, gx1 + 0.4, gy1 + 0.4, zZero + 1.4, M_ALERT, toneI, 0.9);
         if (vis([0, 0, 1])) {
-          out += txTop(cx, cy, zZero + 1.55, `Y${t}`, 2.0, '#fbfaf3', 800);
+          out += txTop(cx, cy, zZero + 1.55, `A${t}`, 2.0, '#fbfaf3', 800);
         }
       }
 
@@ -688,11 +714,13 @@
       const pvCur = sim.cumPvActive;
       const vpnCur = sim.vpnActive;
       const isPos = vpnCur >= 0;
-      const vpMat = isPos ? palMat : M_ALERT;
+      const off = fin.blank || fin.tie;
+      const vpMat = fin.tie ? PALS.cobalt : isPos ? palMat : M_ALERT;
+      const showTir = !fin.veil && !(fin.g && fin.gStep < 2);
 
       const hCap = balanceColHeight(fin.I0_k);
       const hVP = pvCur > 0 ? balanceColHeight(pvCur) : 0;
-      const tilt = clampNum((pvCur - fin.I0_k) / Math.max(80, fin.I0_k), -1, 1);
+      const tilt = fin.blank ? 0 : clampNum((pvCur - fin.I0_k) / Math.max(80, fin.I0_k), -1, 1);
 
       const renderInternals = () => {
         let ins = '';
@@ -700,34 +728,34 @@
         const waccBarX1 = 64 + clampNum(fin.wacc / 35, 0.08, 0.92) * 32;
         const tirVal = fin.tirPct == null ? 0 : clampNum(fin.tirPct, 0, 45);
         const tirBarX1 = 64 + clampNum(tirVal / 35, 0.04, 0.96) * 32;
-        ins += box(64, 54.5, 5.2, waccBarX1, 57.5, 8.2, M_AMBER, toneI, 0.7);
-        ins += box(64, 62.5, 5.2, tirBarX1, 65.5, 8.2, (fin.tirPct != null && fin.tirPct > fin.wacc) ? M_GOOD : M_ALERT, toneI, 0.7);
+        if (showTir) ins += box(64, 54.5, 5.2, waccBarX1, 57.5, 8.2, M_AMBER, toneI, 0.7);
+        if (showTir) ins += box(64, 62.5, 5.2, tirBarX1, 65.5, 8.2, (fin.tirPct != null && fin.tirPct > fin.wacc) ? M_GOOD : M_ALERT, toneI, 0.7);
         ins += rod([69, 60, 10.2], [91, 60, 10.2], 0.85, M_BRASS, toneI, 0.65, 0.85, 10);
         return ins;
       };
 
       const renderScreens = (alpha) => {
         let det = '';
-        const vpnTxt = `VPN ${fmtSignedK(vpnCur)}  (I0 $${fin.I0_k} vs VP $${Math.round(pvCur)})`;
-        const vpnShort = `VPN ${fmtSignedK(vpnCur)}`;
-        const colTxt = isPos ? '#8af0ae' : '#ff9b8f';
+        const vpnShort = fin.blank ? 'SIN PROBAR' : fin.tie ? 'CASI IGUAL' : `${fin.g ? (isPos ? 'SOBRAN' : 'FALTAN') : 'VPN'} ${fin.g ? `$${Math.abs(vpnCur).toFixed(1)}k` : fmtSignedK(vpnCur)}`;
+        const colsTxt = fin.g ? `PONES $${fin.I0_k}k  |  RECIBES ${fin.blank ? '?' : `$${Math.round(pvCur)}k`}` : `I0 $${fin.I0_k}k  |  VP $${Math.round(pvCur)}k`;
+        const colTxt = off ? '#f4b829' : isPos ? '#8af0ae' : '#ff9b8f';
         if (vis([0, 1, 0])) {
           det += shape([[63, y1 + 0.14, 5.2], [97, y1 + 0.14, 5.2], [97, y1 + 0.14, 10.6], [63, y1 + 0.14, 10.6]], '#1d2a26', 0.85);
           det += txY(80, y1 + 0.28, 8.0, vpnShort, 2.0, colTxt, 800);
-          det += txY(80, y1 + 0.28, 5.7, `I0 $${fin.I0_k}k  |  VP $${Math.round(pvCur)}k`, 1.55, '#fbfaf3', 700);
+          det += txY(80, y1 + 0.28, 5.7, colsTxt, 1.55, '#fbfaf3', 700);
         }
         if (vis([0, -1, 0])) {
           det += shape([[63, y0 - 0.14, 5.2], [97, y0 - 0.14, 5.2], [97, y0 - 0.14, 10.6], [63, y0 - 0.14, 10.6]], '#1d2a26', 0.85);
           det += txNegY(80, y0 - 0.28, 8.0, vpnShort, 2.0, colTxt, 800);
-          det += txNegY(80, y0 - 0.28, 5.7, `I0 $${fin.I0_k}k  |  VP $${Math.round(pvCur)}k`, 1.55, '#fbfaf3', 700);
+          det += txNegY(80, y0 - 0.28, 5.7, colsTxt, 1.55, '#fbfaf3', 700);
         }
         if (vis([1, 0, 0])) {
           det += shape([[x1 + 0.14, 53, 5.2], [x1 + 0.14, 67, 5.2], [x1 + 0.14, 67, 10.6], [x1 + 0.14, 53, 10.6]], '#1d2a26', 0.8);
-          det += tx(x1 + 0.28, 60, 6.8, `TIR ${fmtRate(fin.tirPct)}`, 1.85, '#f4b829', 800);
+          det += tx(x1 + 0.28, 60, 6.8, showTir ? `TIR ${fmtRate(fin.tirPct)}` : 'BALANZA', 1.85, '#f4b829', 800);
         }
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.14, 53, 5.2], [x0 - 0.14, 67, 5.2], [x0 - 0.14, 67, 10.6], [x0 - 0.14, 53, 10.6]], '#1d2a26', 0.8);
-          det += txNegX(x0 - 0.28, 60, 6.8, `WACC ${fin.wacc}%`, 1.85, '#f4b829', 800);
+          det += txNegX(x0 - 0.28, 60, 6.8, showTir ? `WACC ${fin.wacc}%` : 'BALANZA', 1.85, '#f4b829', 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -747,26 +775,26 @@
       out += cyl(69, 60, 12, 13.5, 4.4, DARK, toneI, 0.85, 16);
       out += cyl(69, 60, 13.5, 13.5 + hCap, 3.6, M_AMBER, toneI, 0.9, 16);
       if (vis([0, 0, 1])) {
-        out += txTop(69, 60, 13.7 + hCap, 'I0', 2.0, INK, 800);
+        out += txTop(69, 60, 13.7 + hCap, fin.g ? 'PONES' : 'I0', fin.g ? 1.7 : 2.0, INK, 800);
       }
 
       // Pivote Central y Brazo Basculante (x=76..84, z=12..29)
       const dzTilt = tilt * 2.2;
       out += box(78.6, 58.6, 12, 81.4, 61.4, 24.0, DARK, toneI, 0.9);
       out += rod([73.2, 60, 24.0 - dzTilt], [86.8, 60, 24.0 + dzTilt], 0.85, M_BRASS, toneI, 0.8, 0.85, 10);
-      out += cyl(80.0, 60, 24.0, 27.6, 1.4, isPos ? M_GOOD : M_ALERT, toneI, 0.85, 12);
+      out += cyl(80.0, 60, 24.0, 27.6, 1.4, off ? M_SLATE : isPos ? M_GOOD : M_ALERT, toneI, 0.85, 12);
 
       // Columna Derecha (x=91): Suma VP de Flujos
       out += cyl(91, 60, 12, 13.5, 4.4, DARK, toneI, 0.85, 16);
       if (hVP > 0.3) {
         out += cyl(91, 60, 13.5, 13.5 + hVP, 3.6, vpMat, toneI, 0.9, 16);
         if (vis([0, 0, 1])) {
-          out += txTop(91, 60, 13.7 + hVP, 'ΣVP', 2.0, INK, 800);
+          out += txTop(91, 60, 13.7 + hVP, fin.g ? 'RECIBES' : 'ΣVP', fin.g ? 1.6 : 2.0, INK, 800);
         }
       } else {
-        out += cyl(91, 60, 13.5, 15.0, 3.6, M_ALERT, toneI, 0.85, 16);
+        out += cyl(91, 60, 13.5, 15.0, 3.6, fin.blank ? M_SLATE : M_ALERT, toneI, 0.85, 16);
         if (vis([0, 0, 1])) {
-          out += txTop(91, 60, 15.2, 'VP-', 1.9, '#fbfaf3', 800);
+          out += txTop(91, 60, 15.2, fin.blank ? '?' : 'VP-', 1.9, '#fbfaf3', 800);
         }
       }
 
@@ -776,11 +804,13 @@
     // 4. Semáforo de Decisión APROBAR / RECHAZAR junto al Año 5 (x=112..126, y=22..36, z=4..56)
     function renderDecisionSemaphore(fin, sim, k) {
       const cx = 119, cy = 29;
+      // En los pasos, el semáforo espera a que terminen de sumarse los años
+      const off = fin.blank || fin.tie || (fin.g && sim.active);
       const isOk = sim.active ? sim.vpnActive >= 0 : fin.approved;
       const x0 = 113, x1 = 125, y0 = 23, y1 = 35;
       const pedPts = ptsOfBox(x0, y0, 4, x1, y1, 11.5);
-      const statusTxt = isOk ? 'APROBAR' : 'RECHAZAR';
-      const statusCol = isOk ? '#8af0ae' : '#ff9b8f';
+      const statusTxt = fin.tie ? 'IGUALES' : off ? 'DECISIÓN' : fin.g ? (isOk ? 'CONVIENE' : 'NO') : isOk ? 'APROBAR' : 'RECHAZAR';
+      const statusCol = off ? '#f4b829' : isOk ? '#8af0ae' : '#ff9b8f';
 
       let out = '';
 
@@ -826,8 +856,8 @@
 
       const renderLenses = (alpha) => {
         let lns = '';
-        const upCol = isOk ? '#43c25c' : '#3a423d';
-        const dnCol = isOk ? '#483432' : '#e2483d';
+        const upCol = isOk && !off ? '#43c25c' : '#3a423d';
+        const dnCol = isOk || off ? '#483432' : '#e2483d';
         const drawFaceLenses = (planeFn, offsetCoord, normVec) => {
           if (!vis(normVec)) return '';
           let sFace = '';
@@ -848,8 +878,8 @@
         const nearA = 1 - 0.78 * k;
         out += boxFarFaces(hx0, hy0, hz0, hx1, hy1, hz1, DARK, 0.42 * k);
         out += `<g opacity="${f(k)}">`;
-        out += cyl(cx, cy, 35.2, 40.5, 2.1, isOk ? M_SLATE : M_ALERT, toneI, 0.75, 12);
-        out += cyl(cx, cy, 42.5, 47.8, 2.1, isOk ? M_GOOD : M_SLATE, toneI, 0.75, 12);
+        out += cyl(cx, cy, 35.2, 40.5, 2.1, isOk || off ? M_SLATE : M_ALERT, toneI, 0.75, 12);
+        out += cyl(cx, cy, 42.5, 47.8, 2.1, isOk && !off ? M_GOOD : M_SLATE, toneI, 0.75, 12);
         out += `</g>`;
         out += `<g opacity="${f(nearA)}">${box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, tone, 0.95)}</g>`;
         out += renderLenses(nearA) + hullInk(headPts, 1.5);
@@ -857,7 +887,7 @@
 
       // Baliza superior (z=50..55.5)
       out += box(115.6, 25.6, 50, 122.4, 32.4, 51.4, M_STEEL, toneI, 0.8);
-      out += cyl(cx, cy, 51.4, 55.6, 2.4, isOk ? M_GOOD : M_ALERT, toneI, 0.95, 16);
+      out += cyl(cx, cy, 51.4, 55.6, 2.4, off ? M_SLATE : isOk ? M_GOOD : M_ALERT, toneI, 0.95, 16);
 
       return act('semaforo', out);
     }
@@ -865,8 +895,9 @@
     /* ---------- Escena Completa ---------- */
     function makeFinanceScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const fin = computeFinance(st);
-      const sim = getSimState(st, fin);
+      const { now: fin, seen } = viewFin(st);
+      if (seen.g) seen.gStep = st.cy.step;
+      const simNow = getSimState(st, fin), sim = getSimState(st, seen);
       const zCapTop = capexTopZ(fin.I0_k) + 2.4;
 
       let out = '';
@@ -875,7 +906,7 @@
 
       // 2. Sombras proyectadas sobre el tablero (recortadas a SC_BTOP)
       const hNom = nominalHeight(fin.fcK);
-      const hCap = balanceColHeight(fin.I0_k);
+      const hCap = balanceColHeight(seen.I0_k);
       const hVP = sim.cumPvActive > 0 ? balanceColHeight(sim.cumPvActive) : 1.5;
 
       const shadowSets = [
@@ -908,7 +939,7 @@
       if (sim.active && sim.pulseIdx >= 0 && sim.pulseIdx < YEAR_TOWERS.length) {
         const ptT = YEAR_TOWERS[sim.pulseIdx];
         const pulsePt = on(PZ(4.15), ellUV(ptT.cx, 40, 1.4, 1.4, 10));
-        out += fill(pd(pulsePt), fin.approved ? '#43c25c' : '#e2483d') + ink(pd(pulsePt), 0.7);
+        out += fill(pd(pulsePt), seen.approved ? '#43c25c' : '#e2483d') + ink(pd(pulsePt), 0.7);
       }
 
       // 4. Ensambles disjuntos ordenados 360° con byDepth
@@ -919,15 +950,15 @@
         },
         ...YEAR_TOWERS.map(yt => ({
           box: [[yt.cx - 6, yt.cy - 6, 4], [yt.cx + 6, yt.cy + 6, fin.fcK > 0 ? 16.6 + hNom + 2 : 18.5]],
-          svg: renderYearTower(yt, fin, sim, palMat, k),
+          svg: renderYearTower(yt, fin, simNow, palMat, k),
         })),
         {
           box: [[60, 50, 4], [100, 70, 44]],
-          svg: renderDecisionBalance(fin, sim, palMat, k),
+          svg: renderDecisionBalance(seen, sim, palMat, k),
         },
         {
           box: [[113, 23, 4], [125, 35, 56]],
-          svg: renderDecisionSemaphore(fin, sim, k),
+          svg: renderDecisionSemaphore(seen, sim, k),
         },
       ];
 
@@ -940,7 +971,7 @@
       const pts = [];
       for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
       const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
-      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : (LabCycle.narrow() ? 11 : 8.2) * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
       const colL = [], colR = [];
       const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
       const btn = document.getElementById('btns');
@@ -1004,16 +1035,23 @@
       const zY1PV = fin.fcK > 0 ? 16.6 + hNom / (1 + fin.wacc / 100) : 13.0;
       const zY4PV = fin.fcK > 0 ? 16.6 + hNom / Math.pow(1 + fin.wacc / 100, 4) : 13.0;
 
-      const items = k > 0.6 ? [
-        { at: [26, 63, (10 + zCapTop) * 0.5], text: 'ACTIVOS CAPEX I0', on: fin.I0_k <= 200 },
-        { at: [16, 28, zY1PV], text: 'DESCUENTO (1+R)^-T', on: fin.wacc >= 20 },
-        { at: [74, 16, zY4PV], text: 'VALOR PRESENTE VP', on: fin.approved },
-        { at: [91, 60, 10], text: 'TIR VS WACC', on: fin.tirPct !== null && fin.tirPct > fin.wacc },
-        { at: [119, 29, 44], text: fin.approved ? 'RELE APROBAR' : 'RELE RECHAZAR', on: true },
+      const hoy = isVeiled(st) && st.cy.step === 1;
+      const items = isGuided(st) ? [
+        { at: [26, 63, zCapTop + 1.2], text: 'INVERSIÓN', on: false },
+        { at: [16, 28, zY1Top], text: 'PAGO DE CADA AÑO', on: sim.active },
+        { at: [94, 20, fin.fcK > 0 ? (hoy ? 16.6 + hNom * Math.min(1, st.hoy5 / fin.fcK) : 16.6 + hNom / Math.pow(1 + fin.wacc / 100, 5)) : 13], text: hoy ? 'LO QUE INVIERTES' : 'SU VALOR DE HOY', on: true },
+        { at: [91, 60, 26], text: 'BALANZA', on: false },
+        { at: [119, 29, 50], text: '¿CONVIENE?', on: false },
+      ] : k > 0.6 ? [
+        { at: [26, 63, (10 + zCapTop) * 0.5], text: 'INVERSIÓN I₀', on: false },
+        { at: [16, 28, zY1PV], text: 'DESCUENTO', on: fin.wacc >= 20 },
+        { at: [74, 16, zY4PV], text: 'VALOR PRESENTE', on: fin.approved },
+        { at: [91, 60, 10], text: 'TIR Y WACC', on: fin.tirPct !== null && fin.tirPct > fin.wacc },
+        { at: [119, 29, 44], text: fin.approved ? 'RELÉ APROBAR' : 'RELÉ RECHAZAR', on: true },
       ] : [
-        { at: [26, 63, zCapTop + 1.2], text: 'CAPEX ANO 0', on: false },
-        { at: [16, 28, zY1Top], text: 'FLUJOS ANO 1-5', on: sim.active },
-        { at: [74, 16, zY4PV], text: 'NUCLEO VP', on: fin.approved },
+        { at: [26, 63, zCapTop + 1.2], text: 'CAPEX AÑO 0', on: false },
+        { at: [16, 28, zY1Top], text: 'FLUJOS AÑO 1 A 5', on: sim.active },
+        { at: [74, 16, zY4PV], text: 'VALOR PRESENTE', on: fin.approved },
         { at: [91, 60, 26], text: 'BALANZA VPN', on: fin.approved },
         { at: [119, 29, 50], text: fin.approved ? 'APROBAR' : 'RECHAZAR', on: true },
       ];
@@ -1227,9 +1265,117 @@
       cv_u: 70,
       wacc: 14,
       simPhase: null,
+      hoy5: null,
+      mejoras: false,
     };
 
     let ui = null;
+
+    /* ---------- Pasos guiados: casos, textos y gráficas ---------- */
+    const caso = (st, extra) => Object.assign(st, {
+      I0_k: 200, Q_u: 2200, cv_u: 70, wacc: 14, simPhase: null, hoy5: null, mejoras: false,
+    }, extra);
+    const CRECE5 = r => Math.pow(1 + r / 100, 5);
+    const signo = k => `${k < 0 ? '−' : '+'}${money(Math.abs(k))}`;
+    const simular = (st, uiRef) => startFlowSim(st, uiRef);
+
+    const ventasLine = st => {
+      const fin = computeFinance(st);
+      const queda = fin.fcK < 0 ? `se pierden <strong>${money(-fin.fcK)}</strong>` : `quedan <strong>${money(fin.fcK)}</strong>`;
+      return `Con <strong>${fmtInt(fin.Q_u)}</strong> ventas ${queda} cada año. Comparado con ganar 14% en otra parte, terminas <strong>${money(Math.abs(fin.vpn))} ${fin.vpn < 0 ? 'por debajo' : 'por encima'}</strong>, en dinero de hoy.`;
+    };
+    const hoyLine = st => {
+      const g = st.hoy5 * CRECE5(14);
+      return `Si hoy inviertes <strong>${money(st.hoy5)}</strong> al 14%, en 5 años tienes <strong>${money(g)}</strong>.`;
+    };
+    const tasaLine = st => {
+      const fin = computeFinance(st);
+      return `Con una tasa de <strong>${fin.wacc}%</strong>, los cinco pagos valen hoy ${money(fin.sumPv)}. Frente a los $200,000 invertidos, ${fin.vpn < 0 ? 'faltan' : 'sobran'} <strong>${money(Math.abs(fin.vpn))}</strong>.`;
+    };
+    const gasto = st => ((st.Q_u - 2200) / 100) * 6 + ((70 - st.cv_u) / 5) * 15;
+    const planLine = st => {
+      const fin = computeFinance(st);
+      return `Vender ${fmtInt(fin.Q_u)} con un costo de $${fin.cv_u} exige gastar <strong>${money(gasto(st))}</strong> más y deja ${money(fin.fcK)} al año. ${fin.discPayback == null ? 'En 5 años <strong>no se recupera la inversión</strong>.' : `La inversión se recupera en <strong>${fin.discPayback.toFixed(1)} años</strong>.`}`;
+    };
+
+    const kfmt = v => `${v < 0 ? '−' : ''}$${Math.abs(v)}k`;
+    const G = '#24573e', B = '#2c5899', GR = '#857d6e', NA = '#a84a10';
+
+    function ventasChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = q => computeFinance({ ...st, Q_u: q }).vpn;
+      const qs = Array.from({ length: 27 }, (_, i) => 1000 + i * 100);
+      const seen = [...new Set(trials.map(t => t.x))];
+      return LabCycle.chart({
+        title: 'Cuánto ganas o pierdes frente a invertir al 14%',
+        x: { min: 1000, max: 3600, ticks: [[1000, '1,000'], [1600, '1,600'], [2200, '2,200'], [2800, '2,800'], [3400, '3,400']], label: 'ventas al año' },
+        y: { min: -250, max: 250, ticks: [-250, -125, 0, 125, 250], fmt: kfmt },
+        series: reveal ? [{ color: B, points: qs.map(q => [q, y(q)]) }] : [],
+        dots: (reveal ? [[1200, '1,200'], [2000, '2,000'], [st.Q_u, fmtInt(st.Q_u)]] : seen.map(q => [q, fmtInt(q)])).map(([q, t], i, a) => ({ x: q, y: y(q), color: y(q) < 0 ? NA : G, text: t, strong: i === a.length - 1 })),
+        vline: [{ at: 1200, color: GR, text: 'cubre los costos del año' }],
+        hline: [{ at: 0, color: '#231e16' }],
+      });
+    }
+
+    function hoyChart(st) {
+      const { trials, reveal } = st.cy;
+      if (reveal) {
+        const pts = [1, 2, 3, 4, 5].map(t => [t, 50 / Math.pow(1.14, t)]);
+        return LabCycle.chart({
+          title: 'Cuánto vale hoy cada pago de $50,000',
+          badge: { text: 'Los cinco suman $172,000 de hoy, no $250,000' },
+          x: { min: 0.5, max: 5.5, ticks: [1, 2, 3, 4, 5].map(t => [t, `año ${t}`]) },
+          y: { min: 0, max: 60, ticks: [0, 20, 40, 60], fmt: kfmt },
+          series: [{ color: B, points: pts }],
+          dots: pts.map(([x, y]) => ({ x, y, color: B, text: money(y), strong: x === 5 })),
+          hline: [{ at: 50, color: GR, text: 'cada pago: $50,000' }],
+        });
+      }
+      const seen = [...new Set(trials.map(t => t.x))];
+      return LabCycle.chart({
+        title: 'Cómo crece el dinero que inviertes hoy al 14%',
+        x: { min: -0.3, max: 5.5, ticks: [[0, 'hoy'], 1, 2, 3, 4, [5, 'año 5']] },
+        y: { min: 0, max: 100, ticks: [0, 25, 50, 75, 100], fmt: kfmt },
+        series: seen.map((g, i) => ({ color: i === seen.length - 1 ? B : '#9db3cf', points: [0, 1, 2, 3, 4, 5].map(t => [t, g * Math.pow(1.14, t)]) })),
+        dots: seen.flatMap((g, i) => [{ x: 0, y: g, color: B }, { x: 5, y: g * CRECE5(14), color: B, strong: i === seen.length - 1, text: money(g * CRECE5(14)) }]),
+        hline: [{ at: 50, color: NA, text: '' }],
+        legend: [{ name: 'pago del año 5: $50,000', color: NA }],
+      });
+    }
+
+    function tasaChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = r => computeFinance({ ...st, wacc: r }).vpn;
+      const rs = Array.from({ length: 19 }, (_, i) => 6 + i);
+      const seen = [...new Set(trials.map(t => t.x))];
+      return LabCycle.chart({
+        title: 'Lo que sobra o falta según la tasa',
+        x: { min: 5.5, max: 24.5, ticks: [6, 10, 14, 18, 22].map(r => [r, `${r}%`]), label: LabCycle.narrow() ? '' : 'tasa anual' },
+        y: { min: -40, max: 60, ticks: [-40, -20, 0, 20, 40, 60], fmt: kfmt },
+        series: reveal ? [{ color: B, points: rs.map(r => [r, y(r)]) }] : [],
+        dots: (reveal ? [st.wacc] : seen).map((r, i, a) => ({ x: r, y: y(r), color: y(r) < -1 ? NA : G, text: `${r}%`, strong: i === a.length - 1 })),
+        hline: [{ at: 0, color: '#231e16' }],
+      });
+    }
+
+    function planChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = (q, cv) => computeFinance({ ...st, Q_u: q, cv_u: cv }).discPayback;
+      const cols = { 70: GR, 65: '#3b74b8', 60: G, 55: NA };
+      const qs = [2200, 2300, 2400, 2500, 2600, 2700];
+      const ok = (q, cv) => gasto({ Q_u: q, cv_u: cv }) <= 45 && y(q, cv) != null;
+      return LabCycle.chart({
+        title: reveal ? 'Años para recuperar la inversión con $45,000 o menos' : 'Años para recuperar la inversión en cada plan',
+        x: { min: 2150, max: 2750, ticks: qs.map(q => [q, fmtInt(q)]), label: LabCycle.narrow() ? '' : 'ventas al año' },
+        y: { min: 3, max: 5.2, ticks: [3, 4, 5], fmt: v => `${v} años` },
+        series: reveal ? [70, 65, 60, 55].map(cv => ({ color: cols[cv], points: qs.filter(q => ok(q, cv)).map(q => [q, y(q, cv)]) })) : [],
+        legend: (reveal ? [70, 65, 60, 55] : [...new Set(trials.map(t => t.v.cv_u))]).map(cv => ({ name: LabCycle.narrow() ? `$${cv}` : `costo $${cv}`, color: cols[cv] })),
+        dots: reveal
+          ? [...[70, 65, 60, 55].flatMap(cv => qs.filter(q => ok(q, cv)).map(q => ({ x: q, y: y(q, cv), color: cols[cv] }))), { x: st.Q_u, y: y(st.Q_u, st.cv_u) || 9, color: '#f4b829', strong: true }]
+          : trials.map((t, i) => { const v = y(t.v.Q_u, t.v.cv_u); return { x: t.v.Q_u, y: v || 5.1, color: cols[t.v.cv_u], text: v ? v.toFixed(1) : 'más de 5', strong: i === trials.length - 1 }; }),
+        hline: [{ at: 4, color: '#231e16', text: 'meta: 4 años' }],
+      });
+    }
 
     /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
     mountLab({
@@ -1237,8 +1383,8 @@
       semester: 'Semestre 9–10 · Proyectos e Industria 4.0',
       stepLabel: 'Pieza 1 de 3',
       title: 'Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio',
-      subtitle: 'Evalúa viabilidad financiera real en 5 años contrastando CAPEX contra flujos descontados al WACC, TIR y punto de equilibrio operativo.',
-      intuition: 'Superar el punto de equilibrio operativo solo cubre costos anuales contables; un proyecto únicamente crea valor económico si la suma de flujos futuros descontados al WACC supera la inversión inicial (VPN > 0 y TIR > WACC).',
+      subtitle: 'Decide si conviene comprar una máquina comparando lo que cuesta hoy con lo que deja en 5 años.',
+      cycle: true,
       prev: { label: 'Pieza 18 · Almacén ABC y Picking', href: '../semestre-08/03-almacen-abc-picking.html' },
       next: { label: 'Pieza 20 · Confiabilidad y Curva P-F', href: '02-confiabilidad-mantenimiento.html' },
       getUI: () => ui,
@@ -1270,107 +1416,178 @@
         },
       ],
 
+      freeSetup: st => caso(st, {}),
+
       lessons: [
         {
-          id: 'l1_breakeven_trap',
-          title: 'Equilibrio operativo no basta (Q > Q_pe pero VPN < 0)',
-          summary: 'Un proyecto puede casi duplicar su punto de equilibrio y aun así destruir valor al descontar al WACC.',
-          body: `
-            <p>En el <strong>caso base</strong> (<code>I₀ = $200k</code>, <code>Q = 2,200 u/año</code>, <code>CV = $70/u</code>, <code>WACC = 14%</code>), el precio fijo de <code>$120/u</code> deja un margen de <code>$50/u</code>. El punto de equilibrio es apenas <strong><code>1,200 u/año</code></strong> y el flujo anual es positivo (<code>+$50k/año</code>, <code>+$250k</code> nominales en 5 años).</p>
-            <p>Sin embargo, al descontar cada torre al <code>14%</code>, el valor presente suma solo <code>$171.7k &lt; $200k</code>: <strong><code>VPN = -$28.3k</code></strong> y <strong><code>TIR = 7.9% &lt; 14%</code></strong>. Las torres 3D muestran cómo el descuento encoge los flujos lejanos.</p>
-          `,
-          buttonLabel: 'Cargar caso base (Q > Q_pe pero VPN < 0)',
-          apply: (st, uiRef) => {
-            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 70; st.wacc = 14; st.simPhase = null;
-            if (uiRef) uiRef.flash('Caso base: Q=2,200 > Q_pe=1,200, pero VPN=-$28.3k (TIR 7.9% < WACC 14%)');
+          id: 'c19_equilibrio_no_basta',
+          title: '¿Cuántas ventas hacen falta?',
+          story: '<p>Un taller puede comprar una máquina de <strong>$200,000</strong> que dura 5 años. Cada producto se vende a $120 y cuesta $70 hacerlo. Además hay $60,000 de gastos fijos al año. Si no la compra, ese dinero ganaría <strong>14% al año</strong> en otro negocio. Es un ejercicio de clase, no un consejo de inversión.</p>',
+          setup: st => caso(st, { Q_u: 1300 }),
+          data: [['Queda por unidad', '$50'], ['Gastos fijos', '$60,000 al año'], ['Máquina', '$200,000'], ['En otra parte', '14% al año']],
+          control: { key: 'Q_u', label: 'Ventas al año', min: 1000, max: 3600, step: 100, format: v => `${fmtInt(v)} unidades` },
+          predict: {
+            q: '¿Desde cuántas ventas al año conviene comprar la máquina?',
+            options: ['1,200, porque ahí se cubren los costos del año', '2,000, porque en 5 años devuelve los $200,000', 'Unas 2,400'],
+            actual: 'Conviene desde unas 2,400. Con 1,200 no queda nada para pagar la máquina, y con 2,000 se pierde frente al 14%.',
           },
-          challengeTitle: 'Reto 1 · Haz rentable el proyecto',
-          challengeText: 'Ajusta volumen, costos o inversión desde el caso base hasta lograr <strong><code>VPN &gt; $0k</code></strong> y <strong><code>TIR &gt; WACC</code></strong> para encender el semáforo en <code>APROBAR</code>.',
-          check: st => {
-            const fin = computeFinance(st);
-            return fin.vpn > 0 && fin.tirPct !== null && fin.tirPct > fin.wacc;
+          goal: 'Encuentra el menor número de ventas con el que conviene comprar la máquina.',
+          trial: {
+            label: 'Calcular 5 años',
+            max: 6,
+            out: 'Busca entre el punto que quedó por debajo y el que quedó por encima.',
+            start: 'Elige cuántas unidades se venden y calcula el resultado de los 5 años.',
+            run: st => { const v = computeFinance(st).vpn; return { vpn: v, hit: v >= 0 && v < 20 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${ventasLine({ ...st, Q_u: t.x })} ${t.vpn < 0 ? 'Todavía no conviene.' : 'Conviene, pero también convendría vendiendo menos.'}`,
+            live: ventasLine,
+            after: simular,
           },
-          feedback: st => {
-            const fin = computeFinance(st);
-            return `VPN = ${fmtSignedK(fin.vpn)} (req. > $0k) · TIR = ${fmtRate(fin.tirPct)} vs WACC = ${fin.wacc}%`;
+          explain: {
+            q: 'Con 2,000 ventas, la máquina devuelve los $200,000 en 5 años. ¿Por qué todavía no conviene?',
+            options: [
+              { t: 'Porque no se cubren los gastos fijos del año', why: 'Sí se cubren: 2,000 · $50 son $100,000, y los gastos fijos son $60,000. Piensa en qué más se podía hacer con el dinero.' },
+              { t: 'Porque la máquina se desgasta y vale menos', why: 'El cálculo no cuenta con venderla después. Compara con la otra opción que tenía el taller.' },
+              { t: 'Porque ese dinero habría crecido en otra parte', ok: true },
+            ],
+            concept: '<p>El <strong>punto de equilibrio</strong> es el número de ventas con el que no se gana ni se pierde en el año:</p><p class="cy-formula">Q = CF / (P − CV)</p><p>CF son los gastos fijos del año, P el precio y CV lo que cuesta hacer cada unidad: 60,000 / (120 − 70) = 1,200. Cubre los costos del año. No cubre la máquina ni lo que ese dinero ganaría en otra parte.</p>',
           },
+          apply: [
+            { q: 'Una panadería tiene $3,000 de gastos fijos al mes. Vende cada torta a $25 y le cuesta $10. ¿Cuántas tortas debe vender al mes para no perder?', unit: 'tortas', answer: 200, tol: 4, hint: 'Calcula lo que deja cada torta y divide los gastos fijos entre eso.', solution: '3,000 / (25 − 10) = 200 tortas.' },
+            { q: 'Un gimnasio tiene $4,800 de gastos fijos al mes. Cobra $40 por socio y cada uno le cuesta $8. ¿Cuántos socios necesita para no perder?', unit: 'socios', answer: 150, tol: 3, hint: 'Calcula lo que deja cada socio y divide los gastos fijos entre eso.', solution: '4,800 / (40 − 8) = 150 socios.' },
+            { q: 'Un taller tiene $9,000 de gastos fijos al mes. Cobra $90 por reparación y gasta $60 en repuestos. ¿Cuántas reparaciones necesita para no perder?', unit: 'reparaciones', answer: 300, tol: 6, hint: 'Calcula lo que deja cada reparación y divide los gastos fijos entre eso.', solution: '9,000 / (90 − 60) = 300 reparaciones.' },
+          ],
         },
         {
-          id: 'l2_contribution_margin',
-          title: 'Margen de contribución y apalancamiento operativo',
-          summary: 'Reducir el costo variable unitario eleva MC = P − CV, baja Q_pe y multiplica cada unidad vendida.',
-          body: `
-            <p>Cuando <code>CV = $75/u</code>, el margen unitario es <code>MC = $45/u</code> y necesitas <strong><code>1,333 u/año</code></strong> solo para cubrir los costos fijos de <code>$60k</code>. Cada peso que ahorras en costo variable baja el punto de equilibrio y multiplica el flujo libre anual.</p>
-            <p>Observa las torres <code>Año 1–5</code> y la gráfica derecha de Equilibrio: al bajar <code>CV</code>, el margen de contribución empuja todas las torres hacia arriba.</p>
-          `,
-          buttonLabel: 'Cargar costo variable alto (CV = $75/u, Q = 2,200)',
-          apply: (st, uiRef) => {
-            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 75; st.wacc = 14; st.simPhase = null;
-            if (uiRef) uiRef.flash('CV=$75/u: Q_pe=1,333 u y VPN=-$66.1k. Baja CV a ≤ $55/u');
+          id: 'c19_valor_de_hoy',
+          title: '¿Cuánto vale hoy un pago futuro?',
+          story: '<p>Con 2,200 ventas, la máquina deja <strong>$50,000 cada año</strong>. El último pago llega dentro de 5 años. Mientras tanto, cualquier dinero que tengas hoy puede ganar <strong>14% cada año</strong>, y la ganancia también gana.</p>',
+          setup: st => caso(st, { hoy5: 50 }),
+          data: [['Pago del año 5', '$50,000'], ['Tu dinero gana', '14% al año']],
+          control: { key: 'hoy5', label: 'Dinero que inviertes hoy', min: 15, max: 50, step: 1, format: v => money(v) },
+          predict: {
+            q: '¿Cuánto vale hoy ese pago de $50,000 que llega en 5 años?',
+            options: ['$50,000, es la misma cantidad', '$43,000, un 14% menos', 'Unos $26,000, casi la mitad'],
+            actual: 'Vale unos $26,000: esa cantidad, invertida hoy al 14%, llega a $50,000 en 5 años.',
           },
-          challengeTitle: 'Reto 2 · Apalanca el margen de contribución',
-          challengeText: 'Reduce el costo variable a <strong><code>CV ≤ $55/u</code></strong> para bajar el Punto de Equilibrio a <strong><code>Q_pe ≤ 925 u/año</code></strong> y alcanzar <strong><code>VPN ≥ $60k</code></strong>.',
-          check: st => {
-            const fin = computeFinance(st);
-            return fin.cv_u <= 55 && fin.qPe <= 925 && fin.vpn >= 60;
+          goal: 'Encuentra cuánto hay que invertir hoy para tener $50,000 en 5 años, con un margen de $2,500.',
+          trial: {
+            label: 'Dejar pasar 5 años',
+            max: 4,
+            out: 'Compara por cuánto se multiplicó tu dinero en cada prueba.',
+            start: 'Elige una cantidad e inviértela durante 5 años.',
+            run: st => { const g = st.hoy5 * CRECE5(14); return { g, hit: Math.abs(g - 50) <= 2.5 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${hoyLine({ ...st, hoy5: t.x })} ${t.g > 50 ? 'Te sobra: para llegar a $50,000 basta con menos.' : 'No alcanza para $50,000.'}`,
+            live: hoyLine,
           },
-          feedback: st => {
-            const fin = computeFinance(st);
-            return `CV = $${fin.cv_u}/u (≤$55) · Q_pe = ${fin.qPe.toFixed(0)} u (≤925) · VPN = ${fmtSignedK(fin.vpn)} (≥+$60k)`;
+          explain: {
+            q: '¿Por qué un pago de $50,000 en 5 años vale hoy cerca de la mitad?',
+            options: [
+              { t: 'Porque todo sube de precio en esos 5 años', why: 'Este cálculo no usa ninguna subida de precios. Mira qué hizo tu dinero mientras esperaba.' },
+              { t: 'Porque la mitad, invertida hoy, llega a lo mismo', ok: true },
+              { t: 'Porque puede que al final no te lo paguen', why: 'Aquí el pago es seguro. Aun así vale menos. Mira qué hizo tu dinero mientras esperaba.' },
+            ],
+            concept: '<p>Pasar un pago futuro a dinero de hoy se llama <strong>descontar</strong>:</p><p class="cy-formula">VP = F / (1 + r)ᵗ</p><p>VP es el valor de hoy, F el pago futuro, r la tasa anual y t los años. Si se descuentan los cinco pagos, se suman y se resta la inversión, resulta el <strong>valor presente neto (VPN)</strong>. Aquí: 171.7 − 200 = −28.3 mil dólares, aunque los pagos sumen 250 mil.</p>',
           },
+          apply: [
+            { q: 'Te pagarán $12,100 dentro de 2 años y tu dinero gana 10% al año. ¿Cuánto vale hoy ese pago?', unit: '$', answer: 10000, tol: 200, hint: 'Divide el pago entre 1.10 una vez por cada año.', solution: '12,100 / 1.10² = 12,100 / 1.21 = $10,000.' },
+            { q: 'Te pagarán $1,331 dentro de 3 años y tu dinero gana 10% al año. ¿Cuánto vale hoy ese pago?', unit: '$', answer: 1000, tol: 20, hint: 'Divide el pago entre 1.10 una vez por cada año.', solution: '1,331 / 1.10³ = 1,331 / 1.331 = $1,000.' },
+            { q: 'Te pagarán $28,800 dentro de 2 años y tu dinero gana 20% al año. ¿Cuánto vale hoy ese pago?', unit: '$', answer: 20000, tol: 400, hint: 'Divide el pago entre 1.20 una vez por cada año.', solution: '28,800 / 1.20² = 28,800 / 1.44 = $20,000.' },
+          ],
         },
         {
-          id: 'l3_wacc_stress',
-          title: 'Resistencia al costo de capital (WACC ≥ 20%)',
-          summary: 'Proyectos con flujos justos colapsan cuando sube la tasa mínima exigida por los inversionistas.',
-          body: `
-            <p>El <strong>WACC</strong> mide el costo de oportunidad del capital invertido. Un proyecto marginal que apenas aprobaba al <code>12%</code> se vuelve inviable si la tasa exigida sube a <code>20%</code>: observa en el gráfico izquierdo cómo tu punto verde/rojo se desliza a la derecha más allá de la <code>TIR</code>.</p>
-            <p>Solo un proyecto con margen sólido y volumen suficiente resiste tasas exigentes conservando holgura entre <code>TIR</code> y <code>WACC</code>.</p>
-          `,
-          buttonLabel: 'Cargar estrés financiero borderline (WACC = 20%)',
-          apply: (st, uiRef) => {
-            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 65; st.wacc = 20; st.simPhase = null;
-            if (uiRef) uiRef.flash('WACC 20%: TIR=16.0% < 20% → VPN=-$17.6k. Fortalece el proyecto');
+          id: 'c19_tasa_que_aguanta',
+          title: '¿Qué tasa aguanta el proyecto?',
+          story: '<p>El taller baja el costo a $65 por unidad y ahora la máquina deja <strong>$61,000 cada año</strong> durante 5 años. Los socios pondrán los $200,000, pero cada uno pide una ganancia anual distinta. Mientras más piden, menos valen hoy los pagos futuros.</p>',
+          setup: st => caso(st, { cv_u: 65, wacc: 8 }),
+          data: [['Inversión', '$200,000'], ['Pagos', '$61,000 al año'], ['Duración', '5 años']],
+          control: { key: 'wacc', label: 'Tasa anual que piden los socios', min: 6, max: 24, step: 1, format: v => `${v}%` },
+          predict: {
+            q: '¿Cuál es la tasa más alta que aguanta el proyecto?',
+            options: ['Cerca de 10%: gana 52% en total, repartido en 5 años', 'Cerca de 16%', 'Cerca de 30%: $61,000 al año sobre $200,000'],
+            actual: 'Aguanta cerca de 16%. A esa tasa, los pagos valen hoy lo mismo que la inversión.',
           },
-          challengeTitle: 'Reto 3 · Sobrevive a un WACC exigente',
-          challengeText: 'Somete el proyecto a una tasa exigente (<strong><code>WACC ≥ 20%</code></strong>) y aun así mantenlo rentable con <strong><code>VPN ≥ $25k</code></strong> y <strong><code>TIR ≥ 25%</code></strong>.',
-          check: st => {
-            const fin = computeFinance(st);
-            return fin.wacc >= 20 && fin.vpn >= 25 && fin.tirPct !== null && fin.tirPct >= 25;
+          goal: 'Encuentra la tasa con la que el proyecto ni gana ni pierde: menos de $2,000 de diferencia.',
+          trial: {
+            label: 'Probar esta tasa',
+            max: 5,
+            out: 'Busca entre una tasa que dejó sobrante y otra que dejó faltante.',
+            start: 'Elige una tasa y compara el valor de hoy de los pagos con la inversión.',
+            run: st => { const v = computeFinance(st).vpn; return { vpn: v, hit: Math.abs(v) < 2 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${tasaLine({ ...st, wacc: t.x })} ${t.vpn > 0 ? 'Aguanta una tasa mayor.' : 'No aguanta esa tasa.'}`,
+            live: tasaLine,
+            after: simular,
           },
-          feedback: st => {
-            const fin = computeFinance(st);
-            return `WACC = ${fin.wacc}% (≥20%) · VPN = ${fmtSignedK(fin.vpn)} (≥+$25k) · TIR = ${fmtRate(fin.tirPct)} (≥25%)`;
+          explain: {
+            q: 'Con 16%, el valor presente neto queda casi en cero. ¿Qué significa?',
+            options: [
+              { t: 'Que el proyecto rinde lo mismo que piden los socios', ok: true },
+              { t: 'Que en los 5 años el proyecto no deja ninguna ganancia', why: 'Los pagos suman $305,000 y la inversión fue de $200,000. Esa ganancia existe; mira con qué se compara.' },
+              { t: 'Que las ventas solo alcanzan a cubrir los gastos del año', why: 'Cada año quedan $61,000 después de los gastos. El cero viene de comparar esos pagos con la inversión.' },
+            ],
+            concept: '<p>La tasa que deja el VPN en cero se llama <strong>tasa interna de retorno (TIR)</strong>:</p><p class="cy-formula">−I₀ + Σ FC / (1 + TIR)ᵗ = 0</p><p>I₀ es la inversión, FC el pago de cada año t y Σ indica sumar los años. La tasa que exigen quienes ponen el dinero se llama <strong>costo de capital (WACC)</strong>. El proyecto conviene si la TIR es mayor.</p>',
           },
+          apply: [
+            { q: 'Inviertes $1,000 y dentro de un año recibes $1,250, un solo pago. ¿Cuál es la TIR?', unit: '%', answer: 25, tol: 0.5, hint: 'Busca la tasa que convierte 1,000 en 1,250 en un año.', solution: '1,250 / 1,000 = 1.25, es decir, 25%.' },
+            { q: 'Inviertes $10,000 y dentro de 2 años recibes $14,400, un solo pago. ¿Cuál es la TIR anual?', unit: '%', answer: 20, tol: 0.5, hint: 'Divide lo que recibes entre lo que inviertes y saca la raíz cuadrada, porque son 2 años.', solution: '√(14,400 / 10,000) = 1.20, es decir, 20% al año.' },
+            { q: 'Inviertes $5,000 y dentro de 2 años recibes $6,050, un solo pago. ¿Cuál es la TIR anual?', unit: '%', answer: 10, tol: 0.25, hint: 'Divide lo que recibes entre lo que inviertes y saca la raíz cuadrada, porque son 2 años.', solution: '√(6,050 / 5,000) = 1.10, es decir, 10% al año.' },
+          ],
         },
         {
-          id: 'l4_discounted_payback',
-          title: 'Recuperación rápida en valor presente (Payback Descontado)',
-          summary: 'El payback simple subestima el tiempo real de recuperación al ignorar el valor del dinero en el tiempo.',
-          body: `
-            <p>Con <code>I₀ = $200k</code>, <code>Q = 2,200 u</code> y <code>CV = $60/u</code>, el payback simple parece rápido (<code>2.78 años</code>), pero en <strong>valor presente al 14%</strong> tardas <strong><code>3.77 años</code></strong> en recuperar los <code>$200k</code>.</p>
-            <p>Optimiza volumen, costos o CAPEX para que los núcleos verdes de las primeras torres superen antes el umbral de inversión.</p>
-          `,
-          buttonLabel: 'Cargar payback engañoso (Simple 2.8a vs Desc. 3.8a)',
-          apply: (st, uiRef) => {
-            st.I0_k = 200; st.Q_u = 2200; st.cv_u = 60; st.wacc = 14; st.simPhase = null;
-            if (uiRef) uiRef.flash('Payback simple=2.78 a, pero Descontado=3.77 a (>3.5 a) y VPN=$47.2k');
+          id: 'c19_costo_o_ventas',
+          title: '¿Bajar el costo o vender más?',
+          story: '<p>Con 2,200 ventas y un costo de $70, la máquina no se paga en 5 años al 14%. El taller puede gastar hasta <strong>$45,000 más</strong>: en publicidad, para vender más, o en mejorar el proceso, para que cada unidad cueste menos. Ese gasto también hay que recuperarlo.</p>',
+          setup: st => caso(st, { mejoras: true }),
+          data: [['100 ventas más al año', '$6,000'], ['$5 menos de costo', '$15,000'], ['Límite', '$45,000']],
+          control: [
+            { key: 'Q_u', label: 'Ventas al año', min: 2200, max: 2700, step: 100, format: v => fmtInt(v) },
+            { key: 'cv_u', label: 'Costo por unidad', min: 55, max: 70, step: 5, format: v => `$${v}` },
+          ],
+          predict: {
+            q: '¿En qué conviene gastar los $45,000?',
+            options: ['Todo en vender más', 'Todo en bajar el costo', 'Una parte en cada cosa'],
+            actual: 'Repartir el gasto recupera la inversión antes. Ponerlo todo en una sola cosa tarda más de 4 años.',
           },
-          challengeTitle: 'Reto 4 · Acelera la recuperación descontada',
-          challengeText: 'Consigue recuperar la inversión descontada en <strong><code>Payback Descontado ≤ 3.5 años</code></strong> generando <strong><code>VPN ≥ $80k</code></strong>.',
-          check: st => {
-            const fin = computeFinance(st);
-            return fin.discPayback !== null && fin.discPayback <= 3.5 && fin.vpn >= 80;
+          goal: 'Recupera la inversión en 4 años o menos, al 14%, sin gastar más de $45,000.',
+          trial: {
+            label: 'Probar este plan',
+            max: 5,
+            out: 'Compara cuántos años bajó cada decisión en tus pruebas.',
+            start: 'Elige las ventas y el costo, y calcula cuándo se recupera la inversión.',
+            run: st => { const fin = computeFinance(st), g = gasto(st); return { g, hit: g <= 45 && fin.discPayback != null && fin.discPayback <= 4 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${planLine({ ...st, ...t.v })} ${t.g > 45 ? 'Pasa del límite de $45,000.' : 'Todavía tarda demasiado.'}`,
+            live: st => `${planLine(st)}${gasto(st) > 45 ? ' Pasa del límite de $45,000.' : ''}`,
+            after: simular,
           },
-          feedback: st => {
-            const fin = computeFinance(st);
-            const dpTxt = fin.discPayback === null ? '> 5 a' : `${fin.discPayback.toFixed(2)} a`;
-            return `Payback Desc. = ${dpTxt} (req. ≤ 3.50 a) · VPN = ${fmtSignedK(fin.vpn)} (req. ≥ +$80k)`;
+          explain: {
+            q: '¿Por qué repartir el gasto dio mejor resultado que ponerlo todo en una cosa?',
+            options: [
+              { t: 'Porque vender más no aumenta lo que queda cada año', why: 'Sí aumenta: cada venta adicional deja el precio menos su costo. Mira la fórmula de lo que queda.' },
+              { t: 'Porque el ahorro por unidad se multiplica por más ventas', ok: true },
+              { t: 'Porque bajar el costo solo se nota en el último año', why: 'Se nota todos los años: las cinco torres crecen por igual. Mira qué pasa con el ahorro cuando hay más ventas.' },
+            ],
+            concept: '<p>Lo que queda cada año es un producto de dos factores menos los gastos fijos:</p><p class="cy-formula">FC = Q · (P − CV) − CF</p><p>Q son las ventas, P el precio, CV el costo por unidad y CF los gastos fijos. Mejorar un factor aumenta lo que rinde el otro. El tiempo en que los pagos, descontados, igualan la inversión se llama <strong>periodo de recuperación descontado</strong>.</p>',
           },
+          apply: [
+            { q: 'Un vivero vende 500 plantas al mes a $40. Cada una cuesta $25 y los gastos fijos son $4,500. ¿Cuánto queda al mes?', unit: '$', answer: 3000, tol: 60, hint: 'Multiplica las ventas por lo que deja cada planta y resta los gastos fijos.', solution: '500 · (40 − 25) − 4,500 = 7,500 − 4,500 = $3,000.' },
+            { q: 'Una cafetería vende 800 almuerzos al mes a $15. Cada uno cuesta $9 y los gastos fijos son $3,000. ¿Cuánto queda al mes?', unit: '$', answer: 1800, tol: 36, hint: 'Multiplica las ventas por lo que deja cada almuerzo y resta los gastos fijos.', solution: '800 · (15 − 9) − 3,000 = 4,800 − 3,000 = $1,800.' },
+            { q: 'Una imprenta vende 1,200 libros al año a $50. Cada uno cuesta $35 y los gastos fijos son $10,000. ¿Cuánto queda al año?', unit: '$', answer: 8000, tol: 160, hint: 'Multiplica las ventas por lo que deja cada libro y resta los gastos fijos.', solution: '1,200 · (50 − 35) − 10,000 = 18,000 − 10,000 = $8,000.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c19_equilibrio_no_basta', name: 'Punto de equilibrio', formula: 'Q = CF / (P − CV)', note: 'Ventas que cubren los costos del año, sin contar la inversión.' },
+            { id: 'c19_valor_de_hoy', name: 'Valor presente', formula: 'VP = F / (1 + r)ᵗ', note: 'Pasa un pago futuro a dinero de hoy.' },
+            { id: 'c19_tasa_que_aguanta', name: 'Tasa interna de retorno', formula: '−I₀ + Σ FC / (1 + TIR)ᵗ = 0', note: 'La tasa con la que el VPN queda en cero.' },
+            { id: 'c19_costo_o_ventas', name: 'Lo que queda cada año', formula: 'FC = Q · (P − CV) − CF', note: 'Ventas por lo que deja cada unidad, menos los gastos fijos.' },
+          ]);
+        }
         const fin = computeFinance(st);
         const termsHtml = fin.pvFlows.map((pv, i) => `Año ${i + 1}: <code>${pv >= 0 ? '+' : '-'}$${Math.abs(pv).toFixed(1)}k</code>`).join(' · ');
         return `
@@ -1421,6 +1638,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return '';
         const fin = computeFinance(st);
         const sim = getSimState(st, fin);
         if (sim.active) {
@@ -1432,98 +1650,65 @@
         if (fin.approved) {
           return `<strong>Proyecto viable (APROBAR):</strong> los flujos descontados suman <code>$${fin.sumPv.toFixed(1)}k</code> sobre una inversión de <code>$${fin.I0_k}k</code>, generando <strong><code>VPN = ${fmtSignedK(fin.vpn)}</code></strong> y <strong><code>TIR = ${fmtRate(fin.tirPct)} &gt; ${fin.wacc}%</code></strong>.`;
         }
-        return `<strong>Trampa de equilibrio (RECHAZAR):</strong> aunque superas el punto de equilibrio (<code>${fmtInt(fin.Q_u)} &gt; ${fin.qPe.toFixed(0)} u/año</code>) y sumas <code>${fmtSignedK(fin.nomTotalK)}</code> nominales, al descontar al <code>${fin.wacc}%</code> solo recuperas <code>$${fin.sumPv.toFixed(1)}k</code> → <strong><code>VPN = ${fmtSignedK(fin.vpn)}</code></strong>.`;
+        return `<strong>Todavía no conviene (RECHAZAR):</strong> aunque superas el punto de equilibrio (<code>${fmtInt(fin.Q_u)} &gt; ${fin.qPe.toFixed(0)} u/año</code>) y sumas <code>${fmtSignedK(fin.nomTotalK)}</code> nominales, al descontar al <code>${fin.wacc}%</code> solo recuperas <code>$${fin.sumPv.toFixed(1)}k</code> → <strong><code>VPN = ${fmtSignedK(fin.vpn)}</code></strong>.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (!isGuided(st) ? buildLiveDiagrams(st) : [ventasChart, hoyChart, tasaChart, planChart][st.cy.step](st)),
 
       quiz: [
         {
-          id: 'q1_pe_vs_vpn',
-          q: '¿Por qué un proyecto con ventas superiores al punto de equilibrio (Q > Q_pe) y suma nominal mayor a la inversión puede tener VPN < 0?',
-          options: [
-            'Porque al descontar flujos al WACC (1 + r)⁻ᵗ el valor presente total cae por debajo de la inversión inicial I₀.',
-            'Porque el punto de equilibrio contable asume ventas crecientes al WACC en lugar de flujo constante.',
-            'Porque el cálculo del VPN descuenta el CAPEX inicial I₀ al quinto año de operación.'
-          ],
-          answer: 0,
-          explain: 'El punto de equilibrio mide utilidad contable anual sin costo del capital. Cuando TIR < WACC, el descuento temporal reduce la suma de flujos futuros por debajo de I₀ y resulta VPN < 0.',
-        },
-        {
-          id: 'q2_cv_drop',
-          q: 'Si una mejora de procesos reduce el costo variable unitario (CV) manteniendo constantes P, CF, Q, I₀ y WACC, ¿qué ocurre simultáneamente con Q_pe, TIR y VPN?',
-          options: [
-            'Q_pe sube, mientras TIR y VPN disminuyen.',
-            'Q_pe baja (el margen MC = P − CV aumenta) y tanto la TIR como el VPN suben.',
-            'Q_pe cambia, pero la TIR permanece fija porque solo depende de I₀.'
-          ],
+          id: 'c19_q1_dos_ofertas',
+          q: 'Te ofrecen $10,000 hoy o $12,000 dentro de 3 años. Tu dinero gana 10% al año. ¿Qué conviene más?',
+          options: ['Los $12,000, porque son 20% más', 'Los $10,000 de hoy', 'Las dos ofertas valen lo mismo'],
           answer: 1,
-          explain: 'Al bajar CV crece el margen de contribución MC = P − CV; por tanto Q_pe = CF/MC disminuye, aumenta el flujo libre FC en los 5 años y suben tanto el VPN como la TIR.',
+          explain: 'Los $10,000 invertidos al 10% llegan a $13,310 en 3 años. Los $12,000 futuros valen hoy unos $9,016.',
         },
         {
-          id: 'q3_tir_crossing',
-          q: 'En la curva VPN(r), ¿qué representa la tasa donde la curva cruza el eje horizontal (VPN = 0) y cuál es la regla frente al WACC?',
-          options: [
-            'Es el período de recuperación descontado; se aprueba cuando el WACC supera dicha tasa crítica.',
-            'Es el punto de equilibrio operativo anual; se aprueba siempre que el flujo nominal sea positivo.',
-            'Es la Tasa Interna de Retorno (TIR); para flujos convencionales se aprueba si TIR > WACC.'
-          ],
+          id: 'c19_q2_orden',
+          q: 'Dos proyectos cuestan lo mismo y dejan $90,000 en total en 3 años. Uno paga más al principio; el otro, al final. ¿Cuál tiene mayor valor presente neto?',
+          options: ['El que paga más al final', 'Los dos iguales, porque suman lo mismo', 'El que paga más al principio'],
           answer: 2,
-          explain: 'Por definición, la TIR es la tasa de descuento r* donde VPN(r*) = 0. Como VPN(r) es decreciente para flujos convencionales (−I₀ seguido de FC > 0), exigir TIR > WACC equivale exactamente a VPN(WACC) > 0.',
+          explain: 'Cada pago se divide entre (1 + r)ᵗ. Los que llegan antes se descuentan menos veces, así que el que paga más al principio vale más hoy.',
+        },
+        {
+          id: 'c19_q3_tir',
+          q: 'Un proyecto tiene una TIR de 18%. Quienes ponen el dinero pasan de exigir 12% a exigir 20%. ¿Qué cambia?',
+          options: ['La TIR sigue en 18%, pero ya no conviene', 'La TIR sube a 20% y sigue conviniendo', 'La TIR baja a 10% y ya no conviene'],
+          answer: 0,
+          explain: 'La TIR depende solo de la inversión y de los pagos. Lo que cambia es la tasa con la que se compara: 18% es menos que 20%.',
         },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Nave CAPEX Año 0 (Inversión I₀)',
-          role: 'Su altura escala únicamente con la inversión inicial I₀; en Rayos X expone la nave civil y maquinaria de capital.',
-          focus: (st, uiRef) => {
-            const fin = computeFinance(st);
-            uiRef.camTo(58, 34);
-            uiRef.flash(`CAPEX Año 0: inversión inicial I₀ = -$${fin.I0_k}k (desembolso único t = 0)`);
-          },
+          name: 'Edificio de la inversión (año 0)',
+          role: 'Crece con el dinero que se pone al empezar.',
+          focus: (st, uiRef) => { uiRef.camTo(58, 34); uiRef.flash(`Inversión: $${fmtInt(computeFinance(st).I0_k * 1000)}`); },
         },
         {
           badge: '02',
-          name: 'Torres de Flujo Nominal (FCₜ Año 1–5)',
-          role: 'Carcasa de vidrio graduada a la altura del flujo libre anual FC (o barra roja hundida si FC < 0).',
-          focus: (st, uiRef) => {
-            const fin = computeFinance(st);
-            uiRef.camTo(35, 34);
-            uiRef.flash(`Flujo nominal anual FC = ${fmtSignedK(fin.fcK)}/año (Total 5 años: ${fmtSignedK(fin.nomTotalK)})`);
-          },
+          name: 'Torres de vidrio (años 1 a 5)',
+          role: 'La altura del vidrio es lo que queda cada año. Si se pierde dinero, aparece una barra roja hacia abajo.',
+          focus: (_st, uiRef) => { uiRef.camTo(35, 34); uiRef.flash('Cada torre es el pago de un año'); },
         },
         {
           badge: '03',
-          name: 'Núcleos de Valor Presente (VPₜ) y Descuento',
-          role: 'Núcleo sólido verde o rojo de altura FC/(1+WACC)ᵗ que se encoge del Año 1 al 5 al subir el WACC.',
-          focus: (st, uiRef) => {
-            const fin = computeFinance(st);
-            uiRef.camTo(45, 32);
-            uiRef.flash(`Año 1 VP=$${fin.pvFlows[0].toFixed(1)}k → Año 5 VP=$${fin.pvFlows[4].toFixed(1)}k (WACC ${fin.wacc}%)`);
-          },
+          name: 'Bloque dentro de cada torre',
+          role: 'Lo que vale hoy ese pago. Los años lejanos valen menos.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 32); uiRef.flash('El bloque interior es el valor de hoy de cada pago'); },
         },
         {
           badge: '04',
-          name: 'Balanza CAPEX vs. Σ VP y Comparador TIR/WACC',
-          role: 'Compara I₀ contra Σ VP; en Rayos X expone los émbolos internos TIR vs. WACC.',
-          focus: (st, uiRef) => {
-            const fin = computeFinance(st);
-            uiRef.camTo(28, 34);
-            uiRef.flash(`Balanza: Σ VP $${fin.sumPv.toFixed(1)}k vs CAPEX $${fin.I0_k}k → VPN ${fmtSignedK(fin.vpn)}`);
-          },
+          name: 'Balanza',
+          role: 'Compara la inversión, a la izquierda, con lo que valen hoy todos los pagos, a la derecha.',
+          focus: (_st, uiRef) => { uiRef.camTo(28, 34); uiRef.flash('Balanza: inversión contra valor de hoy de los pagos'); },
         },
         {
           badge: '05',
-          name: 'Semáforo de Decisión y Rayos X',
-          role: 'Indica APROBAR (verde) o RECHAZAR (rojo) junto al Año 5; en Rayos X muestra bandas (1+r)⁻ᵗ y relés.',
-          focus: (st, uiRef) => {
-            const fin = computeFinance(st);
-            uiRef.camTo(24, 34);
-            uiRef.setXR(true);
-            uiRef.flash(`Rayos X activo: ${fin.approved ? 'APROBAR' : 'RECHAZAR'} · TIR ${fmtRate(fin.tirPct)} vs WACC ${fin.wacc}%`);
-          },
+          name: 'Semáforo de decisión',
+          role: 'Verde si los pagos, en dinero de hoy, superan la inversión. Rojo si no alcanzan.',
+          focus: (_st, uiRef) => { uiRef.camTo(24, 34); uiRef.flash('Semáforo: conviene o no conviene'); },
         },
       ],
     });
@@ -1533,7 +1718,7 @@
       mountEl: '#cf-mount',
       fig: '19',
       turn: 'full',
-      title: 'Evaluación de Proyectos: VPN, TIR y Punto de Equilibrio',
+      title: 'Inversión, cinco años de pagos y balanza',
       credit: false,
       palette: 'mint',
       size: [SC_W, SC_D, SC_H],
@@ -1542,11 +1727,39 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const fin = computeFinance(st);
         return `VPN=${fmtSignedK(fin.vpn)} · TIR=${fmtRate(fin.tirPct)} · Q_pe=${fin.qPe.toFixed(0)}u · ${fin.approved ? 'APROBAR' : 'RECHAZAR'}`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const { step, reveal, last } = st.cy, small = true;
+          const v = reveal ? st : last ? { ...st, ...last.v } : null;
+          const g = v && computeFinance(v);
+          if (step === 0) {
+            return [
+              { label: 'Queda cada año', value: g ? signo(g.fcK) : '—' },
+              { label: 'Frente a ganar 14%', value: g ? signo(g.vpn) : '—', small },
+            ];
+          }
+          if (step === 1) {
+            return [
+              { label: 'Inviertes hoy', value: v ? money(v.hoy5) : '—' },
+              { label: 'Tienes en 5 años', value: v ? money(v.hoy5 * CRECE5(14)) : '—', small },
+            ];
+          }
+          if (step === 2) {
+            return [
+              { label: g ? `Pagos con tasa de ${g.wacc}%` : 'Valor de hoy de los pagos', value: g ? money(g.sumPv) : '—' },
+              { label: 'Sobra o falta', value: g ? signo(g.vpn) : '—', small },
+            ];
+          }
+          return [
+            { label: 'Se recupera en', value: !g ? '—' : g.discPayback == null ? 'Más de 5 años' : `${g.discPayback.toFixed(1)} años` },
+            { label: 'Gasto adicional', value: v ? money(gasto(v)) : '—', small },
+          ];
+        }
         const fin = computeFinance(st);
         const decColor = fin.approved ? '#24573e' : '#8c2a19';
         return [
@@ -1616,9 +1829,10 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
-      const fin = computeFinance(st);
-      return `Rayos X activo: Nave CAPEX Año 0 (I₀ = $${fin.I0_k}k), bandas de descuento (1+${fin.wacc}%)⁻ᵗ en Año 1–5 y comparador interno TIR (${fmtRate(fin.tirPct)}) vs WACC (${fin.wacc}%).`;
+      return isGuided(st) ? 'Rayos X: interior de torres y balanza.' : 'Rayos X: descuento por año, TIR y WACC.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.09, height: 0.79 });
 
     if (window.__lab) window.__lab.sync();
   })();
