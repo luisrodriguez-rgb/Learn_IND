@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pieza 2 · Metrología, Pie de Rey y Ajustes ISO</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .vernier-wrap {
       display: flex;
@@ -227,6 +228,11 @@
         font-size: 10.5px;
       }
     }
+    .vk-pair { display: grid; grid-template-columns: 250px 1fr; gap: 10px; }
+    .vk-pair svg { display: block; width: 100%; height: auto; }
+    .vk-name { margin: 0 0 5px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+    .vk-pair + .vk-name { margin-top: 11px; }
+    @media (max-width: 600px) { .vk-pair { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -234,6 +240,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -283,7 +290,78 @@
       const n = r2(v);
       return (n > 0 ? '+' : n < 0 ? '−' : '±') + Math.abs(n).toFixed(2) + ' mm';
     };
-    const fitKind = j => (j >= 0.005 ? 'Juego' : j <= -0.005 ? 'Interferencia' : 'Transición');
+    // Un par concreto queda con juego o con interferencia
+    const pairKind = j => (j >= 0.005 ? 'Juego' : j <= -0.005 ? 'Interferencia' : 'Sin juego');
+    /* El tipo de ajuste depende de las zonas de tolerancia de todas las piezas, no de un par:
+       juego = todos los pares con juego; interferencia = ninguno; transición = según el par. */
+    const fitLimits = (D, tD, d, td) => ({ lo: r2((D - tD) - (d + td)), hi: r2((D + tD) - (d - td)) });
+    const fitKind = z => (z.lo >= 0 ? 'Juego' : z.hi <= 0 ? 'Interferencia' : 'Transición');
+
+    /* ---------- Casos de los pasos guiados (shared/lab-cycle.js) ---------- */
+    const { guided: isGuided } = LabCycle;
+    const READ_D = 19.85; // eje que se mide en el paso 1
+    const LOT_HOLE = 20.06; // paso 2: agujero del cliente
+
+    // Paso 2: 1,000 ejes con distribución normal (σ = 0.03 mm). Cada máquina del cliente tolera cerca de 0.06 mm (σ = 0.015).
+    const cdf = z => {
+      const t = 1 / (1 + 0.2316419 * Math.abs(z));
+      const p = Math.exp(-z * z / 2) * 0.3989423 * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+      return z > 0 ? 1 - p : p;
+    };
+    function lotCost(t) {
+      const n = 400, dx = 2 * t / n;
+      let bad = 0;
+      for (let i = 0; i < n; i++) {
+        const x = -t + (i + 0.5) * dx;
+        const fails = 1 - cdf((0.06 - x) / 0.015) + cdf((-0.06 - x) / 0.015);
+        bad += Math.exp(-x * x / 0.0018) / (0.03 * Math.sqrt(2 * Math.PI)) * fails * dx;
+      }
+      const scrap = Math.round(2000 * (1 - cdf(t / 0.03)));
+      const back = Math.round(1000 * bad);
+      return { scrap, back, scrapCost: scrap * 4, backCost: back * 50, total: scrap * 4 + back * 50 };
+    }
+
+    // Pasos 3 y 4: 1,000 pares al azar (siempre los mismos); cada pieza cae en cualquier punto de su tolerancia
+    const PAIRS = (() => {
+      let a = 7;
+      const u = () => {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      return Array.from({ length: 1000 }, () => [2 * u() - 1, 2 * u() - 1]);
+    })();
+    const FIT_CASES = { 2: { tD: 0.03, lo: 0.01, hi: 0.12 }, 3: { tD: 0.02, lo: 0.02, hi: 0.12 } };
+    function pairStats(step, nom, t) {
+      const c = FIT_CASES[step];
+      let tight = 0, loose = 0;
+      for (const [p, q] of PAIRS) {
+        const j = 20 + c.tD * p - (nom + t * q);
+        if (j < c.lo - 1e-9) tight++;
+        else if (j > c.hi + 1e-9) loose++;
+      }
+      const z = fitLimits(20, c.tD, nom, t);
+      return { tight, loose, good: 1000 - tight - loose, z, all: z.lo >= c.lo - 1e-9 && z.hi <= c.hi + 1e-9 };
+    }
+    const shaftTol = (step, v) => (step === 2 ? 0.02 : v.tolG);
+    const shaftCost = t => 0.12 / t;
+
+    // Lo que se ve en el banco: en los pasos, las medidas salen de la decisión del estudiante
+    function benchView(st) {
+      if (!isGuided(st)) return st;
+      const { step } = st.cy;
+      const c = Object.create(st);
+      c.bandC = 20;
+      if (step === 0) Object.assign(c, { D: 20.03, d: READ_D, tol: 0.05, hideD: !st.cy.reveal });
+      else if (step === 1) Object.assign(c, { D: LOT_HOLE, d: 20 + st.tolG, tol: st.tolG });
+      else {
+        const { tD } = FIT_CASES[step];
+        const t = shaftTol(step, st);
+        Object.assign(c, { D: 20 - (st.worst ? tD : 0), d: st.nom + (st.worst ? t : 0), tol: tD });
+      }
+      return c;
+    }
     const vernierInfo = dVal => {
       const steps = Math.round(dVal * 20);
       const vRead = r2(steps * 0.05);
@@ -354,7 +432,8 @@
     // Bloque con agujero pasante horizontal (X)
     function drawBoreBlock(st, palMat, kXR, slideOffset, impactPulse) {
       const rd = radOf(st.d), rD = radOf(st.D);
-      const rTolHi = radOf(20.0 + st.tol), rTolLo = radOf(20.0 - st.tol);
+      const bandC = st.bandC != null ? st.bandC : st.D;
+      const rTolHi = radOf(bandC + st.tol), rTolLo = radOf(bandC - st.tol);
       const jVal = r2(st.D - st.d);
       const xTip = SHAFT_TIP0 - slideOffset;
       const hasShaftInside = xTip < BX1 - 0.15;
@@ -476,7 +555,7 @@
 
       // Mecanismo interno en Rayos X
       let xrInside = '';
-      // 1) Banda de tolerancia [20.00 - tol, 20.00 + tol]
+      // 1) Banda de tolerancia del agujero
       const tolCol = '#d49c1f';
       const tolFill = '#f4b829';
       for (const txPos of [BX0 + 2, (BX0 + BX1) / 2, BX1 - 2]) {
@@ -499,7 +578,7 @@
       xrInside += `<path d="${pd([[BX0, CY, CZ + rD], [BX1, CY, CZ + rD]], false)}" fill="none" stroke="#2c5ba8" stroke-width="1.2" opacity="${f(kXR)}"/>`;
       xrInside += `<path d="${pd([[BX0, CY, CZ - rD], [BX1, CY, CZ - rD]], false)}" fill="none" stroke="#2c5ba8" stroke-width="1.2" opacity="${f(kXR)}"/>`;
 
-      // 3) Zona de Holgura (menta/azul), Transición (ámbar) o Interferencia (tomate rojo)
+      // 3) Zona de holgura (menta), sin juego (ámbar) o interferencia (rojo) de este par
       const zoneCol = jVal >= 0.005 ? '#3da676' : jVal <= -0.005 ? '#e2483d' : '#f4b829';
       if (Math.abs(rD - rd) > 0.12) {
         const rMin = Math.min(rD, rd), rMax = Math.max(rD, rd);
@@ -513,7 +592,7 @@
           xrInside += `<path d="${zOuter} ${zInner}" fill="${zoneCol}" fill-rule="evenodd" opacity="${f((zPos > BX1 - 2 ? 0.58 : 0.34) * kXR)}"/>`;
         }
       } else {
-        // Transición exacta: anillo de contacto justo en rD
+        // Sin juego: anillo de contacto justo en rD
         const tBand = pd(on(PX(BX1 - 0.4), ellUV(CY, CZ, rD + 0.5, rD + 0.5, 28))) + ' ' + pd(on(PX(BX1 - 0.4), ellUV(CY, CZ, rD - 0.5, rD - 0.5, 28)));
         xrInside += `<path d="${tBand}" fill="${zoneCol}" fill-rule="evenodd" opacity="${f(0.65 * kXR)}"/>`;
       }
@@ -640,7 +719,7 @@
           if (isLast) {
             segSvg += cylXSeg(shaftEnd, shaftEnd + 2.4, CY, CZ, rd + 1.4, RAIL_BASE, true, true, 0.9, 24);
             const labelX = calActive ? 88.5 : Math.max(bodyS + 7, Math.min(shaftEnd - 7, 74));
-            if (shaftEnd - bodyS > 8) {
+            if (shaftEnd - bodyS > 8 && !st.hideD) {
               if (vis([0, 1, 0])) {
                 segSvg += txY(labelX, CY + rd + 0.25, CZ - 1.3, `Ød ${st.d.toFixed(2)}`, 3.4, INK, 800);
               }
@@ -832,7 +911,8 @@
     }
 
     /* ---------- Escena completa ---------- */
-    function scene(st, palMat) {
+    function scene(rawSt, palMat) {
+      const st = benchView(rawSt);
       const kXR = ease(st.xr || 0);
       const slideOffset = (st.slide || 0) * 32.0; // 0 => xTip=62; 1 => xTip=30
       const impactPulse = st.impactT || 0;
@@ -906,6 +986,12 @@
     let animToken = 0;
     let animMode = null;
 
+    function resetBench(st) {
+      animToken++;
+      animMode = null;
+      Object.assign(st, { slide: 0, fitState: 'idle', impactT: 0, worst: false });
+    }
+
     function measureWithCaliper(st, uiRef) {
       const v = vernierInfo(st.d);
       st.measured = true;
@@ -943,7 +1029,10 @@
     }
 
     function runAssemble(st, uiRef) {
-      const jVal = r2(st.D - st.d);
+      const bench = benchView(st);
+      const jVal = r2(bench.D - bench.d);
+      const say = (freeTxt, guidedTxt) => uiRef.flash(isGuided(st)
+        ? `${st.cy.step === 1 ? 'El eje más grueso que aceptas' : 'El par más apretado del lote'}: ${guidedTxt}` : freeTxt, 2600);
       const startSlide = st.slide || 0;
       const startCal = st.calT || 0;
       const token = ++animToken;
@@ -953,8 +1042,7 @@
 
       if (jVal >= 0.005) {
         st.fitState = 'ok';
-        st.assembledOk = true;
-        uiRef.flash(`Ajuste con JUEGO (${fmtSigned(jVal)}): entra suave hasta el fondo ✓`, 2400);
+        say(`Este par tiene juego (${fmtSigned(jVal)}): entra hasta el fondo`, 'entra');
         const dur = 0.85;
         uiRef.animate(dt => {
           if (token !== animToken) return false;
@@ -972,7 +1060,7 @@
         });
       } else if (jVal > -0.005) {
         st.fitState = 'tight';
-        uiRef.flash(`Ajuste de TRANSICIÓN (${fmtSigned(jVal)}): entra justo con presión media`, 2400);
+        say('Este par no tiene juego (0.00 mm): entra a presión', 'entra a presión');
         const dur = 1.15;
         uiRef.animate(dt => {
           if (token !== animToken) return false;
@@ -990,9 +1078,7 @@
         });
       } else {
         st.fitState = 'blocked';
-        st.sawInterference = true;
-        st.assembledOk = false;
-        uiRef.flash(`INTERFERENCIA (${fmtSigned(jVal)}): eje > agujero, bloqueado en boca ✕`, 2600);
+        say(`Este par tiene interferencia (${fmtSigned(jVal)}): el eje no entra`, 'no entra');
         const dur = 0.85;
         uiRef.animate(dt => {
           if (token !== animToken) return false;
@@ -1029,9 +1115,41 @@
       st.slide = 0;
       st.fitState = 'idle';
       st.impactT = 0;
-      st.assembledOk = false;
-      st.sawInterference = false;
       uiRef.flash('Nominal reiniciado · D=20.00 / d=20.00 mm · t=±0.04 mm', 1800);
+    }
+
+    /* ---------- Zonas de tolerancia: dónde puede caer cada agujero y cada eje ---------- */
+    const MONO = 'font-family="ui-monospace,Menlo,monospace"';
+    function zonesSvg(D, tD, d, td, min, max, detail) {
+      const W = LabCycle.narrow() ? 380 : 740, x0 = 14, x1 = W - 14;
+      const X = v => x0 + ((v - min) / (max - min)) * (x1 - x0);
+      const z = fitLimits(D, tD, d, td);
+      const T = (x, y, t, o = '') => `<text x="${f(x)}" y="${y}" ${MONO} font-size="11" ${o}>${t}</text>`;
+      const at = (x, w) => Math.max(x0, Math.min(x1 - w, x)); // los rótulos no se salen del marco
+      const bar = (c, t, y, col, name, ty) => `<rect x="${f(X(c - t))}" y="${y}" width="${f(X(c + t) - X(c - t))}" height="24" rx="2" fill="${col}" fill-opacity=".28" stroke="${col}" stroke-width="1.4"/>
+        <line x1="${f(X(c))}" x2="${f(X(c))}" y1="${y}" y2="${y + 24}" stroke="${col}" stroke-width="1.4" stroke-dasharray="3 2"/>
+        ${T(at(X(c - t), 27 * 6.7), ty, `${name}: ${(c - t).toFixed(2)} a ${(c + t).toFixed(2)} mm`, `font-weight="700" fill="${col}"`)}`;
+      const arrow = (a, b, y, name, v) => {
+        const col = v >= 0 ? '#24573e' : '#a63228';
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        const txt = `${name} ${fmtSigned(v)}`, w = txt.length * 6.7;
+        const right = X(hi) + 8 + w < x1;
+        return `<line x1="${f(X(lo))}" x2="${f(X(hi))}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="2"/>
+          ${[lo, hi].map(v2 => `<line x1="${f(X(v2))}" x2="${f(X(v2))}" y1="${y - 4}" y2="${y + 4}" stroke="${col}" stroke-width="2"/>`).join('')}
+          ${T(right ? X(hi) + 8 : X(lo) - 8, y + 4, txt, `text-anchor="${right ? 'start' : 'end'}" font-weight="700" fill="${col}"`)}`;
+      };
+      const over = d + td > D - tD + 1e-9;
+      const ticks = [];
+      for (let v = Math.ceil(min * 20 - 1e-6); v <= max * 20 + 1e-6; v++) if (!LabCycle.narrow() || v % 2 === 0) ticks.push(v / 20);
+      return `<svg class="cy-chart" viewBox="0 0 ${W} 186" role="img" aria-label="Agujeros de ${(D - tD).toFixed(2)} a ${(D + tD).toFixed(2)} mm; ejes de ${(d - td).toFixed(2)} a ${(d + td).toFixed(2)} mm">
+        ${over ? `<rect x="${f(X(D - tD))}" y="24" width="${f(X(Math.min(d + td, max)) - X(D - tD))}" height="96" fill="#cf5038" fill-opacity=".15"/>` : ''}
+        ${bar(D, tD, 24, '#1d4f91', 'Agujeros', 17)}
+        ${bar(d, td, 96, '#6c562c', 'Ejes', 135)}
+        ${detail ? arrow(D - tD, d + td, 62, 'juego mínimo', z.lo) + arrow(D + tD, d - td, 82, 'juego máximo', z.hi)
+          : over ? T(at(X(D - tD) + 6, 32 * 6.7), 76, 'aquí un eje puede ser más grueso', 'fill="#a63228"') : ''}
+        <line x1="${x0}" x2="${x1}" y1="152" y2="152" stroke="#857d6e"/>
+        ${ticks.filter(v => X(v) > x0 + 12 && X(v) < x1 - 12).map(v => `<line x1="${f(X(v))}" x2="${f(X(v))}" y1="152" y2="157" stroke="#857d6e"/>${T(X(v), 171, v.toFixed(2), 'text-anchor="middle" fill="#5d6672"')}`).join('')}
+      </svg>`;
     }
 
     /* ---------- SVG en vivo para extraHTML: Pie de Rey paso a paso + Diagrama ISO de Zonas ---------- */
@@ -1041,11 +1159,7 @@
       const dHole = r2(st.D);
       const tolVal = r2(st.tol);
       const jVal = r2(dHole - dReal);
-      const lInf = r2(20.0 - tolVal);
-      const lSup = r2(20.0 + tolVal);
-      const dInTol = dReal >= lInf - 1e-6 && dReal <= lSup + 1e-6;
-      const DInTol = dHole >= lInf - 1e-6 && dHole <= lSup + 1e-6;
-      const bothOk = dInTol && DInTol;
+      const zone = fitLimits(dHole, tolVal, dReal, tolVal);
 
       /* ---- 1) Visor SVG Pie de Rey (apreciación 0.05 mm) ---- */
       const W_SVG = 760, H_VERN = 150;
@@ -1141,166 +1255,6 @@
         </svg>
       `;
 
-      /* ---- 2) Diagrama estilo Norma ISO de Zonas de Tolerancia ---- */
-      const H_ISO = 200;
-      const bMin = 19.83, bMax = 20.17;
-      const bx0 = 142, bx1 = 738;
-      const valToBX = val => bx0 + ((Math.max(bMin, Math.min(bMax, val)) - bMin) / (bMax - bMin)) * (bx1 - bx0);
-      const xNom = valToBX(20.0);
-      const xLInf = valToBX(lInf);
-      const xLSup = valToBX(lSup);
-      const xD = valToBX(dHole);
-      const xd = valToBX(dReal);
-
-      const dDelta = r2(dReal - 20.0);
-      const DDelta = r2(dHole - 20.0);
-      const fmtDelta = val => (val > 0 ? '+' : val < 0 ? '−' : '±') + Math.abs(val).toFixed(2);
-
-      // Etiquetas de cota D y d en cajas técnicas sin recorte lateral
-      const placeTagX = (xRef, preferRight) => {
-        if (preferRight && xRef < bx1 - 128) return { tx: xRef + 8, anchor: 'start', bx: xRef + 6 };
-        if (!preferRight && xRef > bx0 + 128) return { tx: xRef - 8, anchor: 'end', bx: xRef - 118 };
-        return xRef < (bx0 + bx1) / 2
-          ? { tx: xRef + 8, anchor: 'start', bx: xRef + 6 }
-          : { tx: xRef - 8, anchor: 'end', bx: xRef - 118 };
-      };
-      const tagD = placeTagX(xD, dHole >= 20.0);
-      const tagd = placeTagX(xd, dReal >= 20.0);
-
-      // Pista media de Ajuste ISO (Juego / Transición / Solape)
-      const isGap = jVal >= 0.005;
-      const isInterf = jVal <= -0.005;
-      const fitCls = isGap ? 'fit-ok' : isInterf ? 'fit-bad' : 'fit-tight';
-      const fitBadgeTxt = isGap
-        ? `Juego +J = ${fmtSigned(jVal)} (D > d)`
-        : isInterf
-          ? `Solape / Interferencia = ${fmtSigned(jVal)} (d > D)`
-          : `Transición · J = ${fmtSigned(jVal)} (D ≈ d)`;
-
-      let fitBandSvg = '';
-      const xMinFit = Math.min(xD, xd);
-      const xMaxFit = Math.max(xD, xd);
-      const wFit = xMaxFit - xMinFit;
-
-      if (isGap) {
-        const yMid = 106;
-        const gapLbl = `Juego +J: ${fmtSigned(jVal)}`;
-        const lblW = gapLbl.length * 6.4 + 16;
-        const fitMid = (xMinFit + xMaxFit) / 2;
-        const insideArrow = wFit >= lblW + 24;
-        const pillX = insideArrow
-          ? fitMid - lblW / 2
-          : (xMaxFit + lblW + 16 <= bx1 ? xMaxFit + 10 : Math.max(bx0 + 6, xMinFit - lblW - 10));
-        fitBandSvg = `
-          <rect x="${f(xMinFit)}" y="90" width="${f(wFit)}" height="32" fill="#e7efe9" fill-opacity="0.85" stroke="#24573e" stroke-width="1" stroke-dasharray="3 2"/>
-          <line x1="${f(xD)}" y1="82" x2="${f(xD)}" y2="122" stroke="#1d4f91" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-          <line x1="${f(xd)}" y1="90" x2="${f(xd)}" y2="130" stroke="#6c562c" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-          <line x1="${f(xMinFit + 2)}" y1="${yMid}" x2="${f(xMaxFit - 2)}" y2="${yMid}" stroke="#24573e" stroke-width="1.4"/>
-          <polygon points="${f(xMinFit)},${yMid} ${f(xMinFit + 5.5)},${yMid - 3} ${f(xMinFit + 5.5)},${yMid + 3}" fill="#24573e"/>
-          <polygon points="${f(xMaxFit)},${yMid} ${f(xMaxFit - 5.5)},${yMid - 3} ${f(xMaxFit - 5.5)},${yMid + 3}" fill="#24573e"/>
-          ${!insideArrow ? `<line x1="${f(pillX > xMaxFit ? xMaxFit : xMinFit)}" y1="${yMid}" x2="${f(pillX > xMaxFit ? pillX : pillX + lblW)}" y2="${yMid}" stroke="#24573e" stroke-width="1" stroke-dasharray="2 2"/>` : ''}
-          <rect x="${f(pillX)}" y="96" width="${f(lblW)}" height="20" rx="2" fill="#e7efe9" stroke="#24573e" stroke-width="1"/>
-          <text x="${f(pillX + lblW / 2)}" y="109.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#24573e">${gapLbl}</text>
-        `;
-      } else if (isInterf) {
-        const yMid = 106;
-        const intLbl = `Solape −J: ${fmtSigned(jVal)}`;
-        const lblW = intLbl.length * 6.4 + 16;
-        const fitMid = (xMinFit + xMaxFit) / 2;
-        const insideArrow = wFit >= lblW + 24;
-        const pillX = insideArrow
-          ? fitMid - lblW / 2
-          : (xMaxFit + lblW + 16 <= bx1 ? xMaxFit + 10 : Math.max(bx0 + 6, xMinFit - lblW - 10));
-        let hatchLines = '';
-        for (let hx = xMinFit - 16; hx <= xMaxFit + 16; hx += 8) {
-          hatchLines += `<line x1="${f(hx)}" y1="122" x2="${f(hx + 16)}" y2="90" stroke="#b83a24" stroke-width="0.9" opacity="0.38"/>`;
-        }
-        fitBandSvg = `
-          <defs><clipPath id="iso-overlap-clip"><rect x="${f(xMinFit)}" y="90" width="${f(wFit)}" height="32"/></clipPath></defs>
-          <rect x="${f(xMinFit)}" y="90" width="${f(wFit)}" height="32" fill="#f6e7e2" fill-opacity="0.88" stroke="#8c2a19" stroke-width="1"/>
-          <g clip-path="url(#iso-overlap-clip)">${hatchLines}</g>
-          <line x1="${f(xD)}" y1="82" x2="${f(xD)}" y2="122" stroke="#1d4f91" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-          <line x1="${f(xd)}" y1="90" x2="${f(xd)}" y2="130" stroke="#6c562c" stroke-width="1.2" stroke-dasharray="2.5 2"/>
-          <line x1="${f(xMinFit + 2)}" y1="${yMid}" x2="${f(xMaxFit - 2)}" y2="${yMid}" stroke="#8c2a19" stroke-width="1.4"/>
-          <polygon points="${f(xMinFit)},${yMid} ${f(xMinFit + 5.5)},${yMid - 3} ${f(xMinFit + 5.5)},${yMid + 3}" fill="#8c2a19"/>
-          <polygon points="${f(xMaxFit)},${yMid} ${f(xMaxFit - 5.5)},${yMid - 3} ${f(xMaxFit - 5.5)},${yMid + 3}" fill="#8c2a19"/>
-          ${!insideArrow ? `<line x1="${f(pillX > xMaxFit ? xMaxFit : xMinFit)}" y1="${yMid}" x2="${f(pillX > xMaxFit ? pillX : pillX + lblW)}" y2="${yMid}" stroke="#8c2a19" stroke-width="1" stroke-dasharray="2 2"/>` : ''}
-          <rect x="${f(pillX)}" y="96" width="${f(lblW)}" height="20" rx="2" fill="#f6e7e2" stroke="#8c2a19" stroke-width="1"/>
-          <text x="${f(pillX + lblW / 2)}" y="109.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#8c2a19">${intLbl}</text>
-        `;
-      } else {
-        const xMid = (xD + xd) / 2;
-        const trLbl = `Transición J ≈ 0.00 mm`;
-        const lblW = trLbl.length * 6.4 + 16;
-        const pillX = xMid + lblW + 18 <= bx1 ? xMid + 12 : Math.max(bx0 + 6, xMid - lblW - 12);
-        fitBandSvg = `
-          <line x1="${f(xMid)}" y1="84" x2="${f(xMid)}" y2="128" stroke="#6c562c" stroke-width="1.6"/>
-          <polygon points="${f(xMid - 1)},106 ${f(xMid - 6.5)},103 ${f(xMid - 6.5)},109" fill="#6c562c"/>
-          <polygon points="${f(xMid + 1)},106 ${f(xMid + 6.5)},103 ${f(xMid + 6.5)},109" fill="#6c562c"/>
-          <line x1="${f(xMid)}" y1="106" x2="${f(pillX > xMid ? pillX : pillX + lblW)}" y2="106" stroke="#6c562c" stroke-width="1" stroke-dasharray="2 2"/>
-          <rect x="${f(pillX)}" y="96" width="${f(lblW)}" height="20" rx="2" fill="#fbf9f3" stroke="#6c562c" stroke-width="1"/>
-          <text x="${f(pillX + lblW / 2)}" y="109.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="#3d3117">${trLbl}</text>
-        `;
-      }
-
-      // Eje inferior graduado (mm)
-      let isoTicks = '';
-      for (const mTick of [19.85, 19.90, 19.95, 20.00, 20.05, 20.10, 20.15]) {
-        const xm = valToBX(mTick);
-        const isZero = Math.abs(mTick - 20.0) < 1e-6;
-        isoTicks += `<line x1="${f(xm)}" y1="174" x2="${f(xm)}" y2="179" stroke="${INK}" stroke-width="${isZero ? '1.6' : '1.0'}"/>`
-          + `<text x="${f(xm)}" y="191" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="${isZero ? '900' : '700'}" fill="${isZero ? INK : '#6c6558'}">${mTick.toFixed(2)}</text>`;
-      }
-
-      const isoZonesSvg = `
-        <svg class="vernier-svg" viewBox="0 0 ${W_SVG} ${H_ISO}" role="img" aria-label="Diagrama ISO de Zonas de Tolerancia para Agujero y Eje">
-          <!-- Encabezado de referencia ISO: Línea cero y límites [20-tol, 20+tol] -->
-          <text x="${f(xNom)}" y="16" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${INK}">Línea cero nominal · 20.00 mm</text>
-          <text x="${f(xLInf - 5)}" y="30" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#24573e">20−t = ${lInf.toFixed(2)}</text>
-          <text x="${f(xLSup + 5)}" y="30" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="#24573e">20+t = ${lSup.toFixed(2)}</text>
-
-          <!-- Marco de gráfica ISO -->
-          <rect x="${bx0}" y="38" width="${bx1 - bx0}" height="136" rx="2" fill="#f7f4eb" stroke="${INK}" stroke-width="1"/>
-          <!-- Banda global de tolerancia [20-tol, 20+tol] -->
-          <rect x="${f(xLInf)}" y="38" width="${f(xLSup - xLInf)}" height="136" fill="#e7efe9" fill-opacity="0.55"/>
-          <line x1="${f(xLInf)}" y1="22" x2="${f(xLInf)}" y2="176" stroke="#24573e" stroke-width="1.1" stroke-dasharray="3 2"/>
-          <line x1="${f(xLSup)}" y1="22" x2="${f(xLSup)}" y2="176" stroke="#24573e" stroke-width="1.1" stroke-dasharray="3 2"/>
-          <line x1="${f(xNom)}" y1="20" x2="${f(xNom)}" y2="176" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>
-
-          <!-- Títulos de pistas a la izquierda -->
-          <text x="16" y="61" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#1d4f91">ZONA AGUJERO (D)</text>
-          <text x="16" y="75" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Banda ±${tolVal.toFixed(2)} mm</text>
-
-          <text x="16" y="104" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="800" fill="${INK}">AJUSTE (J = D−d)</text>
-          <text x="16" y="117" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${isGap ? '#24573e' : isInterf ? '#8c2a19' : '#5c4b27'}">${fitKind(jVal).toUpperCase()}</text>
-
-          <text x="16" y="143" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="800" fill="#4a3e28">ZONA EJE (d)</text>
-          <text x="16" y="157" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="700" fill="#6c6558">Banda ±${tolVal.toFixed(2)} mm</text>
-
-          <!-- Pista 1: Caja ISO Agujero (D) y posición real -->
-          <rect x="${f(xLInf)}" y="48" width="${f(xLSup - xLInf)}" height="34" rx="2" fill="#eef2f5" fill-opacity="0.9" stroke="#1d4f91" stroke-width="1.1"/>
-          <rect x="${bx0 + 1}" y="58" width="${f(Math.max(4, xD - bx0 - 1))}" height="14" rx="1" fill="#1d4f91" fill-opacity="0.22"/>
-          <line x1="${f(xD)}" y1="45" x2="${f(xD)}" y2="85" stroke="${DInTol ? '#1d4f91' : '#8c2a19'}" stroke-width="2"/>
-          <circle cx="${f(xD)}" cy="65" r="3.5" fill="${DInTol ? '#1d4f91' : '#b83a24'}" stroke="${INK}" stroke-width="1"/>
-          <rect x="${f(tagD.bx)}" y="54" width="112" height="22" rx="2" fill="${DInTol ? '#eef2f5' : '#f6e7e2'}" stroke="${DInTol ? '#1d4f91' : '#8c2a19'}" stroke-width="1"/>
-          <text x="${f(tagD.bx + 56)}" y="68.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${DInTol ? '#1c2948' : '#8c2a19'}">D=${dHole.toFixed(2)} (${fmtDelta(DDelta)})</text>
-
-          <!-- Pista media: Flecha acotada dinámica Juego / Transición / Solape -->
-          ${fitBandSvg}
-
-          <!-- Pista 2: Caja ISO Eje (d) y posición real -->
-          <rect x="${f(xLInf)}" y="130" width="${f(xLSup - xLInf)}" height="34" rx="2" fill="#f2ede1" fill-opacity="0.9" stroke="#6c562c" stroke-width="1.1"/>
-          <rect x="${bx0 + 1}" y="140" width="${f(Math.max(4, xd - bx0 - 1))}" height="14" rx="1" fill="#6c562c" fill-opacity="0.22"/>
-          <line x1="${f(xd)}" y1="127" x2="${f(xd)}" y2="167" stroke="${dInTol ? '#4a3e28' : '#8c2a19'}" stroke-width="2"/>
-          <circle cx="${f(xd)}" cy="147" r="3.5" fill="${dInTol ? '#6c562c' : '#b83a24'}" stroke="${INK}" stroke-width="1"/>
-          <rect x="${f(tagd.bx)}" y="136" width="112" height="22" rx="2" fill="${dInTol ? '#fbf9f3' : '#f6e7e2'}" stroke="${dInTol ? '#6c562c' : '#8c2a19'}" stroke-width="1"/>
-          <text x="${f(tagd.bx + 56)}" y="150.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="9.5" font-weight="800" fill="${dInTol ? '#3d3117' : '#8c2a19'}">d=${dReal.toFixed(2)} (${fmtDelta(dDelta)})</text>
-
-          <!-- Escala graduada inferior -->
-          ${isoTicks}
-        </svg>
-      `;
-
       const errAppr = r2(v.vRead - dReal);
       const errApprStr = (errAppr >= 0 ? '+' : '−') + Math.abs(errAppr).toFixed(2);
       return `
@@ -1311,8 +1265,6 @@
               <span class="v-item">Cota d: <strong>${dReal.toFixed(2)} mm</strong></span>
               <span class="v-sep" aria-hidden="true">|</span>
               <span class="v-item">Nonio 0.05: <strong>${v.vRead.toFixed(2)} mm</strong> <small>(Δ ${errApprStr})</small></span>
-              <span class="v-sep v-sep-last" aria-hidden="true">|</span>
-              <span class="v-item v-state ${bothOk ? 'ok' : 'warn'}">Estado: <strong>${bothOk ? 'Dentro de tolerancia' : 'Fuera de tolerancia ±' + tolVal.toFixed(2)}</strong></span>
             </div>
           </div>
           ${vernierSvg}
@@ -1325,12 +1277,92 @@
           </div>
 
           <div class="iso-head">
-            <span class="vernier-title">Diagrama ISO de Zonas de Tolerancia · Banda ±${tolVal.toFixed(2)} mm (${lInf.toFixed(2)}–${lSup.toFixed(2)})</span>
-            <span class="iso-status ${fitCls}">${fitBadgeTxt}</span>
+            <span class="vernier-title">Zonas de tolerancia · agujero y eje ±${tolVal.toFixed(2)} mm</span>
+            <span class="iso-status ${{ Juego: 'fit-ok', Interferencia: 'fit-bad' }[fitKind(zone)] || 'fit-tight'}">Ajuste: ${fitKind(zone)} · J de ${fmtSigned(zone.lo)} a ${fmtSigned(zone.hi)}</span>
           </div>
-          ${isoZonesSvg}
+          ${zonesSvg(dHole, tolVal, dReal, tolVal, 19.74, 20.26, true)}
         </div>
       `;
+    }
+
+    /* ---------- Pasos guiados: dibujo del nonio, gráficas y frases ---------- */
+    // Dos ventanas del pie de rey: alrededor del cero y una lupa donde coincide una línea
+    function vernierWindows(read, mark) {
+      const win = (W, from, to, numbered, title) => {
+        const X = mm => ((mm - from) / (to - from)) * W;
+        const T = (x, y, t, o) => `<text x="${f(x)}" y="${y}" ${MONO} font-size="12" ${o}>${t}</text>`;
+        let s = `<rect x="0.5" y="0.5" width="${W - 1}" height="63.5" fill="#eef2f5" stroke="${INK}" stroke-width=".8"/><rect x="0.5" y="64" width="${W - 1}" height="53" fill="#f3efe3" stroke="${INK}" stroke-width=".8"/>`;
+        for (let mm = Math.ceil(from); mm <= to; mm++) {
+          s += `<line x1="${f(X(mm))}" x2="${f(X(mm))}" y1="40" y2="64" stroke="${INK}" stroke-width="1.6"/>`;
+          if (numbered && X(mm) > 10 && X(mm) < W - 10) s += T(X(mm), 34, mm, 'text-anchor="middle" font-weight="700" fill="#231e16"');
+        }
+        const k = Math.round((read - Math.floor(read + 1e-9)) * 20);
+        for (let i = 0; i <= 20; i++) {
+          const x = X(read + i * 0.95);
+          if (x < 3 || x > W - 3) continue;
+          const hot = mark && i === k;
+          s += `<line x1="${f(x)}" x2="${f(x)}" y1="64" y2="${i % 2 ? 82 : 92}" stroke="${hot ? '#b83a24' : i ? INK : '#1d4f91'}" stroke-width="${hot || !i ? 2.4 : 1.6}"/>`;
+          if (i % 2 === 0 && x > 8 && x < W - 8) s += T(x, 107, i / 2, `text-anchor="middle" font-weight="700" fill="${hot ? '#b83a24' : i ? INK : '#1d4f91'}"`);
+        }
+        return `<svg viewBox="0 0 ${W} 118" role="img" aria-label="${title}">${s}${T(6, 15, title, 'fill="#5d6672"')}</svg>`;
+      };
+      return `<div class="vk-pair">${win(250, 18.5, 21.5, true, 'cerca del cero (mm)')}${win(480, 32.9, 39.1, false, 'lupa: ¿cuál línea coincide?')}</div>`;
+    }
+
+    const money = v => '$' + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const lineName = k => (k % 2 ? `la línea corta que sigue al ${(k - 1) / 2}` : `la línea del ${k / 2}`);
+
+    function readText(v) {
+      if (Math.abs(v - READ_D) < 1e-6) return 'Lectura correcta: el eje mide <strong>19.85 mm</strong>. Son 19 enteros, 8 décimas y la línea corta que agrega 0.05.';
+      if (v >= 20) return `Leíste <strong>${v.toFixed(2)}</strong>. El cero del nonio todavía no llega a la marca 20, así que los milímetros enteros son menos.`;
+      const k = Math.round((v - 19) * 20);
+      return `Leíste <strong>${v.toFixed(2)}</strong>. Los 19 enteros están bien. Con esa medida coincidiría ${lineName(k)}; en la lupa coincide otra, más a la ${k < 17 ? 'derecha' : 'izquierda'}.`;
+    }
+    const lotText = t => {
+      const c = lotCost(t);
+      return `Con <strong>±${t.toFixed(2)} mm</strong> hubo ${plural(c.scrap, 'eje descartado', 'ejes descartados')} (${money(c.scrapCost)}) y ${plural(c.back, 'devuelto', 'devueltos')} (${money(c.backCost)}). Gasto: <strong>${money(c.total)}</strong>.`;
+    };
+    const fitText = (step, v, full) => {
+      const p = pairStats(step, v.nom, shaftTol(step, v));
+      return `Ejes de <strong>${v.nom.toFixed(2)} ± ${shaftTol(step, v).toFixed(2)}</strong>${step === 3 ? ` a ${'$' + shaftCost(v.tolG).toFixed(2)} cada uno` : ''}: de 1,000 pares, <strong>${p.good === 1000 ? 'todos giran bien' : `${p.good} giran bien`}</strong>${p.good === 1000 ? '' : `, ${p.tight} quedan apretados y ${p.loose} flojos`}.${full ? ` El juego va de ${fmtSigned(p.z.lo)} a ${fmtSigned(p.z.hi)}.` : ''}`;
+    };
+    const fitHint = (step, v) => {
+      const p = pairStats(step, v.nom, shaftTol(step, v));
+      if (p.tight && p.loose) return ' Hay pares malos en los dos extremos.';
+      if (p.tight) return ' El eje quedó grueso para algunos agujeros.';
+      if (p.loose) return ' El eje quedó delgado para algunos agujeros.';
+      return '';
+    };
+
+    function guidedExtra(st) {
+      const { step, trials, reveal, last } = st.cy;
+      if (step === 0) {
+        const mine = reveal ? st.lect : last ? last.v.lect : null;
+        return `<p class="vk-name">Lo que muestra el pie de rey</p>${vernierWindows(READ_D, reveal)}
+          ${mine != null && Math.abs(mine - READ_D) > 1e-6 ? `<p class="vk-name">Así se vería un eje de ${mine.toFixed(2)} mm</p>${vernierWindows(mine, false)}` : ''}`;
+      }
+      if (step === 1) {
+        const ts = Array.from({ length: 23 }, (_, i) => 0.01 + i * 0.005);
+        const curve = key => ts.map(t => [t, lotCost(t)[key]]);
+        return LabCycle.chart({
+          title: 'Gasto por cada 1,000 ejes según la tolerancia',
+          x: { min: 0, max: 0.125, ticks: [0.02, 0.04, 0.06, 0.08, 0.1, 0.12].map(t => [t, `±${t.toFixed(2)}`]), label: 'mm' },
+          y: { min: 0, max: 4500, ticks: [0, 1500, 3000, 4500], fmt: money },
+          bands: [{ y0: 0, y1: 1400, color: '#0d6e52', text: LabCycle.narrow() ? '' : 'meta: $1,400 o menos' }],
+          series: reveal ? [
+            { name: 'Descartes', color: '#d6453a', points: curve('scrapCost'), width: 1.8 },
+            { name: 'Devoluciones', color: '#3b74b8', points: curve('backCost'), width: 1.8 },
+            { name: 'Total', color: '#231e16', points: curve('total') },
+          ] : [],
+          dots: reveal ? [{ x: st.tolG, y: lotCost(st.tolG).total, color: '#f4b829', strong: true, text: money(lotCost(st.tolG).total) }]
+            : trials.map((t, i) => ({ x: t.v.tolG, y: lotCost(t.v.tolG).total, color: '#231e16', strong: i === trials.length - 1, text: money(lotCost(t.v.tolG).total) })),
+        });
+      }
+      const v = reveal ? st : last && last.v;
+      const { tD } = FIT_CASES[step];
+      return `<div class="cy-chart-head"><span class="cy-chart-title">${v ? 'Medidas posibles de cada pieza' : 'Haz una prueba para ver qué medidas pueden salir'}</span></div>
+        ${v ? zonesSvg(20, tD, v.nom, shaftTol(step, v), 19.76, 20.12, reveal) : ''}`;
     }
 
     /* ---------- 1. Inicializar Lab Shell ---------- */
@@ -1339,8 +1371,9 @@
       semester: 'Semestre 1–2 · Cómo funciona un proceso físico',
       stepLabel: 'Pieza 2 de 3',
       title: 'Metrología, Pie de Rey y Ajustes ISO',
-      subtitle: 'Mide con precisión real, entiende las tolerancias y distingue juego, transición e interferencia.',
-      intuition: 'En manufactura ninguna pieza mide exactamente 20.00 mm. Si no controlas las tolerancias entre un eje y su agujero, la pieza o baila floja o no entra ni a golpes en el ensamble.',
+      subtitle: 'Mide un eje, decide cuánto puede variar y logra que siempre entre en su agujero.',
+      cycle: true,
+      cycleActs: ['block'],
       prev: { label: 'Pieza 1 · DOP ASME', href: '01-dop-cursograma.html' },
       next: { label: 'Pieza 3 · Balance de Materia', href: '03-balance-materia.html' },
       getUI: () => ui,
@@ -1348,7 +1381,7 @@
       params: [
         {
           key: 'D',
-          label: 'Diámetro del Agujero D',
+          label: 'Diámetro del agujero D',
           min: 19.85,
           max: 20.15,
           step: 0.01,
@@ -1356,12 +1389,12 @@
           format: v => Number(v).toFixed(2) + ' mm',
           onChange: st => {
             if (animMode === 'assemble') { animToken++; animMode = null; }
-            st.slide = 0; st.fitState = 'idle'; st.impactT = 0; st.assembledOk = false;
+            st.slide = 0; st.fitState = 'idle'; st.impactT = 0;
           }
         },
         {
           key: 'd',
-          label: 'Diámetro del Eje d',
+          label: 'Diámetro del eje d',
           min: 19.85,
           max: 20.15,
           step: 0.01,
@@ -1369,170 +1402,216 @@
           format: v => Number(v).toFixed(2) + ' mm',
           onChange: st => {
             if (animMode === 'assemble') { animToken++; animMode = null; }
-            st.dMoved = true; st.slide = 0; st.fitState = 'idle'; st.impactT = 0; st.assembledOk = false;
+            st.slide = 0; st.fitState = 'idle'; st.impactT = 0;
           }
         },
         {
           key: 'tol',
-          label: 'Tolerancia bilateral ±t',
+          label: 'Tolerancia de cada pieza',
           min: 0.02,
           max: 0.10,
           step: 0.01,
           unit: 'mm',
-          format: v => '±' + Number(v).toFixed(2) + ' mm',
-          onChange: st => { st.tolAdjusted = true; }
+          format: v => '±' + Number(v).toFixed(2) + ' mm'
         }
       ],
+
+      freeSetup: st => {
+        resetBench(st);
+        Object.assign(st, { D: 20.03, d: 19.95, tol: 0.05, calT: 0, measured: false });
+      },
 
       lessons: [
         {
-          id: 'l1_vernier',
-          title: 'Cómo leer un Pie de Rey (Vernier)',
-          summary: 'Aprende a combinar la escala fija en milímetros con la línea coincidente del nonio.',
-          body: `
-            <p>Un Pie de Rey con nonio de <strong>20 divisiones</strong> tiene apreciación de <code>0.05 mm</code>:</p>
-            <ul>
-              <li><strong>Parte entera:</strong> lee el último milímetro en la regla fija ubicado a la izquierda del <code>0</code> del nonio.</li>
-              <li><strong>Fracción decimal:</strong> busca cuál línea del nonio coincide exactamente con una línea de la regla fija (<code>k × 0.05 mm</code>).</li>
-            </ul>
-            <p>Observa abajo el visor ampliado en azul (<code>0</code> del nonio) y en rojo (línea que coincide).</p>
-          `,
-          buttonLabel: 'Fijar d = 20.05 mm y medir con Pie de Rey',
-          apply: (st, uiRef) => {
-            st.d = 20.05;
-            st.dMoved = false;
-            st.assembledOk = false;
-            measureWithCaliper(st, uiRef);
+          id: 'c02_leer',
+          title: '¿Cuánto mide este eje?',
+          story: '<p>El pie de rey tiene dos escalas. La de arriba marca <strong>milímetros</strong>. La de abajo se mueve y se llama <strong>nonio</strong>: sus números son décimas de milímetro y cada línea corta agrega 0.05. La lectura junta las dos.</p>',
+          setup: st => { resetBench(st); Object.assign(st, { calT: 1, measured: true, lect: 20 }); },
+          data: [['Escala fija', 'cada 1 mm'], ['Nonio', 'cada 0.05 mm'], ['El entero', 'última marca antes del cero']],
+          control: { key: 'lect', label: 'Tu lectura', min: 19, max: 20.95, step: 0.05, format: v => `${Number(v).toFixed(2)} mm` },
+          predict: {
+            q: 'La escala fija solo tiene marcas cada milímetro. ¿Qué tan fino puede medir este pie de rey?',
+            options: ['Hasta 1 mm', 'Hasta 0.5 mm, a ojo', 'Hasta 0.05 mm'],
+            actual: 'Hasta 0.05 mm. El eje mide 19.85 mm: la línea del nonio que coincide da la parte decimal.',
           },
-          challengeTitle: 'Reto 1 · Lee y desplaza el nonio',
-          challengeText: 'Pulsa "Medir con Pie de Rey" (arriba o en esta lección) y luego mueve el parámetro Diámetro del Eje d para observar cómo cambia el nonio.',
-          check: st => !!st.measured && !!st.dMoved,
-          feedback: st => `Pie de Rey activado: ${st.measured ? 'Sí ✓' : 'No (pulsa Medir)'} · Eje d desplazado: ${st.dMoved ? 'Sí ✓' : 'Pendiente (mueve d)'}.`
+          goal: 'Lee el eje con el dibujo que está debajo del control y encuentra su medida.',
+          trial: {
+            label: 'Comparar lectura',
+            max: 4,
+            out: 'Mira primero qué marca queda antes del cero y después cuál línea coincide en la lupa.',
+            start: 'Lee el dibujo de abajo: el entero cerca del cero y la parte decimal en la lupa.',
+            run: st => ({ hit: Math.abs(st.lect - READ_D) < 1e-6 }),
+            ok: t => t.hit,
+            text: t => readText(t.v.lect),
+            live: st => readText(st.lect),
+          },
+          explain: {
+            q: 'El cero del nonio está casi en la marca 20. ¿Por qué el entero es 19?',
+            options: [
+              { t: 'El cero todavía no pasó la marca 20', ok: true },
+              { t: 'El nonio se le resta al milímetro siguiente', why: 'El nonio siempre se suma: 19 + 0.85. Mira de qué lado del 20 está el cero.' },
+              { t: 'La línea que coincide está cerca del 19', why: 'La línea que coincide solo da la parte decimal. El entero se lee en el cero.' },
+            ],
+            concept: '<p>El entero es la última marca que el cero ya pasó. La parte decimal sale de la línea que coincide:</p><p class="cy-formula">lectura = entero + k · 0.05</p><p>k es el número de esa línea contada desde el cero; aquí 17. El nonio reparte 19 mm en 20 partes de 0.95 mm. Cada línea se acerca 0.05 mm a la marca de arriba, hasta que una coincide.</p>',
+          },
+          apply: [
+            { q: 'En otro eje el cero queda entre 32 y 33 mm y coincide la línea 6 contada desde el cero. Cada línea vale 0.05 mm. ¿Cuánto mide?', unit: 'mm', answer: 32.3, tol: 0.005, hint: 'Suma el entero y 6 veces 0.05.', solution: '32 + 6 · 0.05 = 32.30 mm.' },
+            { q: 'En un tubo el cero queda entre 7 y 8 mm y coincide la línea 13 contada desde el cero. Cada línea vale 0.05 mm. ¿Cuánto mide?', unit: 'mm', answer: 7.65, tol: 0.005, hint: 'Suma el entero y 13 veces 0.05.', solution: '7 + 13 · 0.05 = 7.65 mm.' },
+            { q: 'Otro pie de rey tiene un nonio más fino: cada línea vale 0.02 mm. El cero queda entre 14 y 15 mm y coincide la línea 35. ¿Cuánto mide la pieza?', unit: 'mm', answer: 14.7, tol: 0.005, hint: 'Aquí cada línea vale 0.02 y no 0.05.', solution: '14 + 35 · 0.02 = 14.70 mm.' },
+          ],
         },
         {
-          id: 'l2_tolerancias',
-          title: 'Tolerancias: por qué nada mide "exacto"',
-          summary: 'Define la banda admisible [L_inf, L_sup] alrededor de la cota nominal 20.00 mm.',
-          body: `
-            <p>Toda máquina herramienta tiene variación inevitable. En plano especificamos <code>20.00 ± t</code>:</p>
-            <ul>
-              <li><strong>Límite Superior:</strong> <code>L_sup = 20.00 + t</code></li>
-              <li><strong>Límite Inferior:</strong> <code>L_inf = 20.00 − t</code></li>
-              <li><strong>Zona de Tolerancia:</strong> <code>T = 2·t</code></li>
-            </ul>
-            <p>En <strong>Rayos X</strong> verás la banda ámbar envolviendo el agujero; abajo en la barra verde verás si <code>D</code> y <code>d</code> aprueban control de calidad.</p>
-          `,
-          buttonLabel: 'Cargar caso tol = ±0.04, D = 20.06 mm (fuera)',
-          apply: (st, uiRef) => {
-            st.tol = 0.04;
-            st.D = 20.06;
-            st.d = 20.00;
-            st.slide = 0;
-            st.fitState = 'idle';
-            st.impactT = 0;
-            st.tolAdjusted = false;
-            if (uiRef) uiRef.setXR(false);
-            if (uiRef) uiRef.flash('Tolerancia ±0.04 mm y Agujero D=20.06 mm (fuera de banda)', 1800);
+          id: 'c02_tolerancia',
+          title: '¿Qué tan exigente conviene ser?',
+          story: '<p>Un taller fabrica ejes de 20.00 mm, pero cada uno sale un poco distinto. Antes de vender 1,000 ejes, descarta los que se alejan demasiado. Descartar uno cuesta <strong>$4</strong>. Si un eje no le sirve al cliente, la devolución cuesta <strong>$50</strong>.</p>',
+          setup: st => { resetBench(st); Object.assign(st, { calT: 0, measured: false, tolG: 0.1 }); },
+          data: [['Medida pedida', '20.00 mm'], ['Descartar un eje', '$4'], ['Devolución', '$50']],
+          control: { key: 'tolG', label: 'Diferencia que aceptas', min: 0.01, max: 0.12, step: 0.01, format: v => `±${Number(v).toFixed(2)} mm`, onChange: st => resetBench(st) },
+          predict: {
+            q: 'Si el taller solo acepta ejes a ±0.01 mm de la medida, ¿qué pasa con el gasto?',
+            options: ['Es el más bajo, porque casi nada regresa', 'Es alto, porque descarta ejes que servían', 'No cambia, porque fabrica los mismos ejes'],
+            actual: 'Es alto: no regresa ningún eje, pero se descartan 739 de 1,000 y el gasto llega a $2,956.',
           },
-          challengeTitle: 'Reto 2 · Control dentro de especificación',
-          challengeText: 'Ajusta el parámetro tolerancia <code>±t</code> (o corrige <code>D</code>) para que tanto <code>D</code> como <code>d</code> entren en la banda <code>[20 − t, 20 + t]</code>.',
-          check: st => !!st.tolAdjusted && Math.abs(st.D - 20) <= st.tol + 1e-6 && Math.abs(st.d - 20) <= st.tol + 1e-6,
-          feedback: st => {
-            const lInf = r2(20 - st.tol), lSup = r2(20 + st.tol);
-            const inB = Math.abs(st.D - 20) <= st.tol + 1e-6 && Math.abs(st.d - 20) <= st.tol + 1e-6;
-            return `Tolerancia ajustada: ${st.tolAdjusted ? 'Sí ✓' : 'Mueve ±t'} · Banda [${lInf.toFixed(2)}, ${lSup.toFixed(2)}] · D y d dentro: ${inB ? 'Sí ✓' : 'No ✕'}.`;
-          }
+          goal: 'Encuentra una diferencia aceptada que gaste $1,400 o menos por cada 1,000 ejes.',
+          trial: {
+            label: 'Probar con 1,000 ejes',
+            max: 4,
+            out: 'Compara en cada prueba cuánto se fue en descartes y cuánto en devoluciones.',
+            start: 'En el banco está el eje más grueso que aceptarías. Elige y prueba.',
+            run: st => ({ hit: lotCost(st.tolG).total <= 1400 }),
+            ok: t => t.hit,
+            text: t => {
+              const c = lotCost(t.v.tolG);
+              return `${lotText(t.v.tolG)}${t.hit ? '' : c.scrapCost > c.backCost ? ' Casi todo se fue en ejes descartados.' : ' La mayor parte se fue en devoluciones.'}`;
+            },
+            live: st => lotText(st.tolG),
+            after: (st, u) => runAssemble(st, u),
+          },
+          explain: {
+            q: 'Con ±0.01 mm no regresa ningún eje y aun así se gasta más. ¿De dónde sale ese gasto?',
+            options: [
+              { t: 'De ejes malos que llegaron al cliente', why: 'Con ±0.01 las devoluciones son cero. Mira la curva azul en ese extremo.' },
+              { t: 'De ejes buenos que se descartaron', ok: true },
+              { t: 'De fabricar más ejes de la cuenta', why: 'Siempre se fabrican 1,000. Lo que cambia es cuántos se descartan.' },
+            ],
+            concept: '<p>La diferencia que se acepta es la <strong>tolerancia</strong> y se escribe N ± t. Fija dos límites:</p><p class="cy-formula">límite inferior = N − t ; límite superior = N + t</p><p>N es la medida pedida o <strong>nominal</strong> y t la diferencia aceptada. Muy estrecha descarta piezas útiles; muy ancha deja pasar piezas que no sirven. Se busca la más ancha con la que la pieza todavía funciona.</p>',
+          },
+          apply: [
+            { q: 'Un plano pide 25.00 ± 0.05 mm. Llegan piezas de 24.96, 25.04, 24.93, 25.05, 25.07 y 24.95 mm. ¿Cuántas se aceptan?', unit: 'piezas', answer: 4, tol: 0, hint: 'Calcula los dos límites. Una pieza justo en el límite se acepta.', solution: 'Se acepta de 24.95 a 25.05: pasan 24.96, 25.04, 25.05 y 24.95. Son 4.' },
+            { q: 'De 500 tapas se descartan 60 a $5 cada una y regresan 8 a $40 cada una. ¿Cuánto se gastó en total?', unit: '$', answer: 620, tol: 6, hint: 'Suma lo que costaron los descartes y lo que costaron las devoluciones.', solution: '60 · 5 + 8 · 40 = 300 + 320 = $620.' },
+            { q: 'Una pieza funciona si mide entre 11.92 y 12.08 mm. Se pide de 12.00 ± t. ¿Cuál es la t más ancha que sirve?', unit: 'mm', answer: 0.08, tol: 0.001, hint: 'Mide la distancia entre 12.00 y cada límite.', solution: '12.08 − 12.00 = 0.08 mm, igual hacia abajo.' },
+          ],
         },
         {
-          id: 'l3_ajustes',
-          title: 'Juego vs. Transición vs. Interferencia',
-          summary: 'El signo de la holgura J = D − d decide si el ensamble desliza, presiona o bloquea.',
-          body: `
-            <p>Al ensamblar un eje en un agujero en una banda bilateral <code>20 ± t</code> distinguimos tres familias según el signo de <code>J = D − d</code>:</p>
-            <ul>
-              <li><strong>Ajuste con Juego (J &gt; 0):</strong> el agujero es mayor que el eje; permite deslizamiento o giro libre.</li>
-              <li><strong>Ajuste de Transición (J ≈ 0):</strong> holgura casi nula, centrado firme desmontable.</li>
-              <li><strong>Ajuste con Interferencia (J &lt; 0):</strong> el eje supera al agujero; bloquea en frío y exige prensa o montaje térmico.</li>
-            </ul>
-          `,
-          buttonLabel: 'Cargar ajuste con juego (D = 20.04, d = 19.98 mm)',
-          apply: (st, uiRef) => {
-            animToken++;
-            animMode = null;
-            st.D = 20.04;
-            st.d = 19.98;
-            st.tol = 0.04;
-            st.slide = 0;
-            st.calT = 0;
-            st.fitState = 'idle';
-            st.impactT = 0;
-            st.assembledOk = false;
-            st.sawInterference = false;
-            if (uiRef) uiRef.setXR(false);
-            if (uiRef) uiRef.flash('Escena inicial en juego (+0.06 mm): provoca interferencia d > D', 1900);
+          id: 'c02_ajuste',
+          title: '¿Entrará siempre el eje?',
+          story: '<p>Una fábrica junta agujeros y ejes sin medirlos uno por uno. Los agujeros salen de <strong>20.00 ± 0.03 mm</strong> y los ejes con ±0.02. Para girar bien, cada par necesita entre <strong>0.01 y 0.12 mm</strong> de espacio libre.</p>',
+          setup: st => { resetBench(st); Object.assign(st, { calT: 0, measured: false, nom: 20 }); },
+          data: [['Agujero', '20.00 ± 0.03'], ['Eje', '± 0.02'], ['Espacio libre', '0.01 a 0.12 mm']],
+          control: { key: 'nom', label: 'Medida que pides para el eje', min: 19.85, max: 20.05, step: 0.01, format: v => `${Number(v).toFixed(2)} mm`, onChange: st => resetBench(st) },
+          predict: {
+            q: 'Si pides ejes de 20.00 mm, igual que el agujero, ¿cuántos de 1,000 pares girarán bien?',
+            options: ['Todos, porque miden lo mismo', 'Menos de la mitad', 'Ninguno'],
+            actual: 'Solo 313. En los demás, el agujero salió chico o el eje salió grueso para ese par.',
           },
-          challengeTitle: 'Reto 3 · Observa el bloqueo por interferencia',
-          challengeText: 'Reduce <code>D</code> o sube <code>d</code> hasta generar interferencia (<code>J ≤ −0.005 mm</code>), activa <strong>Rayos X</strong> y pulsa <strong>Probar ensamble</strong> para ver el solape rojo.',
-          check: st => (st.xr || 0) >= 0.6 && !!st.sawInterference,
-          feedback: st => `Rayos X activo: ${(st.xr || 0) >= 0.6 ? 'Sí ✓' : 'No (actívalo)'} · Interferencia probada: ${st.sawInterference ? 'Sí ✓' : 'Pendiente'}.`
+          goal: 'Elige la medida del eje para que los 1,000 pares giren bien, sin quedar apretados ni flojos.',
+          trial: {
+            label: 'Juntar 1,000 pares',
+            max: 4,
+            out: 'Piensa en el agujero más chico y el eje más grueso que pueden salir.',
+            start: 'Elige la medida y junta 1,000 pares al azar.',
+            run: st => ({ hit: pairStats(2, st.nom, 0.02).all }),
+            ok: t => t.hit,
+            text: t => fitText(2, t.v, t.hit) + fitHint(2, t.v),
+            live: st => fitText(2, st, true),
+            after: (st, u) => { st.worst = true; runAssemble(st, u); },
+          },
+          explain: {
+            q: 'Con ejes de 19.97 mm, unos pares giran y otros quedan apretados, aunque todas las piezas cumplen su tolerancia. ¿Por qué?',
+            options: [
+              { t: 'La medida del eje es mayor que la del agujero', why: '19.97 es menor que 20.00. Mira las dos barras completas y no solo su centro.' },
+              { t: 'Alguna pieza salió mal hecha y nadie la vio', why: 'Todas están dentro de su tolerancia. Mira qué medidas comparten las dos barras.' },
+              { t: 'A un agujero chico le puede tocar un eje grueso', ok: true },
+            ],
+            concept: '<p>El espacio libre se llama <strong>juego</strong>: J = D − d, agujero menos eje. En un lote se revisan los dos extremos:</p><p class="cy-formula">J_mín = D_mín − d_máx ; J_máx = D_máx − d_mín</p><p>Si J_mín es positivo, todos entran: <strong>ajuste con juego</strong>. Si J_máx es negativo, ninguno entra sin fuerza: <strong>interferencia</strong>. Si J_mín es negativo y J_máx positivo, depende del par: <strong>transición</strong>.</p>',
+          },
+          apply: [
+            { q: 'Los agujeros miden 30.00 ± 0.02 mm y los ejes 29.95 ± 0.01 mm. ¿Cuál es el juego mínimo?', unit: 'mm', answer: 0.02, tol: 0.001, hint: 'Junta el agujero más chico con el eje más grueso.', solution: '29.98 − 29.96 = 0.02 mm. Todos los pares entran.' },
+            { q: 'Los agujeros miden 40.00 ± 0.02 mm y los ejes 39.99 ± 0.02 mm. ¿Qué ajuste resulta?', options: ['Con juego: todos entran', 'De transición: depende del par', 'Con interferencia: ninguno entra libre'], answer: 1, hint: 'Calcula el juego del par más apretado y del más flojo.', solution: 'J_mín = 39.98 − 40.01 = −0.03 y J_máx = 40.02 − 39.97 = +0.05. Uno es negativo y el otro positivo.' },
+            { q: 'Los agujeros miden 25.00 ± 0.03 mm y los ejes 24.90 ± 0.02 mm. ¿Cuál es el juego máximo?', unit: 'mm', answer: 0.15, tol: 0.003, hint: 'Junta el agujero más grande con el eje más delgado.', solution: '25.03 − 24.88 = 0.15 mm.' },
+          ],
         },
         {
-          id: 'l4_reto_deslizante',
-          title: 'Reto de Ajuste Deslizante',
-          summary: 'Calibra D y d en planta para lograr un juego controlado y verifica el ensamble real.',
-          body: `
-            <p>Un pistón hidráulico necesita lubricación constante sin cabeceo excesivo. Ingeniería de manufactura exige una <strong>holgura de juego</strong> controlada entre <code>+0.04 mm</code> y <code>+0.08 mm</code>.</p>
-            <p>Usa los deslizadores inferiores para calibrar <code>D</code> y <code>d</code>, luego ejecuta <strong>Probar ensamble</strong> para validar físicamente que el eje entra hasta el fondo.</p>
-          `,
-          buttonLabel: 'Reiniciar calibración para el reto',
-          apply: (st, uiRef) => {
-            animToken++;
-            animMode = null;
-            st.D = 20.00;
-            st.d = 20.02;
-            st.tol = 0.05;
-            st.slide = 0;
-            st.calT = 0;
-            st.fitState = 'idle';
-            st.impactT = 0;
-            st.assembledOk = false;
-            uiRef.flash('Calibra D y d para J entre +0.04 y +0.08 mm', 2000);
+          id: 'c02_presupuesto',
+          title: '¿Qué eje pedir con poco dinero?',
+          story: '<p>Un pistón debe deslizar con aceite: cada par necesita entre <strong>0.02 y 0.12 mm</strong> de juego. Los agujeros ya están hechos, de 20.00 ± 0.02 mm. Un eje más exacto cuesta más: ±0.01 vale $12, ±0.02 vale $6 y ±0.04 vale $3.</p>',
+          setup: st => { resetBench(st); Object.assign(st, { calT: 0, measured: false, nom: 19.98, tolG: 0.05 }); },
+          data: [['Agujero', '20.00 ± 0.02'], ['Juego', '0.02 a 0.12 mm'], ['Máximo por eje', '$7']],
+          control: [
+            { key: 'nom', label: 'Medida del eje', min: 19.85, max: 20.05, step: 0.01, format: v => `${Number(v).toFixed(2)} mm`, onChange: st => resetBench(st) },
+            { key: 'tolG', label: 'Tolerancia del eje', min: 0.01, max: 0.06, step: 0.01, format: v => `±${Number(v).toFixed(2)} mm`, onChange: st => resetBench(st) },
+          ],
+          predict: {
+            q: '¿Qué tolerancia conviene pedir para el eje?',
+            options: ['La más estrecha que se pueda fabricar', 'La más ancha que todavía funcione', 'Cualquiera, si la medida del eje es buena'],
+            actual: 'La más ancha que todavía funcione. Estrecharla más encarece cada eje sin que el pistón deslice mejor.',
           },
-          challengeTitle: 'Reto 4 · Calibración y ensamble exitoso',
-          challengeText: 'Logra manualmente 0.04 mm ≤ (D − d) ≤ 0.08 mm y pulsa "Probar ensamble" hasta completar el recorrido verde.',
-          check: st => {
-            const jVal = r2(st.D - st.d);
-            return jVal >= 0.0399 && jVal <= 0.0801 && st.assembledOk === true;
+          goal: 'Logra que los 1,000 pares deslicen bien con ejes de $7 o menos.',
+          trial: {
+            label: 'Juntar 1,000 pares',
+            max: 5,
+            out: 'Si salen pares apretados y flojos a la vez, mover la medida no alcanza.',
+            start: 'Elige medida y tolerancia del eje, y junta 1,000 pares.',
+            run: st => ({ hit: pairStats(3, st.nom, st.tolG).all && shaftCost(st.tolG) <= 7 }),
+            ok: t => t.hit,
+            text: t => `${fitText(3, t.v, t.hit)}${fitHint(3, t.v)}${shaftCost(t.v.tolG) > 7 ? ' Cada eje pasa de $7.' : ''}`,
+            live: st => fitText(3, st, true),
+            after: (st, u) => { st.worst = true; runAssemble(st, u); },
           },
-          feedback: st => {
-            const jVal = r2(st.D - st.d);
-            const inRange = jVal >= 0.0399 && jVal <= 0.0801;
-            return `Holgura actual: ${fmtSigned(jVal)} (${inRange ? 'en rango [+0.04, +0.08] ✓' : 'fuera de rango'}) · Ensamble probado: ${st.assembledOk ? 'Exitoso ✓' : 'Pendiente'}.`;
-          }
+          explain: {
+            q: 'Con ejes de ±0.05 ninguna medida logra que todos deslicen bien. ¿Por qué?',
+            options: [
+              { t: 'Mover la medida corre todos los juegos, no los acerca', ok: true },
+              { t: 'Los agujeros cambian de tamaño junto con los ejes', why: 'Los agujeros ya están hechos. Mueve la medida y mira que solo se corre la barra del eje.' },
+              { t: 'Falta probar ejes más delgados que siempre entren', why: 'Entran, pero quedan flojos. Pruébalo y mira el juego máximo.' },
+            ],
+            concept: '<p>La medida nominal decide dónde queda el juego. Las tolerancias deciden cuánto varía:</p><p class="cy-formula">J_máx − J_mín = T_agujero + T_eje</p><p>T es el ancho total de cada tolerancia: ±0.02 da T = 0.04. Aquí se permite una variación de 0.10 y el agujero usa 0.04. Al eje le quedan 0.06, es decir, ±0.03 como máximo.</p>',
+          },
+          apply: [
+            { q: 'Un ajuste permite que el juego varíe 0.12 mm en total. El agujero ocupa 0.05 mm. ¿Cuál es el ancho total máximo de la tolerancia del eje?', unit: 'mm', answer: 0.07, tol: 0.001, hint: 'Los dos anchos sumados no pueden pasar de lo permitido.', solution: '0.12 − 0.05 = 0.07 mm.' },
+            { q: 'Los agujeros son de 50.00 ± 0.03 mm y los ejes de 49.92 ± 0.02 mm. ¿Cuánto varía el juego entre el par más flojo y el más apretado?', unit: 'mm', answer: 0.1, tol: 0.002, hint: 'Suma los anchos totales: ±0.03 es un ancho de 0.06.', solution: '0.06 + 0.04 = 0.10 mm.' },
+            { q: 'Un perno de ±0.02 mm cuesta $6 y uno de ±0.04 mm cuesta $3. Los dos funcionan en la máquina. ¿Cuánto se ahorra en 200 pernos con el más barato?', unit: '$', answer: 600, tol: 6, hint: 'Calcula la diferencia por perno y multiplícala por 200.', solution: '(6 − 3) · 200 = $600.' },
+          ],
         }
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c02_leer', name: 'Lectura del pie de rey', formula: 'lectura = entero + k · 0.05', note: 'k es la línea del nonio que coincide, contada desde el cero.' },
+            { id: 'c02_tolerancia', name: 'Límites de una medida', formula: 'N − t ≤ medida ≤ N + t', note: 'N es la medida nominal y t la tolerancia.' },
+            { id: 'c02_ajuste', name: 'Juego mínimo y máximo', formula: 'J_mín = D_mín − d_máx ; J_máx = D_máx − d_mín', note: 'Sus signos dicen si el ajuste es con juego, de transición o con interferencia.' },
+            { id: 'c02_presupuesto', name: 'Variación del juego', formula: 'J_máx − J_mín = T_agujero + T_eje', note: 'T es el ancho total de cada tolerancia.' },
+          ]);
+        }
         const jVal = r2(st.D - st.d);
-        const lSup = r2(20.0 + st.tol);
-        const lInf = r2(20.0 - st.tol);
-        const ampT = r2(2.0 * st.tol);
+        const z = fitLimits(st.D, st.tol, st.d, st.tol);
         const v = vernierInfo(st.d);
-        const kind = fitKind(jVal);
+        const kind = fitKind(z);
         const dInt = Math.floor(st.d + 1e-9);
         const errAppr = r2(v.vRead - st.d);
         const errSign = (errAppr >= 0 ? '+' : '−') + Math.abs(errAppr).toFixed(2);
         return `
           <div class="formula-box">
             <div class="formula-big">J = D − d = ${st.D.toFixed(2)} − ${st.d.toFixed(2)} = ${fmtSigned(jVal)}</div>
-            <div>Clasificación de ajuste: <strong>${kind}</strong> ${jVal >= 0.005 ? '(J ≥ +0.01 mm)' : jVal <= -0.005 ? '(J ≤ −0.01 mm)' : '(−0.005 &lt; J &lt; +0.005 mm)'}</div>
+            <div>El par del banco: <strong>${pairKind(jVal)}</strong></div>
           </div>
 
           <div class="formula-vars">
             <div class="formula-var">
-              <code>L_sup = 20.00 + t</code> = 20.00 + ${st.tol.toFixed(2)} = <strong>${lSup.toFixed(2)} mm</strong><br>
-              <code>L_inf = 20.00 − t</code> = 20.00 − ${st.tol.toFixed(2)} = <strong>${lInf.toFixed(2)} mm</strong><br>
-              <code>T = L_sup − L_inf = 2t</code> = <strong>${ampT.toFixed(2)} mm</strong> <small>(banda simétrica pedagógica; en ISO 286 real el agujero base H7 es unilateral [20.000, +0.021])</small>
+              <code>J_mín = (D − t) − (d + t)</code> = ${(st.D - st.tol).toFixed(2)} − ${(st.d + st.tol).toFixed(2)} = <strong>${fmtSigned(z.lo)}</strong><br>
+              <code>J_máx = (D + t) − (d − t)</code> = ${(st.D + st.tol).toFixed(2)} − ${(st.d - st.tol).toFixed(2)} = <strong>${fmtSigned(z.hi)}</strong><br>
+              Ajuste: <strong>${kind}</strong>. J_mín ≥ 0 es juego, J_máx ≤ 0 es interferencia y lo demás es transición. <small>(Aquí ambas piezas usan ±t; en ISO 286 el agujero base H7 va de 20.000 a 20.021)</small>
             </div>
             <div class="formula-var">
               <code>Lectura Vernier (apreciación 0.05 mm)</code><br>
@@ -1555,76 +1634,45 @@
       },
 
       insightHTML: st => {
-        const dHole = r2(st.D);
-        const dShaft = r2(st.d);
-        const tolVal = r2(st.tol);
-        const jVal = r2(dHole - dShaft);
-        const lInf = r2(20.0 - tolVal);
-        const lSup = r2(20.0 + tolVal);
-        const dInTol = dShaft >= lInf - 1e-6 && dShaft <= lSup + 1e-6;
-        const DInTol = dHole >= lInf - 1e-6 && dHole <= lSup + 1e-6;
-
-        let fitExpl;
-        if (jVal >= 0.005) {
-          fitExpl = `Con <strong>J = D − d = ${fmtSigned(jVal)}</strong> el agujero es mayor que el eje, logrando un <strong>ajuste con juego</strong> que desliza o gira libre ${jVal >= 0.09 ? 'con holgura amplia' : 'con película lubricante'} (como un <em>pistón hidráulico deslizante</em> en su camisa).`;
-        } else if (jVal > -0.005) {
-          fitExpl = `Con <strong>J = D − d = ${fmtSigned(jVal)}</strong> ambas cotas coinciden casi exactamente, produciendo un <strong>ajuste de transición</strong> que entra centrado a presión media (como una <em>chaveta o pasador posicionador</em> en utillaje).`;
-        } else {
-          fitExpl = `Con <strong>J = D − d = ${fmtSigned(jVal)}</strong> el eje supera al agujero creando <strong>interferencia (solape)</strong>, por lo que bloquea en frío y requiere prensa o montaje térmico (como un <em>rodamiento montado a prensa</em>).`;
-        }
-
-        let tolExpl;
-        if (DInTol && dInTol) {
-          tolExpl = `Ambas piezas cumplen la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (±${tolVal.toFixed(2)} mm).`;
-        } else if (!DInTol && !dInTol) {
-          tolExpl = `Tanto <strong>D</strong> como <strong>d</strong> quedan fuera de la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (lote rechazado).`;
-        } else if (!DInTol) {
-          tolExpl = `El agujero <strong>D = ${dHole.toFixed(2)} mm</strong> sale de la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (el eje d sí cumple).`;
-        } else {
-          tolExpl = `El eje <strong>d = ${dShaft.toFixed(2)} mm</strong> sale de la banda <strong>[${lInf.toFixed(2)}, ${lSup.toFixed(2)}] mm</strong> (el agujero D sí cumple).`;
-        }
-
-        return `${fitExpl} ${tolExpl}`;
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
+        const jVal = r2(st.D - st.d);
+        const z = fitLimits(st.D, st.tol, st.d, st.tol);
+        const pair = {
+          Juego: `Este par tiene <strong>juego</strong> (J = ${fmtSigned(jVal)}): el eje desliza dentro del agujero.`,
+          Interferencia: `Este par tiene <strong>interferencia</strong> (J = ${fmtSigned(jVal)}): el eje es más grueso que el agujero y solo entra con prensa o calor.`,
+          'Sin juego': 'Este par mide lo mismo (J = 0): entra a presión.',
+        }[pairKind(jVal)];
+        const lot = {
+          Juego: 'todos los pares entran. Es un <strong>ajuste con juego</strong>, como el de un pistón en su camisa.',
+          Interferencia: 'ningún par entra libre. Es un <strong>ajuste con interferencia</strong>, como el de un rodamiento montado a prensa.',
+          Transición: 'unos pares entran y otros no. Es un <strong>ajuste de transición</strong>, como el de un pasador de centrado.',
+        }[fitKind(z)];
+        return `${pair} Con ±${st.tol.toFixed(2)} mm en cada pieza, el juego de un lote va de <strong>${fmtSigned(z.lo)}</strong> a <strong>${fmtSigned(z.hi)}</strong>: ${lot}`;
       },
 
-      extraHTML: st => buildVernierExtraHTML(st),
+      extraHTML: st => (isGuided(st) ? guidedExtra(st) : buildVernierExtraHTML(st)),
 
       quiz: [
         {
-          id: 'q1_vernier',
-          q: 'En un Pie de Rey de apreciación 0.05 mm, el cero del nonio pasa la marca de 19 mm y la línea 14 del nonio (numerada como 7) coincide exactamente con la regla fija. ¿Cuál es la lectura total?',
-          options: [
-            '19.07 mm',
-            '19.35 mm',
-            '19.70 mm',
-            '20.70 mm'
-          ],
-          answer: 2,
-          explain: 'Se suma el entero anterior al cero (19 mm) más la fracción de coincidencia: 14 × 0.05 mm = 0.70 mm (marca 7 en la escala 0–10 del nonio), obteniendo 19.70 mm.'
-        },
-        {
-          id: 'q2_tolerancia',
-          q: 'Si un plano mecánico especifica un diámetro nominal de 20.00 ± 0.04 mm, ¿cuál es la condición para aprobar en control de calidad?',
-          options: [
-            'Todas las piezas deben medir exactamente 20.00 mm sin desviación.',
-            'La cota medida debe caer dentro de la banda [19.96, 20.04] mm (amplitud T = 0.08 mm).',
-            'Solo se aprueban piezas mayores a 20.00 mm hasta 20.04 mm.',
-            'El agujero debe medir siempre 20.04 mm y el eje 19.96 mm.'
-          ],
-          answer: 1,
-          explain: 'La tolerancia bilateral ±0.04 mm fija los límites L_inf = 19.96 mm y L_sup = 20.04 mm (amplitud T = 2t = 0.08 mm) para absorber la variación real del proceso.'
-        },
-        {
-          id: 'q3_ajustes',
-          q: 'En planta debes ensamblar un pistón hidráulico que deslice libremente y, en otra estación, fijar un rodamiento a prensa sobre un eje. ¿Qué ajuste ISO corresponde a cada uno?',
-          options: [
-            'Juego (J = D − d > 0) para el pistón deslizante; Interferencia (J < 0) para el rodamiento montado a prensa.',
-            'Interferencia (J < 0) para el pistón deslizante; Juego (J > 0) para el rodamiento.',
-            'Transición (J ≈ 0) en ambos casos para evitar el uso de lubricante.',
-            'Interferencia (J < 0) en ambos porque elimina por completo las tolerancias.'
-          ],
+          id: 'c02_q1_frascos',
+          q: 'Una fábrica hace tapas y otra frascos, con la misma medida nominal. Todas las piezas cumplen su tolerancia. ¿Qué puede pasar al juntarlas?',
+          options: ['Unas cierran bien y otras no', 'Todas cierran, porque cumplen', 'Ninguna cierra, porque son iguales'],
           answer: 0,
-          explain: 'Con Juego (D > d) existe holgura real para deslizamiento y lubricación (pistón); con Interferencia (d > D) hay solape de material que bloquea la unión bajo carga (rodamiento a prensa); la Transición (J ≈ 0) se usa para centrado desmontable.'
+          explain: 'Con el mismo nominal las dos zonas se enciman. Depende de qué tapa le toque a cada frasco: es un ajuste de transición.'
+        },
+        {
+          id: 'c02_q2_exigencia',
+          q: 'Unas piezas de ±0.05 mm funcionan bien. Un jefe pide ±0.02 mm por si acaso, con las mismas máquinas. ¿Qué es lo más probable?',
+          options: ['Se descartan menos piezas', 'Sube el costo y funcionan igual', 'Salen más piezas flojas'],
+          answer: 1,
+          explain: 'La máquina varía lo mismo, así que más piezas quedan fuera del límite. Las que ya servían siguen sirviendo igual.'
+        },
+        {
+          id: 'c02_q3_correr',
+          q: 'En un lote salen pares apretados y pares flojos a la vez. Pides ejes un poco más delgados, con la misma tolerancia. ¿Qué pasa?',
+          options: ['Desaparecen los dos problemas', 'Todo queda igual que antes', 'Menos apretados y más flojos'],
+          answer: 2,
+          explain: 'Cambiar la medida corre todos los juegos en la misma dirección. Para quitar los dos problemas hay que reducir alguna tolerancia.'
         }
       ],
 
@@ -1632,43 +1680,46 @@
         {
           badge: 'D',
           name: 'Agujero mecanizado (D)',
-          role: 'Orificio pasante cilíndrico con chaflán de entrada y banda de tolerancia bilateral en el bloque.',
+          role: 'El hueco del bloque donde debe entrar el eje. Su diámetro se llama D.',
           focus: (st, uiRef) => {
             uiRef.camTo(38, 32);
-            uiRef.flash(`Agujero D = ${st.D.toFixed(2)} mm`, 1600);
+            uiRef.flash(`Agujero D = ${benchView(st).D.toFixed(2)} mm`, 1600);
           }
         },
         {
           badge: 'd',
           name: 'Eje cilíndrico torneado (d)',
-          role: 'Flecha metálica montada sobre cuna en V que desliza hacia el agujero para probar el ajuste.',
+          role: 'La pieza que entra en el agujero. Su diámetro se llama d.',
           focus: (st, uiRef) => {
             uiRef.camTo(52, 34);
-            uiRef.flash(`Eje d = ${st.d.toFixed(2)} mm`, 1600);
+            const v = benchView(st);
+            uiRef.flash(v.hideD ? 'Eje: es la pieza que estás midiendo' : `Eje d = ${v.d.toFixed(2)} mm`, 1600);
           }
         },
         {
           badge: 'VR',
           name: 'Mordazas y Nonio del Pie de Rey',
-          role: 'Regla fija graduada, mordaza fija, carro móvil con nonio 0.05 mm, tornillo y varilla de profundidad.',
+          role: 'Las mordazas abrazan el eje. El nonio da la parte decimal de la lectura.',
           focus: (st, uiRef) => {
+            if (isGuided(st)) { uiRef.camTo(60, 30); return; }
             measureWithCaliper(st, uiRef);
           }
         },
         {
           badge: 'J',
           name: 'Zona de Holgura / Interferencia (Rayos X)',
-          role: 'En corte Rayos X muestra el espacio libre (menta/azul) o el solape de material (rojo tomate).',
+          role: 'Con Rayos X, el verde es espacio libre y el rojo es material que choca.',
           focus: (st, uiRef) => {
             uiRef.setXR(true);
-            uiRef.flash('Corte Rayos X activado: inspecciona D, d y banda ±t', 1800);
+            uiRef.flash('Rayos X: mira el espacio entre el eje y el agujero', 1800);
           }
         },
         {
           badge: 'RL',
           name: 'Carro y Rieles de Ensamble',
-          role: 'Guías lineales cromadas con bujes e indicador LED de ajuste (verde libre, ámbar transición, rojo bloqueo).',
+          role: 'Empuja el eje hacia el agujero. La luz indica si entró (verde), entró a presión (ámbar) o chocó (roja).',
           focus: (st, uiRef) => {
+            if (isGuided(st)) { uiRef.camTo(35, 34); return; }
             runAssemble(st, uiRef);
           }
         }
@@ -1681,7 +1732,6 @@
       fig: '02',
       turn: 'full',
       title: 'Banco de Metrología y Ajustes ISO',
-      idea: 'La diferencia entre D y d decide si el ensamble desliza libre, entra a presión o bloquea.',
       size: [BW, BD, BMAXH],
       center: [BW / 2, BD / 2],
       palette: 'cobalt',
@@ -1695,21 +1745,38 @@
         fitState: 'idle',
         impactT: 0,
         measured: false,
-        dMoved: false,
-        tolAdjusted: false,
-        sawInterference: false,
-        assembledOk: false
+        worst: false,
+        lect: 20,
+        tolG: 0.05,
+        nom: 20
       },
       scene,
       readout: st => {
+        if (isGuided(st)) return '';
         const jVal = r2(st.D - st.d);
-        return `D=${st.D.toFixed(2)} · d=${st.d.toFixed(2)} · J=${fmtSigned(jVal)} (${fitKind(jVal)})`;
+        return `D=${st.D.toFixed(2)} · d=${st.d.toFixed(2)} · J=${fmtSigned(jVal)} (${pairKind(jVal)})`;
       },
       stats: st => {
+        if (isGuided(st)) {
+          const { step, reveal, last } = st.cy;
+          const v = reveal ? st : last && last.v;
+          if (step === 0) return [{ label: reveal ? 'Medida del eje' : 'Tu última lectura', value: reveal ? `${READ_D.toFixed(2)} mm` : v ? `${v.lect.toFixed(2)} mm` : '—' }];
+          if (step === 1) {
+            const c = v && lotCost(v.tolG);
+            return [
+              { label: 'Gasto por 1,000 ejes', value: c ? money(c.total) : '—' },
+              { label: 'Descartes y devoluciones', value: c ? `${c.scrap} y ${c.back}` : '—', small: true }
+            ];
+          }
+          const p = v && pairStats(step, v.nom, shaftTol(step, v));
+          const out = [{ label: 'Pares que giran bien', value: p ? `${p.good === 1000 ? '1,000' : p.good} de 1,000` : '—' }];
+          if (step === 3) out.push({ label: 'Costo por eje', value: v ? `$${shaftCost(v.tolG).toFixed(2)}` : '—', small: true });
+          return out;
+        }
         const jVal = r2(st.D - st.d);
         return [
-          { label: 'HOLGURA J', value: fmtSigned(jVal) },
-          { label: 'TIPO DE AJUSTE', value: fitKind(jVal), small: true }
+          { label: 'HOLGURA J DE ESTE PAR', value: fmtSigned(jVal) },
+          { label: `AJUSTE CON ±${st.tol.toFixed(2)}`, value: fitKind(fitLimits(st.D, st.tol, st.d, st.tol)), small: true }
         ];
       },
       buttonsLabel: 'Controles',
@@ -1731,9 +1798,9 @@
         if (q.get('assemble') === '1') {
           const jVal = r2(st.D - st.d);
           st.calT = 0;
-          if (jVal >= 0.005) { st.fitState = 'ok'; st.slide = 1; st.assembledOk = true; }
+          if (jVal >= 0.005) { st.fitState = 'ok'; st.slide = 1; }
           else if (jVal > -0.005) { st.fitState = 'tight'; st.slide = 0.92; }
-          else { st.fitState = 'blocked'; st.slide = 0.12; st.impactT = 0.45; st.sawInterference = true; }
+          else { st.fitState = 'blocked'; st.slide = 0.12; st.impactT = 0.45; }
         }
       },
       onRender: () => {
@@ -1743,10 +1810,11 @@
 
     /* ---------- 3. Montar Rayos X y Etiquetas ---------- */
     xrMount(() => ui, st => {
-      const jVal = r2(st.D - st.d);
-      const kind = fitKind(jVal);
-      return `Rayos X: corte del agujero D=${st.D.toFixed(2)} mm, banda ±${st.tol.toFixed(2)} mm y ajuste ${kind} (${fmtSigned(jVal)}).`;
+      if (isGuided(st)) return '';
+      return ''; // las cifras del par ya están arriba a la derecha
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.07, height: 0.81, side: 0.12 });
 
     /* ---------- 4. Sincronización inicial ---------- */
     if (window.__lab) window.__lab.sync();
