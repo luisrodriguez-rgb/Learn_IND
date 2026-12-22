@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Teorema del Límite Central y Distribuciones — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .tlc-extra-head {
       display: flex;
@@ -128,6 +129,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -320,11 +322,69 @@
       st.lastXBar = lastXBar;
       st.lastBin = lastBin;
       if (fromUser) {
-        st.userInteracted = true;
-        st.userLaunched = true;
-        if (n === 1) st.didSingleSample = true;
         triggerDropPulse(st, batchBins, uiRef);
       }
+    }
+
+    /* ---------- Casos de los pasos guiados (shared/lab-cycle.js) ---------- */
+    const { guided: isGuided } = LabCycle;
+    const REPS = 20000; // promedios que se simulan en cada prueba
+    const CASES = [
+      { pop: 'skewed', sigma: 6 },
+      { pop: 'bimodal', sigma: 6 },
+      { pop: 'skewed', sigma: 8 },
+      { pop: 'uniform' },
+    ];
+    const LOT = { lo: 48, hi: 52 }; // paso 2: zona pedida para los promedios
+    const measureCost = v => 10 * v.nObs; // paso 4: $10 por pieza medida
+    const improveCost = v => 8 * (12 - v.sig) ** 2; // y cada segundo menos de variación cuesta más que el anterior
+
+    // Simula REPS promedios de n piezas. La semilla depende solo del caso: el mismo caso da siempre lo mismo.
+    const simCache = {};
+    function simulate(pop, n, sigma) {
+      const key = `${pop}/${n}/${sigma}`;
+      if (simCache[key]) return simCache[key];
+      const gen = { pop, sigma, seed: seedFor(pop, n, sigma) };
+      const means = new Float32Array(REPS), beads = [];
+      let sum = 0, below = 0, inside = 0;
+      for (let i = 0; i < REPS; i++) {
+        let s = 0;
+        const raw = [];
+        for (let j = 0; j < n; j++) {
+          const x = drawFromPop(gen);
+          s += x;
+          if (i < 3 && j < 8) raw.push(x);
+        }
+        const m = s / n;
+        means[i] = m;
+        if (i < 3) beads.push({ bin: binIndexOf(m), offset: i * 0.1, rawVals: raw });
+        sum += m;
+        if (m < MU) below++;
+        if (m >= LOT.lo && m <= LOT.hi) inside++;
+      }
+      const mean = sum / REPS;
+      const sd = Math.sqrt(means.reduce((a, m) => a + (m - mean) ** 2, 0) / (REPS - 1));
+      return (simCache[key] = {
+        means, beads, mean, below: Math.round(below / REPS * 1000) / 10, inside: Math.round(inside / REPS * 1000) / 10,
+        err: Math.round(sd * 10) / 10,
+      });
+    }
+    const caseSigma = (step, v) => (step === 3 ? v.sig : CASES[step].sigma);
+    const caseSim = (step, v) => simulate(CASES[step].pop, v.nObs, caseSigma(step, v));
+
+    /* La máquina dibujada: en los pasos enseña los promedios de la última prueba. */
+    function machineView(st) {
+      if (!isGuided(st)) return st;
+      const { step, reveal, last } = st.cy;
+      const v = reveal || !last ? st : last.v;
+      const c = Object.create(st);
+      Object.assign(c, { pop: CASES[step].pop, n: v.nObs, sigma: caseSigma(step, v), samples: [], lastBin: null, untested: !reveal && !last });
+      if (!c.untested) {
+        c.samples = caseSim(step, v).means.slice(0, 1000);
+        c.lastBin = binIndexOf(c.samples[0]);
+        c.reps = REPS;
+      }
+      return c;
     }
 
     let pulseAnimId = 0;
@@ -346,8 +406,6 @@
     function cyclePopulation(st, uiRef) {
       const idx = POP_ORDER.indexOf(st.pop);
       st.pop = POP_ORDER[(idx + 1) % POP_ORDER.length];
-      st.popChanged = true;
-      st.userInteracted = true;
       resetSamples(st, true);
       if (uiRef) uiRef.flash(`Población madre: ${POP_META[st.pop].name} (canales limpios)`);
     }
@@ -657,8 +715,8 @@
           det += shape([[84.5, y1 + 0.15, 32], [98.5, y1 + 0.15, 32], [98.5, y1 + 0.15, 58], [84.5, y1 + 0.15, 58]], '#1d2a26', 1.1);
           det += txY(91.5, y1 + 0.3, 52.8, POP_META[st.pop].screen, 2.35, '#f4b829', 800);
           det += txY(91.5, y1 + 0.3, 47.0, `n=${stats.n}  σ=${stats.sigma}`, 2.15, '#8af0ae', 700);
-          det += txY(91.5, y1 + 0.3, 41.2, `SE=${stats.se.toFixed(2)}`, 2.25, '#8af0ae', 800);
-          det += txY(91.5, y1 + 0.3, 35.6, `M=${stats.total}`, 2.25, '#cfe9f0', 800);
+          det += txY(91.5, y1 + 0.3, 41.2, st.untested ? 'SE=?' : `SE=${stats.se.toFixed(2)}`, 2.25, '#8af0ae', 800);
+          det += txY(91.5, y1 + 0.3, 35.6, `M=${st.reps || stats.total}`, 2.25, '#cfe9f0', 800);
 
           // Panel inferior con 3 botones físicos saliendo hacia +y
           det += shape([[84.5, y1 + 0.15, 16], [98.5, y1 + 0.15, 16], [98.5, y1 + 0.15, 29], [84.5, y1 + 0.15, 29]], M_STEEL.m, 0.85);
@@ -706,7 +764,8 @@
     }
 
     /* ---------- Escena 3D completa ---------- */
-    function makeGaltonScene(st, palMat) {
+    function makeGaltonScene(rawSt, palMat) {
+      const st = machineView(rawSt);
       const k = ease(st.xr || 0);
       const stats = computeStats(st);
 
@@ -930,12 +989,8 @@
       lastXBar: null,
       lastBin: null,
       pulse: null,
-      didSingleSample: false,
-      userLaunched: false,
-      userInteracted: false,
-      nChanged: false,
-      sigmaChanged: false,
-      popChanged: false,
+      nObs: 4,
+      sig: 12,
     };
 
     let ui = null;
@@ -1112,14 +1167,139 @@
       `;
     }
 
+    /* ---------- Pasos guiados: frases y gráficas ---------- */
+    const pieces = n => (n === 1 ? 'piezas sueltas' : `promedios de ${n} piezas`);
+    const pct = v => `${v.toFixed(1)}%`;
+    const sec = v => `${v.toFixed(1)} s`;
+    const planCost = v => measureCost(v) + improveCost(v);
+
+    const TEXTS = [
+      v => {
+        const r = caseSim(0, v);
+        return `20,000 ${pieces(v.nObs)}: <strong>${pct(r.below)}</strong> quedó por debajo de 50 s y ${pct(100 - r.below)} por encima.`;
+      },
+      v => {
+        const r = caseSim(1, v);
+        return `20,000 ${pieces(v.nObs)}: el centro quedó en ${sec(r.mean)} y <strong>${pct(r.inside)}</strong> cayó entre 48 y 52 s.`;
+      },
+      v => `20,000 ${pieces(v.nObs)}: el error típico fue de <strong>${sec(caseSim(2, v).err)}</strong>.`,
+      v => `${v.nObs} piezas con variación de ${v.sig} s: error típico de <strong>${sec(caseSim(3, v).err)}</strong> y gasto de <strong>$${planCost(v)}</strong>.`,
+    ];
+    const HINTS = [
+      v => (caseSim(0, v).below > 54 ? ' Todavía se cargan hacia los tiempos cortos.' : ' Ya están parejos, pero no hay tiempo para medir tantas piezas.'),
+      v => (caseSim(1, v).inside < 90 ? ' Todavía caen muchos fuera.' : ' Cumple, pero pasa de 30 piezas.'),
+      v => (caseSim(2, v).err > 2 ? ' Todavía es más de la mitad de 4.0 s.' : ' Ya alcanza, pero pasa de 20 piezas.'),
+      v => {
+        const bad = [caseSim(3, v).err > 2 && 'el error pasa de 2.0 s', planCost(v) > 300 && 'el gasto pasa de $300'].filter(Boolean);
+        return ` Falla en esto: ${bad.join(' y ')}.`;
+      },
+    ];
+    const HITS = [
+      v => caseSim(0, v).below <= 54 && v.nObs <= 15,
+      v => caseSim(1, v).inside >= 90 && v.nObs <= 30,
+      v => caseSim(2, v).err <= 2 && v.nObs <= 20,
+      v => caseSim(3, v).err <= 2 && planCost(v) <= 300,
+    ];
+    // Partes comunes de una prueba
+    const makeTrial = (step, max, out, start) => ({
+      label: step === 3 ? 'Probar el plan' : 'Tomar 20,000 promedios',
+      max, out, start,
+      run: st => ({ hit: HITS[step](st) }),
+      ok: t => t.hit,
+      text: t => TEXTS[step](t.v) + (t.hit ? '' : HINTS[step](t.v)),
+      live: st => TEXTS[step](st),
+      after: (st, u) => triggerDropPulse(st, caseSim(step, st).beads, u),
+    });
+
+    // Histograma de los promedios: porcentaje en cada medio segundo
+    function histogram(means, x0, x1) {
+      const w = 0.5, count = Array(Math.round((x1 - x0) / w)).fill(0);
+      for (const m of means) {
+        const i = Math.floor((m - x0) / w);
+        if (i >= 0 && i < count.length) count[i]++;
+      }
+      return count.flatMap((c, i) => [[x0 + i * w, c / means.length * 100], [x0 + (i + 1) * w, c / means.length * 100]]);
+    }
+
+    function guidedExtra(st) {
+      const { step, trials, reveal } = st.cy;
+      const narrow = LabCycle.narrow();
+      const now = reveal ? [{ v: { nObs: st.nObs, sig: st.sig } }] : trials;
+      const last = now[now.length - 1];
+      if (step < 2) {
+        const x0 = step ? 34 : 42, x1 = step ? 66 : 68;
+        const series = [];
+        const add = (v, color, width, name) => series.push({ name: name || pieces(v.nObs), color, width, points: histogram(caseSim(step, v).means, x0, x1) });
+        if (reveal && step === 0) {
+          const se = 6 / Math.sqrt(st.nObs);
+          series.push({ name: 'Campana', color: '#0d6e52', dash: true, width: 2, points: Array.from({ length: 105 }, (_, i) => x0 + i * 0.25).map(x => [x, normPdf(x, MU, se) * 50]) });
+        }
+        if (reveal && step === 1 && st.nObs > 1) add({ nObs: 1 }, '#857d6e', 1.4);
+        const prev = now[now.length - 2];
+        if (prev && prev.v.nObs !== last.v.nObs) add(prev.v, '#857d6e', 1.4);
+        if (last) add(last.v, '#1d4f91', 2.2);
+        return LabCycle.chart({
+          title: step ? 'Dónde cayeron los promedios (entre las líneas, la zona pedida)' : 'Dónde cayeron los promedios (la línea marca 50 s)',
+          x: { min: x0, max: x1 + 1, ticks: (step ? [36, 42, 48, 52, 58, 64] : [44, 50, 56, 62]).map(t => [t, `${t} s`]) },
+          y: { min: 0, max: 24, ticks: [0, 6, 12, 18, 24], fmt: v => `${v}%` },
+          vline: (step ? [LOT.lo, LOT.hi] : [MU]).map(at => ({ at, color: '#231e16', text: '' })),
+          series,
+          dots: [],
+        });
+      }
+      const dot = (t, x, i) => {
+        const r = caseSim(step, t.v);
+        return { x, y: r.err, color: reveal ? '#f4b829' : '#231e16', strong: i === now.length - 1, text: sec(r.err) };
+      };
+      const ns = Array.from({ length: 40 }, (_, i) => i + 1);
+      if (step === 2) {
+        return LabCycle.chart({
+          title: 'Error típico según las piezas de cada promedio',
+          x: { min: 0, max: 42, ticks: [1, 10, 20, 30, 40], label: 'piezas' },
+          y: { min: 0, max: 9, ticks: [0, 2, 4, 6, 8], fmt: v => `${v} s` },
+          bands: [{ y0: 0, y1: 2, color: '#0d6e52', text: narrow ? '' : 'meta: 2.0 s o menos' }],
+          series: reveal ? [{ name: 'σ / √n', color: '#231e16', points: ns.map(n => [n, 8 / Math.sqrt(n)]) }] : [],
+          dots: now.map((t, i) => dot(t, t.v.nObs, i)),
+        });
+      }
+      const line = (sig, color, dash) => ({
+        name: `Variación de ${sig} s`, color, dash, width: 1.8,
+        points: ns.map(n => [planCost({ nObs: n, sig }), sig / Math.sqrt(n)]).filter(p => p[0] <= 640 && p[1] <= 7),
+      });
+      return LabCycle.chart({
+        title: 'Error y gasto de cada plan (línea roja: presupuesto)',
+        x: { min: 0, max: 700, ticks: [0, 150, 300, 450, 600].map(t => [t, `$${t}`]) },
+        y: { min: 0, max: 7, ticks: [0, 2, 4, 6], fmt: v => `${v} s` },
+        bands: [{ y0: 0, y1: 2, color: '#0d6e52', text: narrow ? '' : 'meta: 2.0 s o menos' }],
+        vline: [{ at: 300, color: '#a63228', text: '' }],
+        series: reveal ? [line(12, '#857d6e', true), ...(st.sig === 12 ? [] : [line(st.sig, '#231e16')])] : [],
+        dots: now.map((t, i) => { const d = dot(t, planCost(t.v), i); return { ...d, y: Math.min(d.y, 7) }; }),
+      });
+    }
+
+    function guidedStats(st) {
+      const { step, reveal, last } = st.cy;
+      const v = reveal ? st : last && last.v;
+      const r = v && caseSim(step, v);
+      const s = (label, value, small) => ({ label, value: r ? value() : '—', small });
+      return [
+        () => [s('Por debajo de 50 s', () => pct(r.below))],
+        () => [s('Entre 48 y 52 s', () => pct(r.inside)), s('Centro', () => sec(r.mean), true)],
+        () => [s('Error típico', () => sec(r.err))],
+        () => [s('Error típico', () => sec(r.err)), s('Gasto', () => `$${planCost(v)}`, true)],
+      ][step]();
+    }
+    const obsControl = (label, format) => ({ key: 'nObs', label, min: 1, max: 40, step: 1, format: format || (v => `${v} ${Number(v) === 1 ? 'pieza' : 'piezas'}`) });
+
     /* ---------- 1) Montar panel pedagógico (mountLab) ---------- */
     mountLab({
       id: 's3_01_tlc',
       semester: 'Semestre 3–4 · Variabilidad y Trabajo Humano',
       stepLabel: 'Pieza 1 de 3',
       title: 'Teorema del Límite Central y Distribuciones',
-      subtitle: 'Experimenta por qué la media de las muestras tiende a una campana Normal aunque la población madre sea asimétrica o bimodal.',
-      intuition: 'Ningún tiempo de ciclo ni cota individual sale idéntica, pero el promedio de n observaciones se concentra y se vuelve predecible: su dispersión se contrae por 1/√n sin importar la forma rara del proceso original.',
+      subtitle: 'Descubre qué ganas al promediar varias mediciones y cuántas necesitas para confiar en el resultado.',
+      cycle: true,
+      cycleActs: [],
       prev: { label: 'Pieza 3 · Balance de Materia', href: '../semestre-01-02/03-balance-materia.html' },
       next: { label: 'Pieza 5 · Estudio de Tiempos', href: '02-estudio-tiempos.html' },
       getUI: () => ui,
@@ -1127,131 +1307,161 @@
       params: [
         {
           key: 'n',
-          label: 'Tamaño de muestra (n)',
+          label: 'Piezas por muestra (n)',
           min: 1, max: 30, step: 1, unit: 'obs',
           format: v => `${Number(v).toFixed(0)} obs`,
           onChange: (st) => {
-            st.nChanged = true;
-            st.userInteracted = true;
             resetSamples(st, true);
           }
         },
         {
           key: 'sigma',
-          label: 'Desviación poblacional (σ)',
+          label: 'Variación de las piezas (σ)',
           min: 2, max: 12, step: 1, unit: 'u',
           format: v => `${Number(v).toFixed(0)} u`,
           onChange: (st) => {
-            st.sigmaChanged = true;
-            st.userInteracted = true;
             resetSamples(st, true);
           }
         }
       ],
+
+      freeSetup: st => {
+        Object.assign(st, { pop: 'skewed', n: 5, sigma: 6 });
+        resetSamples(st, true);
+        launchSamples(st, 18, false);
+      },
 
       lessons: [
         {
-          id: 'l1_individual',
-          title: 'Por qué ningún ciclo sale igual',
-          summary: 'Con n = 1, el promedio es el dato individual y calca la población rara.',
-          body: `
-            <p>En planta real los tiempos de ciclo o cotas casi nunca son normales: suelen tener cola larga a la derecha (<strong>Sesgada →</strong>) por microparadas, o dos picos (<strong>Bimodal</strong>) cuando operan dos turnos o moldes distintos.</p>
-            <p>Si tomas muestras de tamaño <code>n = 1</code>, promediar un solo dato no cancela la asimetría: los 9 canales copian la forma original.</p>
-          `,
-          buttonLabel: 'Cargar escena (Sesgada →, n = 1)',
-          apply: (st) => {
-            st.pop = 'skewed';
-            st.n = 1;
-            st.sigma = 6;
-            st.didSingleSample = false;
-            st.userInteracted = true;
-            resetSamples(st, true);
+          id: 'c04_forma',
+          title: '¿Cuándo aparece la campana?',
+          story: '<p>Una máquina tarda en promedio <strong>50 s</strong> por pieza. Casi todas salen rápido y unas pocas se atoran y tardan mucho más. En vez de anotar piezas sueltas, puedes anotar el <strong>promedio</strong> de varias. En una <strong>campana</strong>, la mitad de los datos queda a cada lado del centro.</p>',
+          setup: st => { st.nObs = 1; st.pulse = null; },
+          data: [['Promedio real', '50 s'], ['Pieza más rápida', '44 s'], ['Máximo a medir', '15 piezas']],
+          control: obsControl('Piezas en cada promedio'),
+          predict: {
+            q: 'Si anotas muchas piezas sueltas, sin promediar, ¿qué forma toman los datos?',
+            options: ['Una campana con centro en 50 s', 'Un montón de tiempos cortos y una cola de largos', 'Repartidos por igual entre cortos y largos'],
+            actual: 'Un montón de tiempos cortos y una cola de largos: cerca del 63% queda por debajo de 50 s.',
           },
-          challengeTitle: 'Reto 1 · Observa la forma original',
-          challengeText: 'Con <code>n = 1</code>, pulsa <strong>Lanzar 50 muestras</strong> (o lanza con <code>n = 1</code>) para llenar los canales y ver que el histograma calca la población madre sesgada o bimodal.',
-          check: st => !!st.didSingleSample && st.n === 1 && st.samples.length >= 20,
-          feedback: st => `n actual = ${st.n} (req. n = 1) · Muestras con n=1: ${st.n === 1 ? st.samples.length : 0}/20`
+          goal: 'Logra que 54% o menos quede por debajo de 50 s, con 15 piezas o menos en cada promedio.',
+          trial: makeTrial(0, 4, 'Compara la forma con pocas piezas y con muchas.', 'Elige cuántas piezas promediar y toma 20,000 promedios simulados.'),
+          explain: {
+            q: 'Las piezas lentas siguen saliendo igual. ¿Por qué los promedios de 12 piezas quedan casi parejos?',
+            options: [
+              { t: 'Una pieza lenta se mezcla con varias rápidas', ok: true },
+              { t: 'Las piezas lentas dejan de aparecer en el grupo', why: 'Siguen apareciendo con la misma frecuencia. Lo que cambia es que se promedian.' },
+              { t: 'La máquina trabaja más parejo en grupos', why: 'La máquina es la misma. Pon el control en 1 y mira que las piezas sueltas no cambian.' },
+            ],
+            concept: '<p>Esto es el <strong>teorema del límite central</strong>: al crecer n, los promedios de datos independientes se acercan a una campana, aunque los datos no la formen.</p><p class="cy-formula">x̄ = (x₁ + x₂ + … + xₙ) / n</p><p>x̄ es el promedio, x cada medición y n cuántas se promedian. Cuántas hacen falta depende de lo asimétricos que sean los datos.</p>',
+          },
+          apply: [
+            { q: 'Cinco llamadas duran 2, 3, 3, 4 y 13 minutos. ¿Cuántas duran menos que el promedio?', unit: 'llamadas', answer: 4, tol: 0, hint: 'Calcula el promedio y compara cada llamada.', solution: 'El promedio es 25 / 5 = 5 minutos. Cuatro llamadas duran menos: la larga sube el promedio.' },
+            { q: 'En una ciudad, pocas personas ganan muchísimo. Se forman grupos de 100 personas al azar y se anota el promedio de cada grupo. ¿Qué forma toman esos promedios?', options: ['La misma cola larga de los ingresos', 'Dos picos separados', 'Casi una campana'], answer: 2, hint: 'Se están mirando promedios y no personas.', solution: 'Con 100 personas por grupo, los ingresos altos se mezclan con los demás y los promedios forman casi una campana.' },
+            { q: 'Se anotan 300 promedios del peso de costales. Forman una campana con centro en 20 kg. ¿Cuántos esperas por debajo de 20 kg?', unit: 'promedios', answer: 150, tol: 3, hint: 'En una campana, cada lado del centro tiene la misma cantidad.', solution: 'La mitad: 300 / 2 = 150.' },
+          ],
         },
         {
-          id: 'l2_tlc',
-          title: 'La magia de promediar (TLC)',
-          summary: 'Desde n ≥ 10, los extremos altos y bajos se compensan y emerge la campana.',
-          body: `
-            <p>Cuando cada muestra promedia <code>n</code> observaciones independientes, es muy improbable que las <code>n</code> caigan todas en la cola derecha o en un solo pico.</p>
-            <p>Incluso partiendo de una población <strong>Sesgada</strong> o <strong>Bimodal</strong>, la distribución de las medias <code>x̄</code> converge hacia una <strong>Normal N(μ, σ/√n)</strong> centrada en <code>μ = 50</code>.</p>
-          `,
-          buttonLabel: 'Cargar población Bimodal (n = 1 · dos picos)',
-          apply: (st) => {
-            st.pop = 'bimodal';
-            st.n = 1;
-            st.sigma = 6;
-            st.userInteracted = true;
-            resetSamples(st, true);
-            launchSamples(st, 40, false);
+          id: 'c04_centro',
+          title: '¿Promediar mueve el centro o junta los datos?',
+          story: '<p>En otra línea trabajan dos turnos. Uno tarda cerca de 45 s por pieza y el otro cerca de 55 s; el promedio general es 50 s. El supervisor quiere un dato confiable: que <strong>90 de cada 100 promedios</strong> caigan entre 48 y 52 s.</p>',
+          setup: st => { st.nObs = 1; st.pulse = null; },
+          data: [['Promedio real', '50 s'], ['Zona pedida', '48 a 52 s'], ['Máximo a medir', '30 piezas']],
+          control: obsControl('Piezas en cada promedio'),
+          predict: {
+            q: '¿Qué cambia cuando cada promedio incluye más piezas?',
+            options: ['El centro se mueve hacia 50 s', 'Los promedios se juntan alrededor de 50 s', 'Los dos turnos empiezan a tardar lo mismo'],
+            actual: 'Los promedios se juntan alrededor de 50 s. El centro ya estaba ahí desde el principio.',
           },
-          challengeTitle: 'Reto 2 · Haz emerger la campana',
-          challengeText: 'Partiendo de la población <strong>Bimodal</strong> (o <strong>Sesgada →</strong>) en <code>n = 1</code>, sube el tamaño de muestra a <code>n ≥ 10</code> y acumula al menos <strong>50 muestras</strong> para observar la campana Normal en 3D y SVG.',
-          check: st => (st.pop === 'skewed' || st.pop === 'bimodal') && st.n >= 10 && st.samples.length >= 50,
-          feedback: st => `Población: ${POP_META[st.pop].short} · n = ${st.n} (req. ≥ 10) · Muestras = ${st.samples.length}/50`
+          goal: 'Logra que al menos 90% de los promedios caiga entre 48 y 52 s, con 30 piezas o menos.',
+          trial: makeTrial(1, 4, 'Mira cómo cambia el ancho de la figura al subir las piezas.', 'Elige cuántas piezas promediar y toma 20,000 promedios simulados.'),
+          explain: {
+            q: 'Con más piezas, más promedios caen cerca de 50 s. ¿Qué lo produce?',
+            options: [
+              { t: 'Las piezas salen con tiempos más parecidos', why: 'Las piezas siguen en 45 y 55 s. Mira la línea gris de las piezas sueltas.' },
+              { t: 'Los tiempos largos y cortos se compensan', ok: true },
+              { t: 'El centro de los datos se corre hacia 50 s', why: 'El centro no se mueve. Compara el dato del centro con 1 pieza y con 30.' },
+            ],
+            concept: '<p>Promediar no cambia el centro, pero reduce la dispersión:</p><p class="cy-formula">μ de los promedios = μ ; σ de los promedios &lt; σ</p><p>μ es el promedio real del proceso. σ es la <strong>desviación estándar</strong>: cuánto se aleja de μ un dato típico. Cada pieza sigue variando igual que antes.</p>',
+          },
+          apply: [
+            { q: 'Una máquina llena bolsas con 500 g en promedio, aunque cada bolsa varía. Se anotan promedios de 10 bolsas. ¿Alrededor de qué valor caen?', unit: 'g', answer: 500, tol: 1, hint: 'Promediar no mueve el centro.', solution: 'Alrededor de 500 g, igual que las bolsas sueltas, pero más juntos.' },
+            { q: 'Un hospital empieza a reportar la espera como promedio de 25 pacientes. Los reportes varían menos que antes. ¿Qué pasó con la espera de cada paciente?', options: ['Varía igual que antes', 'Ahora varía mucho menos', 'Bajó para todos'], answer: 0, hint: 'Solo cambió la forma de reportar.', solution: 'La espera de cada paciente no cambió. Lo que varía menos es el promedio de 25.' },
+            { q: 'De 200 promedios de temperatura, 180 cayeron a menos de 1 °C del valor real. ¿Qué porcentaje cayó más lejos?', unit: '%', answer: 10, tol: 0.2, hint: 'Cuenta primero cuántos cayeron lejos.', solution: '20 de 200 cayeron más lejos: 20 / 200 = 10%.' },
+          ],
         },
         {
-          id: 'l3_raiz',
-          title: 'La ley de la raíz cuadrada (σ/√n)',
-          summary: 'Para dividir el error estándar a la mitad necesitas cuadruplicar n.',
-          body: `
-            <p>El desvío estándar de la media muestral (<code>SE</code>) no cae como <code>1/n</code>, sino como <code>σ_x̄ = σ / √n</code>.</p>
-            <p>Por eso, para reducir el error estándar exactamente a la mitad respecto a <code>n = 4</code> (pasar del <code>50%</code> al <code>25%</code> de <code>σ</code>), debes multiplicar el tamaño de muestra por <code>2² = 4</code>.</p>
-          `,
-          buttonLabel: 'Cargar comparación inicial (n = 4, σ = 8)',
-          apply: (st) => {
-            st.pop = 'skewed';
-            st.n = 4;
-            st.sigma = 8;
-            st.userInteracted = true;
-            resetSamples(st, true);
-            launchSamples(st, 25, false);
+          id: 'c04_mitad',
+          title: '¿Cuánto medir para la mitad del error?',
+          story: '<p>El <strong>error típico</strong> dice cuánto suele alejarse un promedio del valor real. En esta máquina, los tiempos varían 8 s de una pieza a otra. Con promedios de 4 piezas, el error típico es de <strong>4.0 s</strong>. Te piden bajarlo a la mitad.</p>',
+          setup: st => { st.nObs = 4; st.pulse = null; },
+          data: [['Hoy', '4 piezas, error 4.0 s'], ['Meta', '2.0 s'], ['Máximo a medir', '20 piezas']],
+          control: obsControl('Piezas en cada promedio'),
+          predict: {
+            q: 'Si mides 8 piezas en vez de 4, ¿en cuánto queda el error típico?',
+            options: ['En 2.0 s, la mitad', 'Entre 2.0 y 4.0 s', 'Sigue en 4.0 s'],
+            actual: 'Queda en 2.8 s. Medir el doble baja el error, pero no a la mitad.',
           },
-          challengeTitle: 'Reto 3 · Contrae el error al 25% de σ',
-          challengeText: 'Calcula e incrementa el tamaño de muestra <code>n</code> desde <code>n = 4</code> hasta contraer el error estándar a <strong><code>σ/√n ≤ 0.25·σ</code></strong> y lanza al menos <strong>25 muestras</strong>.',
-          check: st => {
-            const se = st.sigma / Math.sqrt(st.n);
-            return st.n >= 16 && se <= 0.25 * st.sigma + 1e-9 && st.samples.length >= 25;
+          goal: 'Baja el error típico a 2.0 s o menos, con 20 piezas o menos en cada promedio.',
+          trial: makeTrial(2, 4, 'Con el doble de piezas el error no llega a la mitad. Prueba con bastantes más.', 'Elige cuántas piezas promediar y toma 20,000 promedios simulados.'),
+          explain: {
+            q: '¿Por qué duplicar las piezas no reduce el error a la mitad?',
+            options: [
+              { t: 'El error deja de bajar después de 4 piezas', why: 'Sigue bajando con cada pieza. Recorre la curva hacia la derecha.' },
+              { t: 'Medir más piezas las hace variar más', why: 'La variación de las piezas sigue en 8 s con cualquier cantidad.' },
+              { t: 'El error baja con la raíz de las piezas', ok: true },
+            ],
+            concept: '<p>El error típico de un promedio se llama <strong>error estándar</strong>:</p><p class="cy-formula">SE = σ / √n</p><p>SE es el error estándar, σ la desviación estándar de las piezas y n cuántas se promedian. Para dividir el error entre 2, n se multiplica por 4. Para dividirlo entre 3, por 9.</p>',
           },
-          feedback: st => {
-            const se = st.sigma / Math.sqrt(st.n);
-            return `n = ${st.n} · σ/√n = ${se.toFixed(2)} (meta ≤ ${(0.25 * st.sigma).toFixed(2)}) · Muestras: ${st.samples.length}/25`;
-          }
+          apply: [
+            { q: 'El peso de los paquetes varía con σ = 12 g. Se promedian 36 paquetes. ¿Cuál es el error estándar?', unit: 'g', answer: 2, tol: 0.04, hint: 'Divide entre la raíz de 36.', solution: '12 / 6 = 2 g.' },
+            { q: 'Con 25 viajes medidos, el error de un promedio es de 4 minutos. ¿Cuál sería con 100 viajes?', unit: 'min', answer: 2, tol: 0.04, hint: '100 es 4 veces 25.', solution: 'Con 4 veces más viajes, el error se divide entre 2: 4 / 2 = 2 minutos.' },
+            { q: 'Con 9 muestras de agua, el error es de 6 mg/L. ¿Cuántas muestras hacen falta para bajarlo a 2 mg/L?', unit: 'muestras', answer: 81, tol: 1, hint: 'El error debe dividirse entre 3.', solution: 'n se multiplica por 3² = 9: 9 · 9 = 81 muestras.' },
+          ],
         },
         {
-          id: 'l4_reto',
-          title: 'Reto de precisión de muestreo',
-          summary: 'Controla un proceso muy disperso (σ ≥ 8) mediante tamaño de muestra.',
-          body: `
-            <p>Cuando no puedes reducir todavía la variabilidad intrínseca de una máquina antigua (<code>σ ≥ 8</code>), puedes controlar la incertidumbre de tu estimación de la media eligiendo un tamaño de muestra suficiente.</p>
-            <p>Activa <strong>Rayos X</strong> si deseas inspeccionar los servos de compuerta y el bus óptico mientras clasificas las muestras.</p>
-          `,
-          buttonLabel: 'Cargar proceso ruidoso (σ = 10, n = 4)',
-          apply: (st) => {
-            st.pop = 'bimodal';
-            st.sigma = 10;
-            st.n = 4;
-            st.userInteracted = true;
-            resetSamples(st, true);
+          id: 'c04_presupuesto',
+          title: '¿Medir más o mejorar el proceso?',
+          story: '<p>Un taller tiene tiempos muy variables: <strong>12 s</strong> de una pieza a otra. Quiere un error típico de 2.0 s. Medir cada pieza cuesta $10. También puede ordenar el proceso para que varíe menos, y cada segundo que se quita cuesta más que el anterior.</p>',
+          setup: st => { st.nObs = 4; st.sig = 12; st.pulse = null; },
+          data: [['Meta de error', '2.0 s'], ['Medir', '$10 por pieza'], ['Presupuesto', '$300']],
+          control: [
+            obsControl('Piezas en cada promedio', v => `${v} ($${measureCost({ nObs: v })})`),
+            { key: 'sig', label: 'Variación del proceso', min: 6, max: 12, step: 1, format: v => `${v} s ($${improveCost({ sig: v })})` },
+          ],
+          predict: {
+            q: '¿Con qué plan se llega a la meta gastando menos?',
+            options: ['Solo medir más piezas', 'Solo mejorar el proceso', 'Un poco de cada cosa'],
+            actual: 'Un poco de cada cosa. Solo medir cuesta alrededor de $360. Solo mejorar no alcanza: con 4 piezas, el error queda en 3.0 s.',
           },
-          challengeTitle: 'Reto 4 · Meta de error estándar ≤ 2.00',
-          challengeText: 'Con un proceso disperso (<code>σ ≥ 8</code>), sube <code>n</code> hasta lograr <strong><code>σ/√n ≤ 2.00</code></strong> y acumula al menos <strong>50 muestras</strong> para comprobar la concentración en los canales centrales.',
-          check: st => {
-            const se = st.sigma / Math.sqrt(st.n);
-            return st.sigma >= 8 && se <= 2.0 + 1e-9 && st.samples.length >= 50;
+          goal: 'Baja el error típico a 2.0 s o menos con $300 o menos.',
+          trial: makeTrial(3, 5, 'Quitar los primeros segundos de variación es barato. Combínalo con más piezas.', 'Elige las piezas y la variación, y prueba el plan.'),
+          explain: {
+            q: '¿Por qué sale caro bajar el error solo con más mediciones?',
+            options: [
+              { t: 'Cada pieza extra baja el error menos que la anterior', ok: true },
+              { t: 'Las piezas que se miden al final cuestan más dinero', why: 'Todas cuestan $10. Lo que cambia es cuánto ayuda cada una.' },
+              { t: 'El error ya no puede bajar después de 30 piezas', why: 'Sigue bajando, aunque poco. Mira la línea gris hacia la derecha.' },
+            ],
+            concept: '<p>Para un error deseado E, las piezas necesarias son:</p><p class="cy-formula">n = (σ / E)²</p><p>n son las piezas de cada promedio y σ la desviación estándar del proceso. Si σ baja a la mitad, bastan la cuarta parte de las mediciones. Por eso reducir un poco la variación ahorra muchas piezas.</p>',
           },
-          feedback: st => {
-            const se = st.sigma / Math.sqrt(st.n);
-            return `σ = ${st.sigma} (req. ≥ 8) · σ/√n = ${se.toFixed(2)} (meta ≤ 2.00) · Muestras: ${st.samples.length}/50`;
-          }
+          apply: [
+            { q: 'La resistencia de unos ladrillos varía con σ = 12 kg/cm². Se busca un error de 3 kg/cm². ¿Cuántos ladrillos hay que probar?', unit: 'ladrillos', answer: 16, tol: 0.3, hint: 'Usa n = (σ / E)².', solution: '(12 / 3)² = 4² = 16 ladrillos.' },
+            { q: 'Un laboratorio mide un líquido con σ = 10 ml y quiere un error de 2 ml. Cada medición cuesta $4. ¿Cuánto gasta?', unit: '$', answer: 100, tol: 2, hint: 'Primero calcula cuántas mediciones necesita.', solution: '(10 / 2)² = 25 mediciones; 25 · 4 = $100.' },
+            { q: 'Una planta necesita 64 mediciones por turno. Mejora el proceso y σ baja a la mitad. ¿Cuántas necesita para el mismo error?', unit: 'mediciones', answer: 16, tol: 0.3, hint: 'n depende del cuadrado de σ.', solution: '64 · (1/2)² = 16 mediciones.' },
+          ],
         }
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c04_forma', name: 'Promedio de una muestra', formula: 'x̄ = (x₁ + x₂ + … + xₙ) / n', note: 'Al crecer n, los promedios se acercan a una campana.' },
+            { id: 'c04_centro', name: 'Centro de los promedios', formula: 'μ de los promedios = μ', note: 'Promediar no mueve el centro; solo reduce la dispersión.' },
+            { id: 'c04_mitad', name: 'Error estándar', formula: 'SE = σ / √n', note: 'σ es la desviación estándar de las piezas y n cuántas se promedian.' },
+            { id: 'c04_presupuesto', name: 'Mediciones necesarias', formula: 'n = (σ / E)²', note: 'E es el error que se acepta.' },
+          ]);
+        }
         const stats = computeStats(st);
         const factor = 1 / Math.sqrt(stats.n);
         return `
@@ -1299,6 +1509,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const stats = computeStats(st);
         const meta = POP_META[st.pop];
         const shrinkPct = (100 / Math.sqrt(stats.n)).toFixed(0);
@@ -1311,41 +1522,29 @@
         return `<strong>TLC en acción (n = ${stats.n} · ${stats.total} muestras de ${meta.name}):</strong> aunque la población madre sigue teniendo <code>σ = ${stats.sigma}</code>, el promedio contrae el error estándar a <strong>${stats.se.toFixed(2)}</strong> (${shrinkPct}% de <code>σ</code>) y concentra las medias en torno a <code>μ = 50</code>${stats.empMean != null ? ` (media empírica <code>x̄̄ = ${stats.empMean.toFixed(2)}</code>)` : ''}.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (isGuided(st) ? guidedExtra(st) : buildLiveDiagrams(st)),
 
       quiz: [
         {
-          id: 'q1_tlc_forma',
-          q: 'Un torno CNC genera tiempos de ciclo fuertemente sesgados a la derecha (nunca por debajo de 44 s y con cola hasta 70 s). Si registras el promedio de n = 20 piezas por lote, ¿qué forma adopta la distribución de esos promedios?',
-          options: [
-            'Mantiene exactamente la misma asimetría exponencial sin importar el tamaño n.',
-            'Se aproxima a una campana Normal simétrica centrada en μ, con desvío σ/√20.',
-            'Se vuelve uniforme plana porque los tiempos altos y bajos tienen igual frecuencia.'
-          ],
-          answer: 1,
-          explain: 'Por el Teorema del Límite Central, al promediar n = 20 observaciones independientes los picos extremos raros se compensan con valores bajos, haciendo converger la media muestral x̄ hacia una Normal centrada en μ.'
-        },
-        {
-          id: 'q2_raiz_n',
-          q: 'Actualmente tomas muestras de n = 4 unidades y tu error estándar es σ/√4 = 3.0 s. ¿A qué tamaño de muestra n debes subir para reducir el error estándar a la mitad (1.5 s)?',
-          options: [
-            'n = 8 unidades (el doble de muestra).',
-            'n = 12 unidades (el triple de muestra).',
-            'n = 16 unidades (cuatro veces más muestra).'
-          ],
+          id: 'c04_q1_encuesta',
+          q: 'Una encuesta a 400 personas tiene un error de 4 puntos. Quieren bajarlo a 2 puntos. ¿A cuántas personas deben preguntar?',
+          options: ['A unas 600 personas', 'A unas 800 personas', 'A unas 1,600 personas'],
           answer: 2,
-          explain: 'Como el error estándar escala con 1/√n, para dividirlo por 2 se necesita aumentar n por 2² = 4 veces: pasar de n = 4 a n = 16.'
+          explain: 'El error baja con la raíz de n. Para dividirlo entre 2 hacen falta 4 veces más personas.'
         },
         {
-          id: 'q3_sigma_vs_se',
-          q: '¿Qué diferencia práctica existe entre la desviación poblacional σ y el error estándar σ/√n?',
-          options: [
-            'σ mide cuánto varía una pieza o ciclo individual (fija del proceso), mientras σ/√n mide cuánto varía el promedio de n piezas.',
-            'σ desaparece cuando n > 30, mientras σ/√n aumenta conforme crecen las muestras.',
-            'Son exactamente la misma magnitud; solo cambia el nombre según si se usa tabla Z o t.'
-          ],
+          id: 'c04_q2_entregas',
+          q: 'Un gerente ve que los promedios de 50 entregas forman una campana. Concluye que cada entrega también la forma. ¿En qué se equivoca?',
+          options: ['Confunde los promedios con las entregas', 'Le falta promediar todavía más entregas', 'Los promedios nunca forman una campana'],
           answer: 0,
-          explain: 'Promediar n datos no cambia la variabilidad física de cada pieza individual (σ), pero sí reduce la incertidumbre de la media muestral x̄ en proporción 1/√n.'
+          explain: 'La campana aparece en los promedios aunque las entregas sueltas tengan otra forma, por ejemplo dos picos.'
+        },
+        {
+          id: 'c04_q3_promesa',
+          q: 'Los envíos tardan 3 días en promedio y el error de ese promedio es muy pequeño. ¿Puedes prometer 3 días a cada cliente?',
+          options: ['Sí, porque el promedio es muy exacto', 'No, porque cada envío varía mucho más', 'Sí, si se miden más envíos'],
+          answer: 1,
+          explain: 'El error pequeño describe al promedio. Un envío suelto sigue variando con toda la dispersión del proceso.'
         }
       ],
 
@@ -1353,49 +1552,47 @@
         {
           badge: '01',
           name: 'Tolva superior',
-          role: 'Almacena gránulos individuales listos para caer; en Rayos X muestra el alimentador vibratorio y resorte dosificador.',
+          role: 'Guarda las bolitas. Cada una representa la medición de una pieza.',
           focus: (st, uiRef) => {
             uiRef.camTo(38, 38);
-            uiRef.flash(`Tolva alimentando lotes de n = ${st.n} observaciones (${POP_META[st.pop].name})`);
+            if (!isGuided(st)) uiRef.flash(`Tolva: muestras de n = ${st.n} (${POP_META[st.pop].name})`);
           }
         },
         {
           badge: '02',
-          name: 'Matriz deflectora y pines',
-          role: '3 compuertas deflectoras orientables + 3 filas de pines metálicos que modelan la forma de la población madre.',
+          name: 'Compuertas y pines',
+          role: 'Desvían las bolitas. Su posición representa la forma de los datos: con cola, con dos picos o pareja.',
           focus: (st, uiRef) => {
             uiRef.camTo(45, 34);
-            uiRef.flash(`Compuertas configuradas en modo ${POP_META[st.pop].name}`);
+            if (!isGuided(st)) uiRef.flash(`Compuertas: ${POP_META[st.pop].name}`);
           }
         },
         {
           badge: '03',
-          name: 'Canales 1–9 (Histograma 3D)',
-          role: '9 tolvas verticales de 4 unidades de ancho centradas en el canal 5 [48, 52) donde se ubica μ = 50.',
+          name: 'Canales',
+          role: 'Cada canal abarca 4 s y junta los promedios que caen ahí. El canal central va de 48 a 52 s.',
           focus: (st, uiRef) => {
-            const stats = computeStats(st);
             uiRef.camTo(52, 30);
-            uiRef.flash(`${stats.total} medias acumuladas en canales 1–9`);
+            if (!isGuided(st)) uiRef.flash(`${computeStats(st).total} promedios en los canales`);
           }
         },
         {
           badge: '04',
-          name: 'Consola digital lateral',
-          role: 'Monitor OLED con n, σ, error estándar SE = σ/√n y total de muestras M lanzadas.',
+          name: 'Consola',
+          role: 'Muestra las piezas por muestra (n), la variación (σ), el error estándar (SE) y cuántos promedios van (M).',
           focus: (st, uiRef) => {
             const stats = computeStats(st);
             uiRef.camTo(18, 35);
-            uiRef.flash(`Consola: n=${stats.n} · σ=${stats.sigma} · SE=${stats.se.toFixed(2)}`);
+            if (!isGuided(st)) uiRef.flash(`Consola: n=${stats.n} · σ=${stats.sigma} · SE=${stats.se.toFixed(2)}`);
           }
         },
         {
           badge: '05',
-          name: 'Bus óptico y servos (Rayos X)',
-          role: 'Servos traseros de las compuertas y 9 sensores LED bajo los canales conectados por bus óptico a la consola.',
+          name: 'Motores y sensores',
+          role: 'Con Rayos X se ven los motores que giran las compuertas y los sensores que cuentan bajo cada canal.',
           focus: (_st, uiRef) => {
             uiRef.camTo(50, 36);
             uiRef.setXR(true);
-            uiRef.flash('Rayos X: servos de compuerta, alimentador y bus óptico inferior');
           }
         }
       ],
@@ -1406,12 +1603,10 @@
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-pop]');
-        if (!btn || !ui) return;
+        if (!btn || !ui || isGuided(ui.st)) return;
         const targetPop = btn.dataset.pop;
         if (!POP_META[targetPop] || ui.st.pop === targetPop) return;
         ui.st.pop = targetPop;
-        ui.st.popChanged = true;
-        ui.st.userInteracted = true;
         resetSamples(ui.st, true);
         ui.flash(`Población madre: ${POP_META[targetPop].name}`);
         ui.render();
@@ -1423,21 +1618,23 @@
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: GALTON_BOUNDS,
-      inside: st => {
+      inside: rawSt => {
+        const st = machineView(rawSt);
         const stats = computeStats(st);
         return [
           { at: [39, 38, 78], text: 'ALIMENTADOR VIB.', on: !!st.pulse },
-          { at: [62, 26, 61], text: 'SERVOS COMPUERTA', on: st.popChanged || !!st.pulse },
+          { at: [62, 26, 61], text: 'SERVOS COMPUERTA', on: !!st.pulse },
           { at: [46, 46, 27], text: 'CANALES 1–9', on: stats.total > 0 },
           { at: [46, 38, 9],  text: 'BUS ÓPTICO', on: stats.total > 0 },
           { at: [91, 38, 36], text: 'CONTADOR PCB', on: true },
         ];
       },
-      surface: st => {
+      surface: rawSt => {
+        const st = machineView(rawSt);
         const stats = computeStats(st);
         return [
           { at: [46, 38, 84], text: 'TOLVA', on: !!st.pulse },
-          { at: [46, 45, 60], text: 'MATRIZ DEFLECTORA', on: st.popChanged },
+          { at: [46, 45, 60], text: 'MATRIZ DEFLECTORA', on: !!st.pulse },
           { at: [46, 48, 28], text: 'CANALES 1–9', on: stats.total > 0 },
           { at: [92, 52, 46], text: 'CONSOLA SE', on: true },
         ];
@@ -1457,11 +1654,13 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const stats = computeStats(st);
         return `${POP_META[st.pop].name} · n=${stats.n} · σ=${stats.sigma} · SE=${stats.se.toFixed(2)} · M=${stats.total} muestras`;
       },
 
       stats: st => {
+        if (isGuided(st)) return guidedStats(st);
         const stats = computeStats(st);
         return [
           { label: 'ERROR ESTÁNDAR (SE)', value: stats.se.toFixed(2) },
@@ -1494,7 +1693,6 @@
         {
           label: 'Reiniciar canales',
           onClick: (st, uiRef) => {
-            st.userInteracted = true;
             resetSamples(st, true);
             uiRef.flash('Canales reiniciados (0 muestras)');
           }
@@ -1535,10 +1733,12 @@
     });
 
     xrMount(() => ui, st => {
-      if (st.xr <= 0.5) return '';
+      if (st.xr <= 0.5 || isGuided(st)) return '';
       const stats = computeStats(st);
       return `Rayos X activo: alimentador vibratorio en tolva (n=${stats.n}), 3 servos orientando compuertas (${POP_META[st.pop].name}), 9 barras LED de sensores ópticos y bus hacia el contador (SE=${stats.se.toFixed(2)}).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.8, side: 0.12 });
 
     if (window.__lab) window.__lab.sync();
   })();
