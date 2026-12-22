@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EOQ, Punto de Reorden y Stock de Seguridad — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .eoq-extra-head {
       display: flex;
@@ -109,6 +110,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -183,13 +185,42 @@
     const snapStep = (v, step, lo, hi) => clampNum(Math.round(Number(v) / step) * step, lo, hi);
     const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
+    /* Ciclo guiado (shared/lab-cycle.js): mientras no se resuelve el experimento,
+       los resultados solo cambian al hacer una prueba y el óptimo no se muestra. */
+    const { guided: isGuided, veiled: isVeiled, narrow: isNarrow } = LabCycle;
+    const HOY_Q = [140, 270]; // lote de partida en los pasos 1 y 2
+
+    function viewInv(st) {
+      const inv = computeInv(st);
+      if (!isVeiled(st)) return inv;
+      const { step, last } = st.cy;
+      const seen = step < 2 ? computeInv({ ...st, Q: last ? last.x : HOY_Q[step] }) : inv;
+      return { ...inv, veil: true, gapEOQ: 999, costOrder: seen.costOrder, costHold: seen.costHold, costTotal: seen.costTotal, seenQ: seen.q };
+    }
+
+    /* Fracción de ciclos sin faltantes en 10,000 esperas simuladas (misma muestra para comparar decisiones) */
+    const Z_DRAWS = (() => {
+      let a = 20261;
+      const u = () => {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      return Array.from({ length: 10000 }, () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u()));
+    })();
+    function servicePct(inv) {
+      const zReal = (inv.rop - inv.dDia * inv.lt) / (inv.sigD * Math.sqrt(inv.lt));
+      return Z_DRAWS.reduce((n, z) => n + (z <= zReal ? 1 : 0), 0) / 100;
+    }
+
     function computeInv(st) {
       const demAnual = st.D != null ? snapStep(st.D, 300, 1200, 9600) : 3600;
       const costOrd = st.S != null ? snapStep(st.S, 10, 20, 200) : 80;
       const costMant = st.H != null ? snapStep(st.H, 1, 2, 24) : 8;
       const loteQ = st.Q != null ? snapStep(st.Q, 10, 50, 600) : 140;
       const leadT = st.LT != null ? snapStep(st.LT, 1, 2, 12) : 5;
-      const sigDia = st.sig_d != null ? snapStep(st.sig_d, 1, 1, 6) : 3;
+      const sigDia = st.sig_d != null ? snapStep(st.sig_d, 1, 0, 6) : 3;
       const slPct = st.sl_pct != null ? snapStep(st.sl_pct, 1, 90, 99) : 95;
       const runSeed = Math.round(Number(st.runSeed) || 0);
 
@@ -201,14 +232,17 @@
       const costTotal = costOrder + costHold;
       const costStar = Math.sqrt(2 * demAnual * costOrd * costMant);
       const savingPct = ((costTotal - costStar) / Math.max(1, costTotal)) * 100;
-      const ss = zVal * sigDia * Math.sqrt(leadT);
-      const rop = dDia * leadT + ss;
+      // En los pasos guiados 3 y 4 el estudiante elige el ROP (st.ropSel); la reserva es lo que sobra de d·LT
+      const rop = st.ropSel != null ? st.ropSel : dDia * leadT + zVal * sigDia * Math.sqrt(leadT);
+      const ss = Math.max(0, rop - dDia * leadT);
       const ordersYr = demAnual / loteQ;
       const cycleDays = loteQ / dDia;
       const gapEOQ = (Math.abs(loteQ - eoq) / eoq) * 100;
 
-      // Simulación estocástica diaria (política continua Q, ROP con demanda N(dDia, sigDia))
-      const simDays = Math.round(clampNum(2.4 * cycleDays, 24, 90));
+      // Política continua (Q, ROP): la demanda cambia cada día y dentro del día es constante.
+      // El pedido sale en el instante exacto en que se cruza ROP y llega LT días después.
+      const longRun = isGuided(st) && st.cy.step === 3;
+      const simDays = longRun ? 90 : Math.round(clampNum(2.4 * cycleDays, 24, 90));
       let rngState = ((runSeed * 2654435761) ^ Math.round(sigDia * 97 + slPct * 31 + loteQ * 13 + leadT * 7)) >>> 0;
       const nextU = () => {
         rngState = (rngState * 1664525 + 1013904223) >>> 0;
@@ -216,27 +250,35 @@
       };
       const nextZ = () => Math.sqrt(-2 * Math.log(nextU())) * Math.cos(2 * Math.PI * nextU());
 
-      let stock = loteQ + ss - dDia * 0.5;
-      const pending = [];
-      const dailyStock = [{ day: 0, stock }];
-      let stockoutDays = stock < 0 ? 1 : 0;
+      let stock = loteQ + ss;
       let minStock = stock;
-
-      for (let day = 1; day <= simDays; day++) {
-        for (const p of pending) {
-          if (p.arriveDay === day) stock += p.qty;
-        }
-        const demT = Math.max(0, dDia + nextZ() * sigDia);
-        stock -= demT;
-        if (stock < 0) stockoutDays++;
-        if (stock < minStock) minStock = stock;
-        dailyStock.push({ day, stock });
-
-        const inTransit = pending.reduce((acc, p) => (p.arriveDay > day ? acc + p.qty : acc), 0);
-        if (stock + inTransit <= rop) {
-          pending.push({ arriveDay: day + leadT, qty: loteQ });
+      let timeOut = 0;
+      let tNow = 0;
+      const pending = []; // instantes de llegada
+      const dailyStock = [{ day: 0, stock }];
+      const EPS = 1e-7;
+      for (let day = 0; day < simDays; day++) {
+        const rate = Math.max(0, dDia + nextZ() * sigDia);
+        const tEnd = day + 1;
+        while (tNow < tEnd - EPS) {
+          while (stock + pending.length * loteQ <= rop + EPS) pending.push(tNow + leadT);
+          const pos = stock + pending.length * loteQ;
+          const tCross = rate > 0 ? tNow + (pos - rop) / rate : Infinity;
+          const tNext = Math.min(tEnd, tCross, pending.length ? pending[0] : Infinity);
+          const before = stock;
+          stock -= rate * (tNext - tNow);
+          if (stock < -EPS) timeOut += before > 0 ? -stock / rate : tNext - tNow;
+          tNow = tNext;
+          minStock = Math.min(minStock, stock);
+          dailyStock.push({ day: tNow, stock });
+          if (pending.length && pending[0] <= tNow + EPS) {
+            pending.shift();
+            stock += loteQ;
+            dailyStock.push({ day: tNow, stock });
+          }
         }
       }
+      const stockoutDays = Math.ceil(timeOut - 1e-4);
 
       return {
         d: demAnual,
@@ -504,7 +546,7 @@
         }
         if (vis([0, -1, 0])) {
           det += shape([[27, y0 - 0.14, 5.2], [59, y0 - 0.14, 5.2], [59, y0 - 0.14, 9.8], [27, y0 - 0.14, 9.8]], '#1d2a26', 0.85);
-          det += txNegY(43, y0 - 0.28, 6.6, `EOQ* ${inv.eoq.toFixed(1)}u`, 2.2, '#f4b829', 800);
+          det += txNegY(43, y0 - 0.28, 6.6, inv.veil ? `LOTE ${inv.q}u` : `EOQ* ${inv.eoq.toFixed(1)}u`, 2.2, '#f4b829', 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -725,7 +767,7 @@
         if (vis([0, 1, 0])) {
           det += shape([[73, y1 + 0.14, 5.5], [115, y1 + 0.14, 5.5], [115, y1 + 0.14, 11.4], [73, y1 + 0.14, 11.4]], '#1d2a26', 0.9);
           det += txY(80, y1 + 0.28, 7.65, `ORD $${fmtInt(inv.costOrder)}`, 1.85, '#ff9b8f', 800);
-          det += txY(94, y1 + 0.28, 7.65, isBalanced ? '= EOQ*' : 'DESB.', 1.75, eqCol, 800);
+          det += txY(94, y1 + 0.28, 7.65, inv.veil ? 'VS' : isBalanced ? '= EOQ*' : 'DESB.', 1.75, eqCol, 800);
           det += txY(108, y1 + 0.28, 7.65, `MAN $${fmtInt(inv.costHold)}`, 1.85, '#8abef7', 800);
         }
         if (vis([0, -1, 0])) {
@@ -750,7 +792,7 @@
     }
 
     // 7. Columna Individual de Costo (Ordenar o Mantener)
-    function renderCostColumn(cx, label, valDollars, maxBar, eqCost, colMat, k) {
+    function renderCostColumn(cx, label, valDollars, maxBar, eqCost, colMat, k, veil) {
       const cy = 23;
       const rGlass = 5.4;
       const rFill = 3.8;
@@ -788,7 +830,7 @@
       s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.36), false);
       s += `</g>`;
       // Anillo de igualdad en EOQ*
-      s += `<path d="${pd(ringEq)}" fill="none" stroke="#24573e" stroke-width="1.3" stroke-dasharray="2.5 2"/>`;
+      if (!veil) s += `<path d="${pd(ringEq)}" fill="none" stroke="#24573e" stroke-width="1.3" stroke-dasharray="2.5 2"/>`;
       s += hullInk([...Aglass, ...Bglass], 1.1);
       s += cyl(cx, cy, zTop, 54.4, 5.9, DARK, toneI, 0.9, 18);
       if (vis([0, 0, 1])) {
@@ -941,7 +983,7 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeEOQScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const inv = computeInv(st);
+      const inv = viewInv(st);
       const sim = getSimMetrics(st, inv);
       const zROP = clampNum(uToZ(inv.rop), 13.0, 58.5);
 
@@ -1029,7 +1071,7 @@
         },
         {
           box: [[74, 17, 13], [86, 29, 54]],
-          svg: renderCostColumn(80, 'ORD', inv.costOrder, maxBar, eqCost, M_TOMATO, k),
+          svg: renderCostColumn(80, 'ORD', inv.costOrder, maxBar, eqCost, M_TOMATO, k, inv.veil),
         },
         {
           box: [[87, 17, 13], [101, 29, 34]],
@@ -1037,7 +1079,7 @@
         },
         {
           box: [[102, 17, 13], [114, 29, 54]],
-          svg: renderCostColumn(108, 'MAN', inv.costHold, maxBar, eqCost, M_BLUE, k),
+          svg: renderCostColumn(108, 'MAN', inv.costHold, maxBar, eqCost, M_BLUE, k, inv.veil),
         },
         // Muelle de recepción
         {
@@ -1275,14 +1317,106 @@
       `;
     }
 
+    /* ---------- Gráficas de los pasos guiados: solo lo que el estudiante ya probó ---------- */
+    const MONO = 'font-family="ui-monospace,Menlo,monospace"';
+    const chartW = () => (isNarrow() ? 380 : 740); // en celular el lienzo es más angosto para que el texto se lea
+
+    function buildCostChart(st) {
+      const inv = viewInv(st);
+      const { step, trials, reveal } = st.cy;
+      const base = computeInv({ ...st, Q: HOY_Q[step] });
+      const W = chartW();
+      const x0 = 58, x1 = W - 18, y0 = 16, y1 = 176;
+      const yMax = Math.ceil(base.costTotal * 1.9 / 1000) * 1000;
+      const X = q => x0 + ((q - 50) / 550) * (x1 - x0);
+      const Y = c => y1 - clampNum(c / yMax, 0, 1) * (y1 - y0);
+      const costs = q => ({ o: (inv.d / q) * inv.s, h: (q / 2) * inv.h });
+      const curve = fn => Array.from({ length: 111 }, (_, i) => 50 + i * 5).filter(q => fn(costs(q)) <= yMax).map(q => `${X(q).toFixed(1)},${Y(fn(costs(q))).toFixed(1)}`).join(' ');
+      const dots = (q, tag, strong) => {
+        const c = costs(q);
+        return `<g ${strong ? '' : 'opacity=".8"'}>
+          <circle cx="${X(q).toFixed(1)}" cy="${Y(c.o).toFixed(1)}" r="4" fill="#d6453a"/>
+          <circle cx="${X(q).toFixed(1)}" cy="${Y(c.h).toFixed(1)}" r="4" fill="#3b74b8"/>
+          <circle cx="${X(q).toFixed(1)}" cy="${Y(c.o + c.h).toFixed(1)}" r="5.5" fill="${strong ? '#f4b829' : '#231e16'}" stroke="#231e16" stroke-width="1.4"/>
+          <text x="${X(q).toFixed(1)}" y="${(Y(c.o + c.h) - 10 < y0 + 8 ? Y(c.o + c.h) + 19 : Y(c.o + c.h) - 10).toFixed(1)}" text-anchor="middle" ${MONO} font-size="11" font-weight="700" fill="#231e16">${tag}</text></g>`;
+      };
+      const seen = [...new Set(trials.map(t => t.x))].filter(q => q !== HOY_Q[step]);
+      const leg = (x, col, t) => `<circle cx="${x}" cy="215" r="4.5" fill="${col}"/><text x="${x + 10}" y="219" ${MONO} font-size="11.5" fill="#231e16">${t}</text>`;
+      return `
+        <div class="eoq-extra-head"><span class="cy-chart-title">Costo al año según el tamaño del lote</span></div>
+        <svg class="eoq-svg" viewBox="0 0 ${W} 228" role="img" aria-label="Costo anual de los lotes probados: ${[HOY_Q[step], ...seen].map(q => { const c = costs(q); return `${q} unidades, $${fmtInt(c.o + c.h)}`; }).join('; ')}">
+          ${[0, 0.5, 1].map(k => `<line x1="${x0}" x2="${x1}" y1="${Y(yMax * k)}" y2="${Y(yMax * k)}" stroke="${k ? '#e6e1d4' : '#857d6e'}"/><text x="${x0 - 8}" y="${Y(yMax * k) + 4}" text-anchor="end" ${MONO} font-size="11" fill="#5d6672">$${fmtInt(yMax * k)}</text>`).join('')}
+          ${[50, 200, 300, 400, 500, 600].map(q => `<text x="${X(q)}" y="194" text-anchor="middle" ${MONO} font-size="11" fill="#5d6672">${q}</text>`).join('')}
+          ${reveal ? `
+            <polyline fill="none" stroke="#d6453a" stroke-width="1.8" points="${curve(c => c.o)}"/>
+            <polyline fill="none" stroke="#3b74b8" stroke-width="1.8" points="${curve(c => c.h)}"/>
+            <polyline fill="none" stroke="#231e16" stroke-width="2.4" points="${curve(c => c.o + c.h)}"/>
+            <line x1="${X(inv.eoq).toFixed(1)}" x2="${X(inv.eoq).toFixed(1)}" y1="${y0}" y2="${y1}" stroke="#0d6e52" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <text x="${(X(inv.eoq) + 6).toFixed(1)}" y="${y0 + 10}" ${MONO} font-size="11.5" font-weight="700" fill="#0d6e52">mínimo: ${inv.eoq.toFixed(0)}</text>
+            ${dots(inv.q, inv.q, true)}` : `
+            ${dots(HOY_Q[step], step ? 'antes: 270' : 'hoy: 140', false)}
+            ${seen.map(q => dots(q, q, q === trials[trials.length - 1].x)).join('')}`}
+          ${leg(62, '#d6453a', 'Pedir')}${leg(122, '#3b74b8', 'Guardar')}${leg(196, '#231e16', 'Total')}
+          <text x="${x1}" y="219" text-anchor="end" ${MONO} font-size="11.5" fill="#5d6672">${isNarrow() ? 'por pedido' : 'unidades por pedido'}</text>
+        </svg>`;
+    }
+
+    function buildStockChart(st) {
+      const { trials, reveal, last } = st.cy;
+      const live = computeInv(st);
+      const shown = reveal ? live : last ? computeInv({ ...st, ropSel: last.x }) : null;
+      const W = chartW();
+      const x0 = 46, x1 = W - 18, y0 = 14, y1 = 190;
+      const days = live.simDays;
+      const top = 360, bot = -80;
+      const X = t => x0 + (t / days) * (x1 - x0);
+      const Y = u => y1 - ((clampNum(u, bot, top) - bot) / (top - bot)) * (y1 - y0);
+      const step = days > 60 ? 15 : 10;
+      const ticks = Array.from({ length: Math.floor(days / step) + 1 }, (_, i) => i * step);
+      return `
+        <div class="eoq-extra-head"><span class="cy-chart-title">Filtros en el silo, día por día</span>
+          ${shown ? `<span class="eoq-extra-badge ${shown.stockoutDays ? 'warn' : ''}">${shown.stockoutDays ? `Hubo faltantes en este tramo de ${days} días` : `Sin faltantes en este tramo de ${days} días`}</span>` : ''}</div>
+        <svg class="eoq-svg" viewBox="0 0 ${W} 228" role="img" aria-label="Nivel del silo en ${days} días. Nivel de pedido: ${live.rop.toFixed(0)} filtros.${shown ? ` Mínimo alcanzado: ${shown.minStock.toFixed(0)}.` : ''}">
+          <rect x="${x0}" y="${Y(0)}" width="${x1 - x0}" height="${y1 - Y(0)}" fill="#cf5038" fill-opacity=".13"/>
+          <text x="${x1 - 6}" y="${y1 - 7}" text-anchor="end" ${MONO} font-size="11" fill="#a63228">sin filtros: pedidos que nadie atendió</text>
+          ${[0, 100, 200, 300].map(u => `<line x1="${x0}" x2="${x1}" y1="${Y(u)}" y2="${Y(u)}" stroke="${u ? '#e6e1d4' : '#857d6e'}"/><text x="${x0 - 7}" y="${Y(u) + 4}" text-anchor="end" ${MONO} font-size="11" fill="#5d6672">${u}</text>`).join('')}
+          ${ticks.map(t => `<text x="${X(t)}" y="207" text-anchor="middle" ${MONO} font-size="11" fill="#5d6672">${t}</text>`).join('')}
+          <text x="${x1}" y="222" text-anchor="end" ${MONO} font-size="11.5" fill="#5d6672">días</text>
+          ${shown
+            ? `<polyline fill="none" stroke="#3b74b8" stroke-width="2.2" stroke-linejoin="round" points="${shown.dailyStock.map(p => `${X(p.day).toFixed(1)},${Y(p.stock).toFixed(1)}`).join(' ')}"/>`
+            : `<text x="${(x0 + x1) / 2}" y="${Y(215)}" text-anchor="middle" ${MONO} font-size="13" fill="#5d6672">Haz una prueba para ver cómo se mueve el silo</text>`}
+          <line x1="${x0}" x2="${x1}" y1="${Y(live.rop)}" y2="${Y(live.rop)}" stroke="#c85a17" stroke-width="1.6" stroke-dasharray="5 3"/>
+          <line x1="${x0}" x2="${x0 + 26}" y1="219" y2="219" stroke="#c85a17" stroke-width="1.8" stroke-dasharray="5 3"/>
+          <text x="${x0 + 33}" y="223" ${MONO} font-size="11.5" font-weight="700" fill="#a84a10">pedir cuando queden ${live.rop.toFixed(0)}</text>
+        </svg>`;
+    }
+
+    const costLine = inv => `Con lotes de <strong>${inv.q}</strong>: $${fmtInt(inv.costOrder)} en pedir + $${fmtInt(inv.costHold)} en guardar = <strong>$${fmtInt(inv.costTotal)} al año</strong>.`;
+    const lotTrial = (max, tol, out) => ({
+      label: 'Probar este lote',
+      max,
+      out,
+      start: 'Mueve el lote y pruébalo para ver cuánto cuesta.',
+      run: st => { const inv = computeInv(st); return { hit: inv.costTotal <= inv.costStar * (1 + tol) }; },
+      ok: t => t.hit,
+      text: (t, st) => `${costLine(computeInv({ ...st, Q: t.x }))} Todavía hay un lote más barato.`,
+      live: st => costLine(computeInv(st)),
+    });
+    const reserveCost = inv => inv.ss * inv.h;
+    const reserveLine = inv => `Pedir en <strong>${inv.rop}</strong> deja una reserva de ${inv.ss} filtros que cuesta <strong>$${fmtInt(reserveCost(inv))} al año</strong>. De 10,000 ciclos simulados, <strong>${servicePct(inv).toFixed(1)}%</strong> terminó sin faltantes.`;
+    const arrivalLine = rop => rop < 96
+      ? `Pediste con <strong>${rop}</strong>: alcanzaron para ${(rop / 12).toFixed(1)} días y el camión tardó 8. La bodega pasó <strong>${(8 - rop / 12).toFixed(1)} días sin filtros</strong>.`
+      : `Pediste con <strong>${rop}</strong>: cuando llegó el camión ${rop === 96 ? 'se acababa de vender el último filtro' : `quedaban <strong>${rop - 96}</strong> filtros`}.`;
+
     /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
     mountLab({
       id: 's8_01_eoq',
       semester: 'Semestre 8 · Inventarios y Cadena',
       stepLabel: 'Pieza 1 de 3',
       title: 'EOQ, Punto de Reorden y Stock de Seguridad',
-      subtitle: 'Equilibra el costo de ordenar frente al costo de mantener con EOQ*, fija cuándo pedir con ROP y protege quiebres con Stock de Seguridad.',
-      intuition: 'Pedir lotes pequeños dispara los costos de emitir órdenes; pedir lotes gigantes inmoviliza capital en almacén. El mínimo total ocurre exactamente donde ambos costos se cruzan (EOQ* = √(2DS/H)), mientras ROP = d·LT + SS separa el tamaño del pedido de la incertidumbre durante la espera.',
+      subtitle: 'Decide cuánto pedir, cuándo pedir y cuánta reserva guardar en una bodega de filtros.',
+      cycle: true,
+      cycleActs: ['silo', 'ss_block', 'rop', 'balanza', 'camion'],
       prev: { label: 'Pieza 15 · OEE, SMED y MRP', href: '../semestre-07/03-oee-smed-mrp.html' },
       next: { label: 'Pieza 17 · Efecto Látigo', href: '02-efecto-latigo.html' },
       getUI: () => ui,
@@ -1332,117 +1466,165 @@
         },
       ],
 
+      freeSetup: st => {
+        Object.assign(st, { D: 3600, S: 80, H: 8, Q: 140, LT: 5, sig_d: 3, sl_pct: 95, runSeed: 0, simPhase: null, ropSel: null });
+      },
+
       lessons: [
         {
-          id: 'l1_eoq_cross',
-          title: 'El cruce de costos (EOQ*)',
-          summary: 'Equilibra el costo anual de emitir pedidos contra el costo de almacenar inventario.',
-          body: `
-            <p>En el caso base (<code>D = 3,600 u/año</code>, <code>S = $80</code>, <code>H = $8</code>), elegir <code>Q = 140 u</code> obliga a emitir <code>25.7</code> órdenes al año: gastas <strong><code>$2,057</code></strong> en ordenar y solo <strong><code>$560</code></strong> en mantener (<code>$2,617</code> totales).</p>
-            <p>Observa las columnas gemelas de la <strong>balanza 3D</strong> y la gráfica izquierda: cuando acercas <code>Q</code> a <code>EOQ* = 268.3 u</code>, ambas columnas se igualan en <code>$1,073/año</code> y ahorras casi <code>18%</code>.</p>
-          `,
-          buttonLabel: 'Cargar caso base (Q = 140 u subóptimo)',
-          apply: (st, uiRef) => {
-            st.D = 3600; st.S = 80; st.H = 8; st.Q = 140;
-            st.LT = 5; st.sig_d = 3; st.sl_pct = 95;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Caso base: Q=140 u vs. EOQ*=268.3 u (sobrecosto +$471/año)');
+          id: 'c1_cuanto_pedir',
+          title: '¿Cuánto pedir cada vez?',
+          story: '<p>Una bodega vende <strong>3,600 filtros al año</strong>. Cada pedido al proveedor cuesta $80, sin importar su tamaño. Guardar un filtro durante un año cuesta $8. Hoy piden de a 140.</p>',
+          setup: st => Object.assign(st, { D: 3600, S: 80, H: 8, Q: 140, LT: 5, sig_d: 3, sl_pct: 95, runSeed: 0, simPhase: null, ropSel: null }),
+          data: [['Demanda', '3,600 al año'], ['Cada pedido', '$80'], ['Guardar uno', '$8 al año']],
+          control: { key: 'Q', label: 'Filtros por pedido', min: 50, max: 600, step: 10, format: v => `${v}` },
+          predict: {
+            q: 'Si pidieran más filtros en cada pedido, ¿qué pasaría con el costo total del año?',
+            options: [
+              'Bajaría siempre, porque harían menos pedidos',
+              'Subiría siempre, porque guardarían más filtros',
+              'Bajaría al principio y después volvería a subir',
+            ],
+            actual: 'El costo baja, toca un mínimo y vuelve a subir. La curva completa ya está en la gráfica.',
           },
-          challengeTitle: 'Reto 1 · Iguala la balanza de costos',
-          challengeText: 'Ajusta el tamaño de lote <code>Q</code> hasta quedar dentro de <strong><code>±5%</code> de <code>EOQ*</code></strong> para nivelar el brazo de la balanza 3D.',
-          check: st => {
-            const inv = computeInv(st);
-            return Math.abs(inv.q - inv.eoq) / inv.eoq <= 0.05;
+          goal: 'Encuentra un lote cuyo costo total quede a menos de 1% del mínimo posible.',
+          trial: lotTrial(6, 0.01, 'El mínimo está cerca de tu punto más bajo.'),
+          explain: {
+            q: 'En los lotes más baratos, ¿cómo quedan el costo de pedir y el de guardar?',
+            options: [
+              { t: 'Pedir queda cerca de cero', why: 'Para eso harían falta lotes enormes, y guardarlos costaría mucho más. Compara las curvas roja y azul en el mínimo.' },
+              { t: 'Quedan casi iguales entre sí', ok: true },
+              { t: 'Guardar queda cerca de cero', why: 'Para eso habría que pedir muy poco cada vez, y pagarías muchísimos pedidos. Compara las curvas roja y azul en el mínimo.' },
+            ],
+            concept: '<p>El costo mínimo está donde pedir y guardar cuestan lo mismo. Ese lote se llama <strong>lote económico (EOQ)</strong>:</p><p class="cy-formula">EOQ = √(2 · D · S / H)</p><p>D es la demanda anual, S el costo de cada pedido y H el costo de guardar una unidad durante un año. Aquí da 268.</p>',
           },
-          feedback: st => {
-            const inv = computeInv(st);
-            return `Q = ${inv.q} u · EOQ* = ${inv.eoq.toFixed(1)} u · Desviación = ${inv.gapEOQ.toFixed(1)}% (req. ≤ 5.0%) · Ord $${fmtInt(inv.costOrder)} vs Man $${fmtInt(inv.costHold)}`;
-          },
+          apply: [
+            { q: 'Otro producto vende 2,400 unidades al año, cada pedido cuesta $50 y guardar una unidad cuesta $6 al año. ¿Cuál es su lote económico?', unit: 'unidades', answer: 200, tol: 4, hint: 'Multiplica 2 · D · S, divide entre H y saca la raíz.', solution: '√(2 · 2,400 · 50 / 6) = √40,000 = 200 unidades.' },
+            { q: 'Un repuesto vende 4,500 unidades al año, cada pedido cuesta $40 y guardar una unidad cuesta $4 al año. ¿Cuál es su lote económico?', unit: 'unidades', answer: 300, tol: 6, hint: 'Multiplica 2 · D · S, divide entre H y saca la raíz.', solution: '√(2 · 4,500 · 40 / 4) = √90,000 = 300 unidades.' },
+            { q: 'Una pieza vende 1,200 unidades al año, cada pedido cuesta $60 y guardar una unidad cuesta $10 al año. ¿Cuál es su lote económico?', unit: 'unidades', answer: 120, tol: 2.4, hint: 'Multiplica 2 · D · S, divide entre H y saca la raíz.', solution: '√(2 · 1,200 · 60 / 10) = √14,400 = 120 unidades.' },
+          ],
         },
         {
-          id: 'l2_sqrt_demand',
-          title: 'Sensibilidad del lote ante la demanda (√D)',
-          summary: 'Duplicar la demanda anual NO duplica el tamaño del lote óptimo: solo crece √2 ≈ 41.4%.',
-          body: `
-            <p>Muchos planificadores asumen que si las ventas se duplican (<code>D: 3,600 → 7,200 u/año</code>), el lote de compra también debe duplicarse. Pero <code>EOQ* = √(2DS/H)</code> tiene raíz cuadrada.</p>
-            <p>Al duplicar <code>D</code>, la frecuencia de pedidos sube <code>√2</code> veces y el lote óptimo <code>EOQ*</code> pasa de <code>268.3 u</code> a <code>379.5 u</code> (economía de escala en inventarios).</p>
-          `,
-          buttonLabel: 'Cargar demanda normal óptima (D = 3,600, Q = 270)',
-          apply: (st, uiRef) => {
-            st.D = 3600; st.S = 80; st.H = 8; st.Q = 270;
-            st.LT = 5; st.sig_d = 3; st.sl_pct = 95;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Ahora sube D ≥ 7,200 u/año y reajusta Q hacia √2·EOQ*');
+          id: 'c2_demanda_doble',
+          title: '¿Y si la demanda se duplica?',
+          story: '<p>Las ventas pasan de 3,600 a <strong>7,200 filtros al año</strong>. Los costos siguen iguales: $80 por pedido y $8 por guardar un filtro. Antes, el mejor lote era de unos 270.</p>',
+          setup: st => Object.assign(st, { D: 7200, S: 80, H: 8, Q: 270, LT: 5, sig_d: 3, sl_pct: 95, runSeed: 0, simPhase: null, ropSel: null }),
+          data: [['Demanda', '7,200 al año'], ['Cada pedido', '$80'], ['Guardar uno', '$8 al año']],
+          control: { key: 'Q', label: 'Filtros por pedido', min: 50, max: 600, step: 10, format: v => `${v}` },
+          predict: {
+            q: '¿Cuál será ahora el mejor lote?',
+            options: ['135, la mitad que antes', '270, igual que antes', '380, un 40% más', '540, el doble que antes'],
+            actual: 'El mejor lote queda cerca de 380.',
           },
-          challengeTitle: 'Reto 2 · Economía de escala √D',
-          challengeText: 'Sube la demanda anual a <strong><code>D ≥ 7,200 u/año</code></strong> y reajusta <code>Q</code> dentro de <strong><code>±6%</code> del nuevo <code>EOQ*</code></strong>.',
-          check: st => {
-            const inv = computeInv(st);
-            return inv.d >= 7200 && Math.abs(inv.q - inv.eoq) / inv.eoq <= 0.06;
+          goal: 'Encuentra un lote cuyo costo total quede a menos de 0.5% del mínimo posible.',
+          trial: lotTrial(4, 0.005, 'El mínimo está cerca de tu punto más bajo.'),
+          explain: {
+            q: 'La demanda creció 100% y el lote solo 41%. ¿Cómo se cubre el resto?',
+            options: [
+              { t: 'Se hacen más pedidos al año', ok: true },
+              { t: 'Se guardan menos filtros', why: 'En promedio se guarda medio lote. Como el lote creció, se guarda más, no menos.' },
+              { t: 'Cada pedido cuesta menos', why: 'El costo por pedido sigue fijo en $80. Piensa en cuántas veces al año llega el camión.' },
+            ],
+            concept: '<p>La demanda está dentro de una raíz. Por eso, al duplicarla, el lote se multiplica por √2 ≈ 1.41.</p><p class="cy-formula">Demanda × 2 → EOQ × √2</p><p>Los pedidos crecen en la misma proporción: de 13 a 19 al año.</p>',
           },
-          feedback: st => {
-            const inv = computeInv(st);
-            return `D = ${fmtInt(inv.d)} u/año (req. ≥ 7,200) · Nuevo EOQ* = ${inv.eoq.toFixed(1)} u · Q = ${inv.q} u (brecha ${inv.gapEOQ.toFixed(1)}%, req. ≤ 6.0%)`;
-          },
+          apply: [
+            { q: 'Otro producto tiene un lote económico de 400 unidades. Su demanda cae a la cuarta parte. ¿Cuál es el nuevo lote económico?', unit: 'unidades', answer: 200, tol: 4, hint: 'La demanda está dentro de la raíz: ¿cuánto es √(1/4)?', solution: '√(1/4) = 1/2, y la mitad de 400 es 200 unidades.' },
+            { q: 'Un repuesto tiene un lote económico de 150 unidades. El costo de cada pedido se multiplica por 4. ¿Cuál es el nuevo lote económico?', unit: 'unidades', answer: 300, tol: 6, hint: 'El costo por pedido también está dentro de la raíz.', solution: '√4 = 2, y el doble de 150 es 300 unidades.' },
+            { q: 'Una pieza tiene un lote económico de 100 unidades. Su demanda se multiplica por 9. ¿Cuál es el nuevo lote económico?', unit: 'unidades', answer: 300, tol: 6, hint: 'La demanda está dentro de la raíz: ¿cuánto es √9?', solution: '√9 = 3, y el triple de 100 es 300 unidades.' },
+          ],
         },
         {
-          id: 'l3_rop_lt',
-          title: 'Cuándo pedir: Punto de Reorden (ROP)',
-          summary: 'Dispara la orden antes de vaciar el silo para cubrir el consumo durante el Lead Time.',
-          body: `
-            <p>Mientras <code>EOQ*</code> responde <em>cuánto</em> pedir, el <strong>Punto de Reorden (<code>ROP</code>)</strong> responde <em>cuándo</em> disparar el pedido: <code>ROP = d·LT + SS</code>.</p>
-            <p>En la escena 3D, el cabezal fotoeléctrico lateral sube o baja a la altura exacta de <code>ROP</code>. Activa <strong>Rayos X</strong> o simula el ciclo para ver el haz óptico disparar el camión de reposición justo al cruzar <code>ROP</code>.</p>
-          `,
-          buttonLabel: 'Cargar proveedor rápido (LT = 3 d, 90%, Q = 150 u)',
-          apply: (st, uiRef) => {
-            st.D = 3600; st.S = 80; st.H = 8; st.Q = 150;
-            st.LT = 3; st.sig_d = 4; st.sl_pct = 90;
-            st.simPhase = null;
-            if (uiRef && uiRef.setXR) uiRef.setXR(false, true);
-            if (uiRef) uiRef.flash('Proveedor rápido (LT=3 d, ROP=46.6 u): rediseña para proveedor lento');
+          id: 'c3_cuando_pedir',
+          title: '¿Cuándo pedir?',
+          story: '<p>La bodega despacha <strong>12 filtros cada día</strong>, sin cambios. Desde que hace un pedido, el camión tarda <strong>8 días</strong>. Un sensor dispara el pedido cuando el silo baja hasta el nivel que tú elijas.</p>',
+          setup: st => Object.assign(st, { D: 3600, S: 80, H: 8, Q: 270, LT: 8, sig_d: 0, sl_pct: 95, runSeed: 0, simPhase: null, ropSel: 40 }),
+          data: [['Despacho', '12 al día'], ['Entrega', '8 días'], ['Lote', '270 filtros']],
+          control: { key: 'ropSel', label: 'Pedir cuando queden', min: 20, max: 180, step: 4, format: v => `${v} filtros` },
+          predict: {
+            q: '¿Con cuántos filtros en el silo harías el pedido?',
+            unit: 'filtros',
+            actual: 'Con menos de 96 filtros, la bodega se queda vacía antes de que llegue el camión.',
           },
-          challengeTitle: 'Reto 3 · Cobertura ante proveedor lento + Rayos X',
-          challengeText: 'Configura proveedor lento (<strong><code>LT ≥ 8 días</code></strong>), eleva la cobertura a <strong><code>ROP ≥ 105 u</code></strong> con <strong><code>servicio ≥ 95%</code></strong> y <code>Q</code> dentro de <code>±12%</code> de <code>EOQ*</code>, y activa <strong>Rayos X</strong> para inspeccionar el haz fotoeléctrico.',
-          check: st => {
-            const inv = computeInv(st);
-            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
-            return inv.lt >= 8 && inv.slPct >= 95 && inv.rop >= 105 && inv.gapEOQ <= 12 && xrOn;
+          goal: 'El silo no puede quedarse sin filtros antes de que llegue el camión. Tampoco deben sobrar más de 12.',
+          trial: {
+            label: 'Simular el pedido',
+            max: 4,
+            out: 'Piensa cuántos filtros salen mientras el camión viaja.',
+            start: 'Elige el nivel y simula: el camión sale cuando el silo llega hasta ahí.',
+            run: st => ({ hit: st.ropSel >= 96 && st.ropSel <= 108 }),
+            ok: t => t.hit,
+            text: t => `${arrivalLine(t.x)}${t.x > 108 ? ' Se puede pedir más tarde.' : ''}`,
+            live: st => arrivalLine(st.ropSel),
+            after: (st, uiRef) => startCycleSim(st, uiRef),
           },
-          feedback: st => {
-            const inv = computeInv(st);
-            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
-            return `LT=${inv.lt}d (≥8) · ROP=${inv.rop.toFixed(1)}u (≥105) · Serv=${inv.slPct}% · EOQ±${inv.gapEOQ.toFixed(1)}% · XR:${xrOn ? 'ON ✓' : 'OFF'}`;
+          explain: {
+            q: '¿Por qué ese nivel y no otro?',
+            options: [
+              { t: 'Es una parte fija del tamaño del lote', why: 'Aunque el lote cambie, el camión sigue tardando 8 días y se siguen despachando 12 al día.' },
+              { t: 'Es el promedio de filtros en el silo', why: 'El promedio depende del lote. Aquí importa lo que se despacha durante los 8 días de espera.' },
+              { t: 'Cubre lo que sale mientras llega el camión', ok: true },
+            ],
+            concept: '<p>El nivel que dispara el pedido se llama <strong>punto de reorden (ROP)</strong>. Cubre lo que se consume durante la espera:</p><p class="cy-formula">ROP = d · LT</p><p>d es el consumo diario y LT los días de entrega: 12 · 8 = 96. El lote dice <em>cuánto</em> pedir; el punto de reorden dice <em>cuándo</em>.</p>',
           },
+          apply: [
+            { q: 'Una farmacia vende 15 cajas al día y su proveedor tarda 6 días. ¿Con cuántas cajas debe hacer el pedido?', unit: 'cajas', answer: 90, tol: 1, hint: 'Calcula cuántas cajas se venden mientras llega el pedido.', solution: '15 · 6 = 90 cajas.' },
+            { q: 'Un taller usa 20 rodamientos al día y su proveedor tarda 4 días. ¿Con cuántos debe hacer el pedido?', unit: 'rodamientos', answer: 80, tol: 1, hint: 'Calcula cuántos se usan mientras llega el pedido.', solution: '20 · 4 = 80 rodamientos.' },
+            { q: 'Una cafetería gasta 8 bolsas de café al día y su proveedor tarda 7 días. ¿Con cuántas debe hacer el pedido?', unit: 'bolsas', answer: 56, tol: 1, hint: 'Calcula cuántas se gastan mientras llega el pedido.', solution: '8 · 7 = 56 bolsas.' },
+          ],
         },
         {
-          id: 'l4_safety_stock',
-          title: 'Colchón probabilístico: Stock de Seguridad (SS)',
-          summary: 'Absorbe picos aleatorios de demanda diaria (σ_d) durante el tiempo de entrega √LT.',
-          body: `
-            <p>Si la demanda fuera constante, bastaría pedir al llegar a <code>d·LT</code>. Como varía con desviación diaria <code>σ_d</code>, la incertidumbre acumulada en <code>LT</code> días independientes crece como <code>σ_d · √LT</code>.</p>
-            <p>Multiplicar por el factor normal <code>z</code> del nivel de servicio define el colchón verde inferior <code>SS = z · σ_d · √LT</code>. Pasarlo de <code>95%</code> (<code>z=1.645</code>) a <code>99%</code> (<code>z=2.326</code>) exige un <code>41%</code> más de reserva.</p>
-          `,
-          buttonLabel: 'Cargar demanda tranquila (σ_d = 2, servicio 90%)',
-          apply: (st, uiRef) => {
-            st.D = 3600; st.S = 80; st.H = 8; st.Q = 270;
-            st.LT = 5; st.sig_d = 2; st.sl_pct = 90;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Demanda tranquila: sube volatilidad σ_d ≥ 5 y servicio ≥ 98%');
+          id: 'c4_cuanta_reserva',
+          title: '¿Cuánta reserva guardar?',
+          story: '<p>Ahora la venta cambia cada día: en promedio salen 12 filtros, con una <strong>desviación estándar de 5</strong>. El camión tarda 9 días, así que en promedio se venden 108 mientras llega.</p>',
+          setup: st => Object.assign(st, { D: 3600, S: 80, H: 8, Q: 270, LT: 9, sig_d: 5, sl_pct: 95, runSeed: 0, simPhase: null, ropSel: 108 }),
+          data: [['Venta diaria', '12 ± 5'], ['Entrega', '9 días'], ['Guardar uno', '$8 al año']],
+          control: { key: 'ropSel', label: 'Pedir cuando queden', min: 100, max: 180, step: 2, format: v => `${v} filtros` },
+          predict: {
+            q: 'Si haces el pedido justo cuando quedan 108, ¿qué tan seguido te quedarías sin filtros antes de que llegue el camión?',
+            options: ['Casi nunca', 'Más o menos la mitad de las veces', 'Casi siempre'],
+            actual: 'Más o menos la mitad de las veces: 108 es solo el promedio, y la mitad de las esperas vende más que eso.',
           },
-          challengeTitle: 'Reto 4 · Blindaje contra demanda volátil',
-          challengeText: 'Con demanda volátil (<strong><code>σ_d ≥ 5 u/día</code></strong>) y <strong><code>servicio ≥ 98%</code></strong>, supera un colchón <strong><code>SS ≥ 24 u</code></strong> manteniendo <code>Q</code> dentro de <strong><code>±8%</code> de <code>EOQ*</code></strong>.',
-          check: st => {
-            const inv = computeInv(st);
-            return inv.sigD >= 5 && inv.slPct >= 98 && inv.ss >= 24 - 1e-6 && Math.abs(inv.q - inv.eoq) / inv.eoq <= 0.08;
+          goal: 'Logra que al menos 95% de los ciclos termine sin faltantes, con una reserva que cueste máximo $230 al año.',
+          trial: {
+            label: 'Simular 10,000 ciclos',
+            max: 5,
+            out: 'Cada filtro de reserva cuesta $8 al año. Calcula cuántos caben en $230.',
+            start: 'Elige el nivel y simula. Todo lo que pase de 108 es reserva.',
+            run: st => {
+              const inv = computeInv(st);
+              return { svc: servicePct(inv), cost: reserveCost(inv), hit: servicePct(inv) >= 95 && reserveCost(inv) <= 230 };
+            },
+            ok: t => t.hit,
+            text: (t, st) => `${reserveLine(computeInv({ ...st, ropSel: t.x }))} ${t.svc < 95 ? 'Falta protección.' : 'Cumple, pero se pasa del presupuesto.'}`,
+            live: st => reserveLine(computeInv(st)),
+            after: (st, uiRef) => startCycleSim(st, uiRef),
           },
-          feedback: st => {
-            const inv = computeInv(st);
-            return `σ_d=${inv.sigD} (≥5) · Serv=${inv.slPct}% (≥98%) · SS=${inv.ss.toFixed(1)}u (≥24) · brecha EOQ*=${inv.gapEOQ.toFixed(1)}% (≤8%)`;
+          explain: {
+            q: 'Para subir de 95% a 99% de ciclos sin faltantes, ¿cuánta reserva más se necesita? Mueve el control y compruébalo.',
+            options: [
+              { t: 'Cerca de 4% más', why: 'Con unos 25 filtros de reserva llegas a 95%. Mueve el control hasta 99% y compara las dos reservas.' },
+              { t: 'Cerca de 40% más', ok: true },
+              { t: 'Cerca del doble', why: 'El doble serían unos 50 filtros. Mueve el control: 99% se alcanza bastante antes.' },
+            ],
+            concept: '<p>Esa reserva se llama <strong>stock de seguridad</strong> y se suma al punto de reorden:</p><p class="cy-formula">ROP = d · LT + z · σ · √LT</p><p>σ es la desviación diaria. z depende de la protección que quieras: 1.645 para 95% y 2.326 para 99%. Cada punto adicional cuesta más que el anterior.</p>',
           },
+          apply: [
+            { q: 'Una tienda vende 20 unidades al día con desviación de 4. El proveedor tarda 9 días. ¿Cuál es el punto de reorden para 95% (z = 1.645)?', unit: 'unidades', answer: 199.7, tol: 3, hint: 'Primero lo que se vende en la espera. Luego suma z · σ · √LT, con la raíz de los días.', solution: '20 · 9 + 1.645 · 4 · √9 = 180 + 19.7 = 199.7 unidades.' },
+            { q: 'Un almacén despacha 10 unidades al día con desviación de 3. El proveedor tarda 4 días. ¿Cuál es el punto de reorden para 95% (z = 1.645)?', unit: 'unidades', answer: 49.9, tol: 1, hint: 'Primero lo que se despacha en la espera. Luego suma z · σ · √LT, con la raíz de los días.', solution: '10 · 4 + 1.645 · 3 · √4 = 40 + 9.9 = 49.9 unidades.' },
+            { q: 'Una planta consume 15 unidades al día con desviación de 5. El proveedor tarda 16 días. ¿Cuál es el punto de reorden para 95% (z = 1.645)?', unit: 'unidades', answer: 272.9, tol: 4, hint: 'Primero lo que se consume en la espera. Luego suma z · σ · √LT, con la raíz de los días.', solution: '15 · 16 + 1.645 · 5 · √16 = 240 + 32.9 = 272.9 unidades.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c1_cuanto_pedir', name: 'Lote económico', formula: 'EOQ = √(2 · D · S / H)', note: 'Cuánto pedir para que pedir y guardar cuesten lo mismo.' },
+            { id: 'c2_demanda_doble', name: 'Efecto de la demanda', formula: 'EOQ(2·D) = √2 · EOQ(D)', note: 'Duplicar la demanda sube el lote 41%.' },
+            { id: 'c3_cuando_pedir', name: 'Punto de reorden', formula: 'ROP = d · LT', note: 'Cubre lo que se consume mientras llega el pedido.' },
+            { id: 'c4_cuanta_reserva', name: 'Stock de seguridad', formula: 'SS = z · σ · √LT', note: 'Se suma al punto de reorden cuando la demanda varía.' },
+          ]);
+        }
         const inv = computeInv(st);
         const eoq2D = inv.eoq * Math.SQRT2;
         return `
@@ -1493,6 +1675,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const inv = computeInv(st);
         const sim = getSimMetrics(st, inv);
         if (sim.active) {
@@ -1507,93 +1690,85 @@
         return `<strong>Lote subóptimo (Q=${inv.q} u vs. EOQ*=${inv.eoq.toFixed(1)} u):</strong> ${sideMsg}. Ajustar hacia <code>EOQ*</code> ahorra <strong>$${fmtInt(inv.costTotal - inv.costStar)}/año (${inv.savingPct.toFixed(1)}%)</strong>.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => !isGuided(st) ? buildLiveDiagrams(st) : st.cy.step < 2 ? buildCostChart(st) : buildStockChart(st),
 
       quiz: [
         {
-          id: 'q1_eoq_scale',
-          q: 'Si una planta mantiene constantes S y H pero cuadruplica su demanda anual (4·D), ¿qué ocurre con el tamaño de lote óptimo EOQ*?',
-          options: [
-            'También se cuadruplica (4×) para mantener el mismo número de pedidos al año.',
-            'Se duplica (√4 = 2×), porque EOQ* crece con la raíz cuadrada de la demanda.',
-            'Se reduce a la mitad (0.5×) porque hay más rotación diaria.'
-          ],
-          answer: 1,
-          explain: 'Como EOQ* = √(2·D·S / H), multiplicar D por 4 multiplica EOQ* por √4 = 2. Las otras 2× de incremento en demanda se absorben duplicando el número de órdenes al año (D/EOQ*).',
+          id: 'c16_q1_tolerancia',
+          q: 'El proveedor solo vende en cajas y te obliga a pedir 20% por encima del lote económico. ¿Cuánto sube el costo total de pedir y guardar?',
+          options: ['Cerca de 2%', 'Cerca de 10%', 'Cerca de 20%'],
+          answer: 0,
+          explain: 'Pedir baja a 1/1.2 y guardar sube a 1.2. El promedio es (0.833 + 1.2) / 2 = 1.017, un 1.7% más. Cerca del mínimo la curva es casi plana, así que redondear el lote sale barato.',
         },
         {
-          id: 'q2_eoq_balance',
-          q: 'En el punto exacto Q = EOQ* de la curva de costos anuales, ¿qué relación cumplen el costo de ordenar (D·S/Q) y el costo de mantener (Q·H/2)?',
+          id: 'c16_q2_entrega',
+          q: 'El proveedor pasa de tardar 4 días a tardar 16. La variación diaria de la demanda y la protección no cambian. ¿Qué pasa con el stock de seguridad?',
+          options: ['Se queda igual', 'Se duplica', 'Se cuadruplica'],
+          answer: 1,
+          explain: 'El stock de seguridad crece con la raíz de los días: √16 / √4 = 2. Lo que sí se cuadruplica es la venta esperada durante la espera.',
+        },
+        {
+          id: 'c16_q3_separar',
+          q: 'El costo de hacer cada pedido sube y todo lo demás sigue igual. ¿Qué decisión cambia?',
           options: [
-            'El costo de ordenar es exactamente el doble del costo de mantener.',
-            'El costo de mantener se vuelve cero al optimizar el lote.',
-            'Ambos costos son exactamente iguales (D·S/Q = Q·H/2), nivelando la balanza.'
+            'Sube el punto de reorden; el lote no cambia',
+            'Suben tanto el lote como el punto de reorden',
+            'Sube el lote; el punto de reorden no cambia',
           ],
           answer: 2,
-          explain: 'Al derivar CT(Q) = (D/Q)S + (Q/2)H respecto a Q e igualar a cero se obtiene (D/Q²)S = H/2, lo cual equivale a (D/Q)S = (Q/2)H justo en Q = EOQ*.',
-        },
-        {
-          id: 'q3_ss_lt',
-          q: 'Para un mismo nivel de servicio (z) y desviación diaria de demanda (σ_d), ¿por qué el Stock de Seguridad es z·σ_d·√LT y no z·σ_d·LT?',
-          options: [
-            'Porque las varianzas diarias independientes (σ_d²) se suman durante los LT días, y la desviación resultante es √(LT·σ_d²) = σ_d·√LT.',
-            'Porque el proveedor entrega la mitad del pedido antes del Lead Time.',
-            'Porque las desviaciones positivas y negativas siempre se cancelan linealmente.'
-          ],
-          answer: 0,
-          explain: 'En días independientes se suman las varianzas: Var(demanda en LT) = LT·σ_d². Al tomar la raíz cuadrada para volver a unidades físicas, la desviación estándar en el Lead Time es σ_d·√LT.',
+          explain: 'El costo por pedido solo aparece en el lote económico. El punto de reorden depende de la demanda durante la espera y de su variación.',
         },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Silo graduado de ciclo (Q + SS)',
-          role: 'Almacena cajas cobalto del lote de ciclo Q sobre la base protegida SS; su nivel baja durante la simulación.',
+          name: 'Silo de inventario',
+          role: 'Las cajas azules son el lote; bajan a medida que se despacha.',
           focus: (st, uiRef) => {
             const inv = computeInv(st);
             uiRef.camTo(45, 35);
-            uiRef.flash(`Silo: Q=${inv.q} u + SS=${inv.ss.toFixed(1)} u = ${(inv.q + inv.ss).toFixed(1)} u máx.`);
+            uiRef.flash(`Silo: lote de ${inv.q} + reserva de ${inv.ss.toFixed(0)}`);
           },
         },
         {
           badge: '02',
-          name: 'Colchón verde de Stock de Seguridad (SS)',
-          role: 'Reserva intocable calculada como z·σ_d·√LT para absorber picos aleatorios de demanda durante el Lead Time.',
+          name: 'Bloque verde de reserva',
+          role: 'Lo que queda en el silo, en promedio, cuando llega el camión. Absorbe los días en que se vende más de lo normal.',
           focus: (st, uiRef) => {
             const inv = computeInv(st);
             uiRef.camTo(52, 30);
-            uiRef.flash(`SS = ${inv.ss.toFixed(1)} u (Servicio ${inv.slPct}% · z=${inv.zVal.toFixed(3)} · σ_d=${inv.sigD})`);
+            uiRef.flash(`Reserva: ${inv.ss.toFixed(1)} unidades`);
           },
         },
         {
           badge: '03',
-          name: 'Poste y sensor fotoeléctrico ROP',
-          role: 'Cabezal móvil a la altura física de ROP = d·LT + SS; su haz láser dispara la orden al proveedor.',
+          name: 'Sensor de pedido',
+          role: 'El cabezal marca el nivel en que se hace el pedido. Cuando el silo baja hasta ahí, sale el camión.',
           focus: (st, uiRef) => {
             const inv = computeInv(st);
             uiRef.camTo(70, 34);
-            uiRef.flash(`Sensor ROP = ${inv.rop.toFixed(1)} u (d·LT=${(inv.dDia * inv.lt).toFixed(1)} + SS=${inv.ss.toFixed(1)})`);
+            uiRef.flash(`El sensor dispara el pedido cuando quedan ${inv.rop.toFixed(0)}`);
           },
         },
         {
           badge: '04',
-          name: 'Balanza de costos 3D (Ordenar vs. Mantener)',
-          role: 'Compara D·S/Q (izquierda) contra Q·H/2 (derecha); el brazo central se nivela en verde al alcanzar EOQ*.',
+          name: 'Balanza de costos: pedir y guardar',
+          role: 'La columna roja es lo que cuesta pedir en el año; la azul, lo que cuesta guardar. El brazo se inclina hacia la más cara.',
           focus: (st, uiRef) => {
-            const inv = computeInv(st);
+            const inv = viewInv(st);
             uiRef.camTo(24, 34);
-            uiRef.flash(`Ordenar $${fmtInt(inv.costOrder)} vs Mantener $${fmtInt(inv.costHold)} (EOQ*=${inv.eoq.toFixed(1)} u)`);
+            uiRef.flash(`Pedir $${fmtInt(inv.costOrder)} · Guardar $${fmtInt(inv.costHold)}`);
           },
         },
         {
           badge: '05',
-          name: 'Muelle, camión (+Q) y Rayos X internos',
-          role: 'Camión de reposición que atraca en el muelle tras LT días; activa Rayos X para ver haz ROP, núcleos y palanca.',
+          name: 'Muelle y camión',
+          role: 'El camión trae el lote completo cuando se cumplen los días de entrega.',
           focus: (_st, uiRef) => {
             uiRef.camTo(38, 36);
             uiRef.setXR(true);
-            uiRef.flash('Rayos X: haz ROP, reserva blindada SS, palanca de balanza y carga +Q');
+            uiRef.flash('Rayos X: haz del sensor, reserva, palanca y carga del camión');
           },
         },
       ],
@@ -1604,7 +1779,7 @@
       const pts = [];
       for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
       const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
-      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : (isNarrow() ? 11 : 8.2) * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
       const colL = [], colR = [];
       const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
       const btn = document.getElementById('btns');
@@ -1659,21 +1834,21 @@
     function sceneWithXR(st, palMat) {
       const k = ease(st.xr || 0);
       let s = makeEOQScene(st, palMat);
-      const inv = computeInv(st);
+      const inv = viewInv(st);
       const sim = getSimMetrics(st, inv);
       const zROP = clampNum(uToZ(inv.rop), 13.0, 58.5);
       const items = k > 0.6 ? [
         { at: [22.0, 27, zROP], text: 'HAZ ÓPTICO ROP', on: sim.ropAlert },
         { at: [43, 27, 12.5], text: 'RESERVA SEGURA SS', on: inv.slPct >= 98 },
         { at: [43, 27, 36], text: 'CAJAS CICLO Q', on: !sim.ropAlert },
-        { at: [94, 23, 27], text: 'ORDENAR = MANTENER', on: inv.gapEOQ <= 5 },
+        { at: [94, 23, 27], text: 'PALANCA DE COSTOS', on: inv.gapEOQ <= 5 },
         { at: [sim.truckX0 + 10, 56, 17], text: 'CARGA EN TRÁNSITO', on: sim.truckMoving || sim.delivering },
       ] : [
-        { at: [43, 27, 40], text: 'SILO LOTE Q', on: inv.gapEOQ <= 5 },
-        { at: [43, 27, 12.5], text: 'COLCHÓN SS', on: inv.slPct >= 98 },
-        { at: [10.0, 27, zROP], text: 'SENSOR ROP', on: sim.ropAlert },
-        { at: [94, 23, 30], text: 'BALANZA COSTOS', on: inv.gapEOQ <= 5 },
-        { at: [sim.truckX0 + 15, 56, 20], text: 'CAMIÓN +Q', on: sim.truckMoving || sim.delivering },
+        { at: [43, 27, 40], text: 'SILO (LOTE)', on: false },
+        { at: [43, 27, 12.5], text: 'RESERVA', on: inv.slPct >= 98 },
+        { at: [10.0, 27, zROP], text: 'SENSOR DE PEDIDO', on: sim.ropAlert },
+        { at: [94, 23, 30], text: 'PEDIR VS GUARDAR', on: inv.gapEOQ <= 5 && !(isGuided(st) && st.cy.step >= 2) },
+        { at: [sim.truckX0 + 15, 56, 20], text: 'CAMIÓN', on: sim.truckMoving || sim.delivering },
       ];
       return s + (items.length ? eoqCallouts(items, SC_BOUNDS) : '');
     }
@@ -1682,7 +1857,7 @@
       mountEl: '#cf-mount',
       fig: '16',
       turn: 'full',
-      title: 'Almacén EOQ, Sensor ROP, Colchón SS y Balanza de Costos',
+      title: 'Bodega con sensor de pedido y balanza de costos',
       credit: false,
       palette: 'cobalt',
       size: [SC_W, SC_D, SC_H],
@@ -1690,18 +1865,37 @@
       state: initState,
       scene: sceneWithXR,
 
-      readout: st => {
-        const inv = computeInv(st);
-        return `EOQ*=${inv.eoq.toFixed(1)}u · Q=${inv.q}u · CT=$${fmtInt(inv.costTotal)}/año · ROP=${inv.rop.toFixed(1)}u · SS=${inv.ss.toFixed(1)}u`;
-      },
+      readout: () => '',
 
       stats: st => {
-        const inv = computeInv(st);
+        const inv = viewInv(st);
+        const small = true;
+        if (isGuided(st)) {
+          const { step, last, reveal } = st.cy;
+          if (step < 2) {
+            return [
+              { label: reveal ? 'Costo total al año' : `Costo con lote de ${inv.seenQ}`, value: `$${fmtInt(inv.costTotal)}` },
+              { label: 'Pedir', value: `$${fmtInt(inv.costOrder)}`, small },
+              { label: 'Guardar', value: `$${fmtInt(inv.costHold)}`, small },
+            ];
+          }
+          const seen = reveal ? inv : last ? computeInv({ ...st, ropSel: last.x }) : null;
+          if (step === 2) {
+            return [
+              { label: 'Pedir cuando queden', value: `${inv.rop}` },
+              { label: 'Al llegar el camión', value: !seen ? '—' : seen.rop < 96 ? 'Vacío' : `Quedan ${seen.rop - 96}`, small },
+            ];
+          }
+          return [
+            { label: 'Ciclos sin faltantes', value: seen ? `${servicePct(seen).toFixed(1)}%` : '—' },
+            { label: 'Costo de la reserva', value: seen ? `$${fmtInt(reserveCost(seen))}` : '—', small },
+          ];
+        }
         return [
           { label: "LOTE ÓPTIMO (<span style='text-transform:none'>EOQ*</span>)", value: `${inv.eoq.toFixed(1)} u` },
-          { label: "COSTO TOTAL (<span style='text-transform:none'>$/año</span>)", value: `$${fmtInt(inv.costTotal)}`, small: true },
-          { label: "PUNTO REORDEN (<span style='text-transform:none'>ROP</span>)", value: `${inv.rop.toFixed(1)} u`, small: true },
-          { label: "STOCK SEG. (<span style='text-transform:none'>SS</span>)", value: `${inv.ss.toFixed(1)} u`, small: true },
+          { label: "COSTO TOTAL (<span style='text-transform:none'>$/año</span>)", value: `$${fmtInt(inv.costTotal)}`, small },
+          { label: "PUNTO REORDEN (<span style='text-transform:none'>ROP</span>)", value: `${inv.rop.toFixed(1)} u`, small },
+          { label: "STOCK SEG. (<span style='text-transform:none'>SS</span>)", value: `${inv.ss.toFixed(1)} u`, small },
         ];
       },
 
@@ -1743,21 +1937,22 @@
       acts: {
         silo: (st, _el, uiRef) => {
           const inv = computeInv(st);
-          uiRef.flash(`Silo ciclo Q=${inv.q} u (EOQ*=${inv.eoq.toFixed(1)} u) · ${inv.ordersYr.toFixed(1)} pedidos/año`);
+          uiRef.flash(`Lote de ${inv.q}: ${inv.ordersYr.toFixed(1)} pedidos al año`);
         },
         ss_block: (st, _el, uiRef) => {
           const inv = computeInv(st);
-          uiRef.flash(`Colchón SS=${inv.ss.toFixed(1)} u (z=${inv.zVal.toFixed(3)} · σ_d=${inv.sigD} · LT=${inv.lt}d)`);
+          uiRef.flash(`Reserva: ${inv.ss.toFixed(1)} unidades`);
         },
         rop: (st, _el, uiRef) => {
           const inv = computeInv(st);
-          uiRef.flash(`Sensor ROP=${inv.rop.toFixed(1)} u = ${(inv.dDia * inv.lt).toFixed(1)} (d·LT) + ${inv.ss.toFixed(1)} (SS)`);
+          uiRef.flash(`El sensor dispara el pedido cuando quedan ${inv.rop.toFixed(0)}`);
         },
         balanza: (st, _el, uiRef) => {
-          const inv = computeInv(st);
-          uiRef.flash(`Balanza: Ordenar $${fmtInt(inv.costOrder)} vs Mantener $${fmtInt(inv.costHold)} (CT $${fmtInt(inv.costTotal)}/año)`);
+          const inv = viewInv(st);
+          uiRef.flash(`Pedir $${fmtInt(inv.costOrder)} · Guardar $${fmtInt(inv.costHold)}`);
         },
         camion: (st, _el, uiRef) => {
+          if (isVeiled(st)) { uiRef.flash('El camión sale cuando haces una prueba'); return; }
           startCycleSim(st, uiRef);
           const inv = computeInv(st);
           uiRef.flash(`Camión +${inv.q} u en ruta (Lead Time ${inv.lt} días)`);
@@ -1780,9 +1975,10 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
-      const inv = computeInv(st);
-      return `Rayos X activo: haz fotoeléctrico ROP (${inv.rop.toFixed(1)} u), reserva protegida SS (${inv.ss.toFixed(1)} u), palanca interna de balanza ($${fmtInt(inv.costOrder)} vs $${fmtInt(inv.costHold)}) y carga +${inv.q} u en camión.`;
+      return 'Rayos X: por dentro se ven el haz del sensor, la reserva del silo, la palanca de la balanza y la carga del camión.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui);
 
     if (window.__lab) window.__lab.sync();
   })();
