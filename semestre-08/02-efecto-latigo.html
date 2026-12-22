@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Efecto Látigo y Cadena de Suministro — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .bw-extra-head {
       display: flex;
@@ -96,6 +97,17 @@
         border-bottom: 1px solid var(--rule);
       }
     }
+    .bw-tries { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .bw-tries th { text-align: left; font-weight: 400; color: var(--muted); padding: 4px 8px 6px 0; }
+    .bw-tries td { padding: 6px 8px 6px 0; border-top: 1px solid var(--rule); color: var(--ink); }
+    .bw-tries td + td, .bw-tries th + th { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+    /* Ciclo guiado: las opciones de máquina caben en una fila y, en exploración libre,
+       los botones de vista bajan para no tapar las etiquetas */
+    .cy-control:has(.cy-seg) { flex: 2 1 0; }
+    .cy-seg button { padding: 7px 9px; font-size: 12.5px; }
+    @media (min-width: 601px) {
+      .lab-cycle.lab-free .cf-host .vset { top: auto !important; right: auto; left: 178px; bottom: 6px; }
+    }
   </style>
 </head>
 <body>
@@ -103,6 +115,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -132,6 +145,8 @@
             o energizados en verde continuo conectando demanda real D con los 4 eslabones
             cuando pos_shared=true.
        ============================================================ */
+
+    const { guided: isGuided } = LabCycle;
 
     const BW_W = 152;
     const BW_D = 64;
@@ -183,10 +198,19 @@
       return acc / n;
     }
 
-    function computeBullwhip(st) {
+    // Mejoras que se pueden comprar en el paso guiado 2
+    const FIXES = {
+      quin: { name: 'Camión quincenal', from: 'cada 3 semanas', to: 'cada 2 semanas', set: { batch_u: 2 } },
+      sem: { name: 'Camión semanal', from: 'cada 3 semanas', to: 'cada semana', set: { batch_u: 1 } },
+      ent: { name: 'Entrega', from: '3 semanas', to: '2 semanas', set: { lt_sem: 2 } },
+      promo: { name: 'Promoción', from: '10%', to: '8%', set: { shock_pct: 8 } },
+    };
+
+    function computeBullwhip(st0) {
+      const st = { ...st0, ...(st0.mejora ? FIXES[st0.mejora].set : {}) };
       const shockPct = clampNum(
-        st.shock_pct != null ? Math.round(Number(st.shock_pct) / 5) * 5 : 10,
-        5, 30
+        st.shock_pct != null ? Math.round(Number(st.shock_pct)) : 10,
+        2, 30
       );
       const ltSem = clampNum(
         st.lt_sem != null ? Math.round(Number(st.lt_sem)) : 2,
@@ -196,7 +220,9 @@
         st.batch_u != null ? Math.round(Number(st.batch_u)) : 2,
         1, 4
       );
-      const posShared = !!st.pos_shared;
+      // posN: cuántos eslabones, contando desde la tienda, calculan con la venta real
+      const posN = st.posN != null ? st.posN : st.pos_shared ? 4 : 1;
+      const posShared = posN === 4;
 
       const horizon = 24;
       const pWin = 6;
@@ -216,7 +242,6 @@
         let inv = 100;
         const pipe = Array(ltSem).fill(100);
         const hist = Array(pWin).fill(100);
-        let accDelta = 0;
         const ordArr = [];
         const invArr = [];
         const incoming = e === 1 ? demArr : series[e - 1];
@@ -226,7 +251,7 @@
           inv += arrival - incoming[t];
           invArr.push(inv);
 
-          const sig = posShared ? demArr[t] : incoming[t];
+          const sig = e <= posN ? demArr[t] : incoming[t];
           hist.push(sig);
           if (hist.length > pWin) hist.shift();
           const fc = hist.reduce((a, b) => a + b, 0) / pWin;
@@ -237,14 +262,10 @@
 
           let qt;
           if (batchU > 1) {
-            if (((t + e) % batchU) === (batchU - 1)) {
-              qt = Math.max(0, raw + accDelta);
-              accDelta = 0;
-            } else {
-              const held = holdFrac * raw;
-              qt = raw - held;
-              accDelta += held;
-            }
+            // Lo retenido no entra en la tubería, así que raw ya lo incluye la semana siguiente:
+            // el camión consolidado sale con todo lo pendiente, sin sumarlo otra vez.
+            const fullTruck = ((t + e) % batchU) === (batchU - 1);
+            qt = fullTruck ? raw : raw * (1 - holdFrac);
           } else {
             qt = raw;
           }
@@ -260,7 +281,8 @@
       const ratios = variances.map(v => v / varD);
       const bwr = ratios[4];
       const maxD = Math.max(...demArr);
-      const maxQ4 = Math.max(...series[4]);
+      const peaks = series.map(s => Math.max(...s));
+      const maxQ4 = peaks[4];
       const overshootPct = ((maxQ4 - maxD) / maxD) * 100;
       const minInvs = invSeries.map(arr => Math.min(...arr));
       const maxInvs = invSeries.map(arr => Math.max(...arr));
@@ -269,9 +291,12 @@
         0
       );
 
-      // Cota teórica de Chen–Drezner–Ryan–Simchi-Levi (p = 6 ventanas)
-      const chenSingle = 1 + (2 * ltSem) / pWin + (2 * ltSem * ltSem) / (pWin * pWin);
-      const chenChain = posShared ? chenSingle : Math.pow(chenSingle, 4);
+      // Chen, Drezner, Ryan y Simchi-Levi (2000), demanda aleatoria independiente.
+      // La política cubre K = L + 1 semanas, y ese K es el que entra en la fórmula.
+      // Con la venta compartida los cambios se suman (4K); sin compartir se multiplican.
+      const chenOf = K => 1 + (2 * K) / pWin + (2 * K * K) / (pWin * pWin);
+      const chenSingle = chenOf(ltSem + 1);
+      const chenChain = posShared ? chenOf(4 * (ltSem + 1)) : Math.pow(chenSingle, 4);
 
       return {
         horizon,
@@ -279,6 +304,8 @@
         ltSem,
         batchU,
         posShared,
+        posN,
+        peaks,
         demArr,
         series,
         invSeries,
@@ -296,6 +323,38 @@
         chenSingle,
         chenChain,
       };
+    }
+
+    /* Ciclo guiado (shared/lab-cycle.js): lo que la escena puede mostrar.
+       Antes de probar se ve el caso de partida (st.b0); después, la última prueba.
+       La promoción y las conexiones de datos sí siguen la decisión en vivo. */
+    function viewBw(st) {
+      if (!isGuided(st)) return computeBullwhip(st);
+      const { step, last, reveal } = st.cy;
+      const b = computeBullwhip(reveal ? st : { ...st, ...(last ? last.v : st.b0) });
+      return {
+        ...b,
+        guided: true,
+        step,
+        posN: st.posN != null ? st.posN : b.posN,
+        shownShock: step === 0 ? st.shock_pct : b.shockPct,
+        hidden: step === 0 && !last && !reveal, // la predicción del paso 1 es justo este pico
+        tried: !!last || reveal,
+        cap: [180, null, 165, 170][step],
+      };
+    }
+
+    // Pasos guiados: la altura es el pedido semanal (el pico, o el de la semana en la animación)
+    function towerH(bw, idx, wkIdx, isPlaying) {
+      const q = bw.series[idx][wkIdx];
+      if (!bw.guided) return towerHeightFor(bw.ratios[idx], q, isPlaying);
+      return clampNum(6 + ((bw.hidden ? 100 : isPlaying ? q : bw.peaks[idx]) - 100) * 0.22, 5, 46);
+    }
+
+    function towerMat(bw, idx) {
+      if (!bw.guided) return ratioMat(bw.ratios[idx], bw.posShared);
+      if (idx < 4 || !bw.tried || bw.cap == null) return MAT_BLUE;
+      return Math.round(bw.peaks[4]) <= bw.cap ? MAT_MINT : MAT_BRICK;
     }
 
     function ratioMat(ratio, posShared) {
@@ -420,8 +479,8 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[6.8, y1 + 0.14, 6.2], [11.7, y1 + 0.14, 6.2], [11.7, y1 + 0.14, 12.6], [6.8, y1 + 0.14, 12.6]], '#1d2a26', 0.8);
-          det += txY(9.25, y1 + 0.28, 9.6, `+${bw.shockPct}%`, 2.0, '#f4b829', 800);
-          det += txY(9.25, y1 + 0.28, 7.2, `D${curD}`, 1.75, '#8af0ae', 700);
+          det += txY(9.25, y1 + 0.28, 9.6, `+${bw.guided ? bw.shownShock : bw.shockPct}%`, 2.0, '#f4b829', 800);
+          det += txY(9.25, y1 + 0.28, 7.2, bw.guided ? 'VENTA' : `D${curD}`, bw.guided ? 1.4 : 1.75, '#8af0ae', 700);
         }
         if (vis([0, -1, 0])) {
           det += shape([[6.8, y0 - 0.14, 6.2], [11.7, y0 - 0.14, 6.2], [11.7, y0 - 0.14, 12.6], [6.8, y0 - 0.14, 12.6]], '#1d2a26', 0.8);
@@ -429,10 +488,10 @@
         }
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.14, 33, 6.2], [x0 - 0.14, 41, 6.2], [x0 - 0.14, 41, 12.5], [x0 - 0.14, 33, 12.5]], '#1d2a26', 0.8);
-          det += txNegX(x0 - 0.28, 37, 8.6, `POS +${bw.shockPct}%`, 1.85, '#8af0ae', 800);
+          det += txNegX(x0 - 0.28, 37, 8.6, bw.guided ? 'CAJA' : `POS +${bw.shockPct}%`, 1.85, '#8af0ae', 800);
         }
         if (vis([0, 0, 1])) {
-          det += txTop(9.25, 37, z1 + 0.15, 'D', 2.8, INK, 800);
+          det += txTop(9.25, 37, z1 + 0.15, bw.guided ? '' : 'D', 2.8, INK, 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -457,7 +516,9 @@
       const ratio = bw.ratios[idx];
       const qCur = bw.series[idx][wkIdx];
       const shellMat = idx === 1 ? MAT_STEEL : (idx === 4 ? palMat : CERAMIC);
-      const valMat = ratioMat(ratio, bw.posShared);
+      const valMat = towerMat(bw, idx);
+      const sees = idx <= bw.posN; // este eslabón calcula con la venta real
+      const name = bw.guided ? ['', 'TIENDA', 'MAYORISTA', 'DISTRIBUIDOR', 'FÁBRICA'][idx] : `${code} ${shortName}`;
       const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
 
       const renderInternal = () => {
@@ -483,28 +544,28 @@
         }
 
         // (c) Válvula / controlador de pronóstico en cascada conectado al brazo POS trasero
-        const valveMat = bw.posShared ? MAT_EMERALD : (ratio > 4 ? MAT_BRICK : MAT_AMBER);
+        const valveMat = sees ? MAT_EMERALD : (!bw.guided && ratio > 4 ? MAT_BRICK : MAT_AMBER);
         ins += cyl(cx, 29.0, 13.8, 18.6, 2.3, valveMat, toneI, 0.75, 14);
-        ins += rod([cx, 26.2, 16.8], [cx, 29.0, 16.8], 0.75, bw.posShared ? MAT_EMERALD : MAT_COPPER, toneI, 0.65, 0.75, 10);
+        ins += rod([cx, 26.2, 16.8], [cx, 29.0, 16.8], 0.75, sees ? MAT_EMERALD : MAT_COPPER, toneI, 0.65, 0.75, 10);
         return ins;
       };
 
       const renderFaces = (alpha) => {
         let det = '';
-        const ratioTxt = ratio >= 100 ? `${Math.round(ratio)}x` : `${ratio.toFixed(1)}x`;
-        const scrCol = bw.posShared || ratio <= 1.6 ? '#8af0ae' : (ratio > 6.5 ? '#ff8b78' : '#f4b829');
+        const ratioTxt = bw.guided ? (bw.hidden ? 'PICO —' : `PICO ${Math.round(bw.peaks[idx])}`) : ratio >= 100 ? `${Math.round(ratio)}x` : `${ratio.toFixed(1)}x`;
+        const scrCol = bw.guided ? '#eef0f0' : bw.posShared || ratio <= 1.6 ? '#8af0ae' : (ratio > 6.5 ? '#ff8b78' : '#f4b829');
         if (vis([0, 1, 0])) {
           // Consola digital frontal (+y = 48)
           det += shape([[x0 + 2.2, y1 + 0.14, 6.2], [x1 - 2.2, y1 + 0.14, 6.2], [x1 - 2.2, y1 + 0.14, 15.8], [x0 + 2.2, y1 + 0.14, 15.8]], '#1d2a26', 0.9);
-          det += txY(cx, y1 + 0.28, 11.8, `${code} ${shortName}`, 2.35, '#fbfaf3', 800);
-          det += txY(cx, y1 + 0.28, 8.2, `${ratioTxt} · Q${Math.round(qCur)}`, 2.05, scrCol, 800);
+          det += txY(cx, y1 + 0.28, 11.8, name, bw.guided ? 2.0 : 2.35, '#fbfaf3', 800);
+          det += txY(cx, y1 + 0.28, 8.2, bw.guided ? ratioTxt : `${ratioTxt} · Q${Math.round(qCur)}`, 2.05, scrCol, 800);
           // Franja superior de color según nivel de amplificación
           det += shape([[x0 + 1.5, y1 + 0.14, 16.8], [x1 - 1.5, y1 + 0.14, 16.8], [x1 - 1.5, y1 + 0.14, 18.8], [x0 + 1.5, y1 + 0.14, 18.8]], valMat.l, 0.8);
         }
         if (vis([0, -1, 0])) {
           // Puerta trasera de mantenimiento (-y = 26)
           det += shape([[x0 + 2.5, y0 - 0.14, 6.2], [x1 - 2.5, y0 - 0.14, 6.2], [x1 - 2.5, y0 - 0.14, 14.5], [x0 + 2.5, y0 - 0.14, 14.5]], '#1d2a26', 0.85);
-          det += txNegY(cx, y0 - 0.28, 10.6, `${code} ${shortName}`, 2.2, '#fbfaf3', 800);
+          det += txNegY(cx, y0 - 0.28, 10.6, name, bw.guided ? 1.9 : 2.2, '#fbfaf3', 800);
           det += txNegY(cx, y0 - 0.28, 7.6, `${ratioTxt}`, 2.0, scrCol, 800);
         }
         if (vis([1, 0, 0])) {
@@ -538,7 +599,7 @@
       const cy = 37;
       const ratio = bw.ratios[idx];
       const qCur = bw.series[idx][wkIdx];
-      const hTower = towerHeightFor(ratio, qCur, isPlaying);
+      const hTower = towerH(bw, idx, wkIdx, isPlaying);
 
       const zBaseTop = 22.0;
       const zGlassTop = zBaseTop + hTower;
@@ -547,7 +608,7 @@
       const rGlass = 4.9;
       const rFill = 3.5;
 
-      const colMat = ratioMat(ratio, bw.posShared);
+      const colMat = towerMat(bw, idx);
       const Aglass = on(PZ(zBaseTop), ellUV(cx, cy, rGlass, rGlass, 22));
       const Bglass = on(PZ(zGlassTop), ellUV(cx, cy, rGlass, rGlass, 22));
       const refZ = zBaseTop + 8.5;
@@ -578,21 +639,21 @@
       s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.36), false);
       s += `</g>`;
       // Anillo de referencia 1.0x y silueta
-      s += `<g opacity="${f(0.75 * (1 - 0.35 * k))}">${ink(pd(refRing), 1.0)}</g>`;
+      s += `<g opacity="${f(0.75 * (1 - 0.35 * k))}">${bw.guided ? '' : ink(pd(refRing), 1.0)}</g>`;
       s += hullInk([...Aglass, ...Bglass], 1.15);
 
       // Corona superior con lectura numérica directa
       s += cyl(cx, cy, zGlassTop, zCapTop, 5.3, DARK, toneI, 0.95, 20);
-      const ratioTxt = ratio >= 100 ? `${Math.round(ratio)}x` : `${ratio.toFixed(1)}x`;
-      const badgeCol = (bw.posShared || ratio <= 1.6) ? '#8af0ae' : (ratio > 6.5 ? '#ff8b78' : '#f4b829');
+      const ratioTxt = bw.guided ? (bw.hidden ? '—' : `${Math.round(isPlaying ? qCur : bw.peaks[idx])}`) : ratio >= 100 ? `${Math.round(ratio)}x` : `${ratio.toFixed(1)}x`;
+      const badgeCol = bw.guided ? '#fbfaf3' : (bw.posShared || ratio <= 1.6) ? '#8af0ae' : (ratio > 6.5 ? '#ff8b78' : '#f4b829');
       if (vis([0, 0, 1])) {
         s += txTop(cx, cy, zCapTop + 0.15, ratioTxt, 3.0, badgeCol, 800);
       }
       if (vis([0, 1, 0])) {
-        s += txY(cx, cy + 5.3, zGlassTop + 0.6, code, 2.0, '#fbfaf3', 800);
+        s += txY(cx, cy + 5.3, zGlassTop + 0.6, bw.guided ? '' : code, 2.0, '#fbfaf3', 800);
       }
       if (vis([0, -1, 0])) {
-        s += txNegY(cx, cy - 5.3, zGlassTop + 0.6, code, 2.0, '#fbfaf3', 800);
+        s += txNegY(cx, cy - 5.3, zGlassTop + 0.6, bw.guided ? '' : code, 2.0, '#fbfaf3', 800);
       }
       const actName = idx === 1 ? 'minorista' : (idx === 4 ? 'fabrica' : 'intermedios');
       return act(actName, s);
@@ -649,7 +710,7 @@
       }
       // Carga de tarimas proporcional a consolidación de lote batch_u y volumen Q
       const layers = clampNum(bw.batchU, 1, 4);
-      const crateMat = bw.batchU === 1 ? MAT_MINT : (bw.batchU >= 3 ? MAT_BRICK : WOOD);
+      const crateMat = bw.guided ? WOOD : bw.batchU === 1 ? MAT_MINT : (bw.batchU >= 3 ? MAT_BRICK : WOOD);
       const layerH = 0.68 + Math.min(0.25, (qVal - 80) / 500);
       for (let li = 0; li < layers; li++) {
         const cz0 = zDeck1 + 1.5 + li * layerH;
@@ -661,7 +722,7 @@
     // 5. Pórtico Vertical Trasero del Bus POS (cx-2..cx+2, y=13..18.5, z=4..56)
     function renderPosPylon(idx, cx, bw, k) {
       const x0 = cx - 2.0, x1 = cx + 2.0, y0 = 13.0, y1 = 18.5;
-      const connected = idx === 1 || bw.posShared;
+      const connected = idx <= bw.posN;
       const ledMat = connected ? MAT_EMERALD : MAT_BRICK;
 
       let s = '';
@@ -693,7 +754,7 @@
     // 6. Brazo Horizontal de Bajada POS hacia la Nave (y=18.5..26, z=15..18.5)
     function renderPosTapArm(idx, cx, bw, k) {
       const x0 = cx - 1.5, x1 = cx + 1.5, y0 = 18.5, y1 = 26.0, z0 = 15.2, z1 = 18.2;
-      const connected = idx === 1 || bw.posShared;
+      const connected = idx <= bw.posN;
       const sigMat = connected ? MAT_EMERALD : DARK;
 
       let s = '';
@@ -714,7 +775,7 @@
       const smid = (sx0 + sx1) / 2;
 
       let s = '';
-      if (bw.posShared) {
+      if (bw.posN > spanIdx) {
         // Bus POS continuo energizado en verde
         if (k <= 0.02) {
           s += box(sx0, y0, z0, sx1, y1, z1, MAT_EMERALD, toneI, 0.95);
@@ -734,11 +795,11 @@
         if (spanIdx === 2) {
           if (vis([0, 1, 0])) {
             s += shape([[smid - 11, y1 + 0.14, z0 + 0.5], [smid + 11, y1 + 0.14, z0 + 0.5], [smid + 11, y1 + 0.14, z1 - 0.5], [smid - 11, y1 + 0.14, z1 - 0.5]], '#1d2a26', 0.7);
-            s += txY(smid, y1 + 0.28, z0 + 1.3, 'POS COMPARTIDO', 2.0, '#8af0ae', 800);
+            s += txY(smid, y1 + 0.28, z0 + 1.3, bw.guided ? 'VENTA REAL' : 'POS COMPARTIDO', 2.0, '#8af0ae', 800);
           }
           if (vis([0, -1, 0])) {
             s += shape([[smid - 11, y0 - 0.14, z0 + 0.5], [smid + 11, y0 - 0.14, z0 + 0.5], [smid + 11, y0 - 0.14, z1 - 0.5], [smid - 11, y0 - 0.14, z1 - 0.5]], '#1d2a26', 0.7);
-            s += txNegY(smid, y0 - 0.28, z0 + 1.3, 'POS COMPARTIDO', 2.0, '#8af0ae', 800);
+            s += txNegY(smid, y0 - 0.28, z0 + 1.3, bw.guided ? 'VENTA REAL' : 'POS COMPARTIDO', 2.0, '#8af0ae', 800);
           }
         }
       } else {
@@ -755,10 +816,10 @@
         }
         if (spanIdx === 2) {
           if (vis([0, 1, 0])) {
-            s += txY(smid, y1 + 0.35, z1 + 1.2, 'POS OFF', 2.0, '#a83422', 800);
+            s += txY(smid, y1 + 0.35, z1 + 1.2, bw.guided ? 'SIN DATOS' : 'POS OFF', 2.0, '#a83422', 800);
           }
           if (vis([0, -1, 0])) {
-            s += txNegY(smid, y0 - 0.35, z1 + 1.2, 'POS OFF', 2.0, '#a83422', 800);
+            s += txNegY(smid, y0 - 0.35, z1 + 1.2, bw.guided ? 'SIN DATOS' : 'POS OFF', 2.0, '#a83422', 800);
           }
         }
       }
@@ -768,7 +829,7 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeBullwhipScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const bw = computeBullwhip(st);
+      const bw = viewBw(st);
       const wkIdx = activeWeekIdx(st, bw);
       const isPlaying = st.playWeek != null;
 
@@ -783,7 +844,7 @@
       for (let i = 0; i < STATION_XS.length; i++) {
         const [x0, x1, cx] = STATION_XS[i];
         const eIdx = i + 1;
-        const hTower = towerHeightFor(bw.ratios[eIdx], bw.series[eIdx][wkIdx], isPlaying);
+        const hTower = towerH(bw, eIdx, wkIdx, isPlaying);
         const zCap = 24.4 + hTower;
         const stPts = ptsOfBox(x0, 26, 4, x1, 48, 20).concat(ptsOfBox(cx - 5.2, 31.8, 20, cx + 5.2, 42.2, zCap));
         if (eIdx === 4) stPts.push(...ptsOfBox(132, 27, 20, 136.5, 33, 26));
@@ -794,8 +855,8 @@
       for (const [bx0, bx1] of BRIDGE_XS) {
         shadowGroups.push(ptsOfBox(bx0, 32, 4, bx1, 44, 15));
       }
-      for (const [sx0, sx1] of SPAN_XS) {
-        if (bw.posShared) {
+      for (const [sx0, sx1, spanIdx] of SPAN_XS) {
+        if (bw.posN > spanIdx) {
           shadowGroups.push(ptsOfBox(sx0, 13.8, 51.4, sx1, 17.7, 55.6).concat(ptsOfBox(sx0 - 1, 13.8, 4, sx0 + 1, 17.7, 52), ptsOfBox(sx1 - 1, 13.8, 4, sx1 + 1, 17.7, 52)));
         } else {
           const smid = (sx0 + sx1) / 2;
@@ -825,7 +886,7 @@
       for (let i = 0; i < STATION_XS.length; i++) {
         const [x0, x1, cx, code, shortName] = STATION_XS[i];
         const eIdx = i + 1;
-        const hTower = towerHeightFor(bw.ratios[eIdx], bw.series[eIdx][wkIdx], isPlaying);
+        const hTower = towerH(bw, eIdx, wkIdx, isPlaying);
         const zCap = 24.4 + hTower;
 
         parts.push({
@@ -875,6 +936,73 @@
 
       s += byDepth(parts);
       return s;
+    }
+
+    /* ---------- Gráficas y textos de los pasos guiados ---------- */
+    const thou = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const at = (st, v) => computeBullwhip({ ...st, ...v });
+    const pk = b => Math.round(b.maxQ4);
+    const BASE2 = 203; // pico de la fábrica antes de cualquier mejora en el paso 2
+    const BUDGET = 1700;
+    const LEAD_COST = { 4: 0, 3: 400, 2: 1100, 1: 2300 }; // costo por semana de acortar la entrega
+    const cost4 = v => 300 * (v.posN - 1) + LEAD_COST[v.lt_sem];
+
+    const saleLine = b => `El cliente compró como máximo ${Math.round(b.maxD)} cajas en una semana. A la fábrica le pidieron hasta <strong>${pk(b)}</strong>`;
+    const promoLine = b => `${saleLine(b)}${pk(b) > 180 ? `: <strong>${pk(b) - 180} más de las que puede hacer</strong>` : `, y puede hacer 180`}.`;
+    const fixLine = (key, b) => `${FIXES[key].name}: de ${FIXES[key].from} a ${FIXES[key].to}. El pico de la fábrica pasa de ${BASE2} a <strong>${pk(b)}</strong>.`;
+    const shareLine = b => `${b.posN === 1 ? 'Solo la tienda ve la venta real' : `${b.posN} eslabones ven la venta real`}. ${saleLine(b)}${pk(b) > 165 ? `: ${pk(b) - 165} de más` : ''}.`;
+    const mixLine = (b, v) => `A la fábrica le piden hasta <strong>${pk(b)}</strong> cajas${pk(b) > 170 ? `: ${pk(b) - 170} de más` : ''}. Los datos cuestan $${thou(300 * (v.posN - 1))} y la entrega $${thou(LEAD_COST[v.lt_sem])}: <strong>$${thou(cost4(v))}</strong> por semana${cost4(v) > BUDGET ? `, $${thou(cost4(v) - BUDGET)} más de lo que hay` : ''}.`;
+
+    function buildStepChart(st) {
+      const { step, trials, reveal } = st.cy;
+      const narrow = LabCycle.narrow();
+      if (step === 0) {
+        const f = x => at(st, { shock_pct: x }).maxQ4;
+        const xs = reveal ? [st.shock_pct] : [...new Set(trials.map(t => t.x))];
+        const grid = Array.from({ length: 29 }, (_, i) => i + 2);
+        return LabCycle.chart({
+          title: 'Pedido más alto que recibe la fábrica según la promoción',
+          label: xs.map(x => `Promoción de ${x}%: ${Math.round(f(x))} cajas`).join('; ') || 'Sin pruebas todavía',
+          x: { min: 0, max: 30, ticks: [0, 5, 10, 15, 20, 25, 30].map(v => [v, `${v}%`]), label: narrow ? 'subida de la venta' : 'cuánto sube la venta' },
+          y: { min: 100, max: 280, ticks: [100, 150, 200, 250] },
+          legend: [{ name: 'Fábrica', color: '#1d4f91' }, ...(reveal ? [{ name: 'Cliente', color: '#6c6558' }] : [])],
+          hline: [{ at: 180, color: '#24573e', text: 'puede hacer 180' }],
+          series: reveal ? [{ color: '#6c6558', points: grid.map(x => [x, at(st, { shock_pct: x }).maxD]) }, { color: '#1d4f91', points: grid.map(x => [x, f(x)]) }] : [],
+          dots: xs.map(x => ({ x, y: f(x), color: '#1d4f91', strong: reveal, text: `${Math.round(f(x))}` })),
+        });
+      }
+      if (step === 1) {
+        if (!reveal) {
+          const seen = trials.map(t => t.v.mejora);
+          return `<div class="cy-chart-head"><span class="cy-chart-title">Mejoras que se pueden comprar</span></div>
+            <table class="bw-tries"><thead><tr><th>Mejora</th><th>Hoy</th><th>Quedaría en</th><th>Pico de la fábrica</th></tr></thead><tbody>${Object.entries(FIXES).map(([k, x]) => `<tr><td>${x.name}</td><td>${x.from}</td><td>${x.to}</td><td>${seen.includes(k) ? `<strong>${pk(at(st, { mejora: k }))}</strong>` : 'sin probar'}</td></tr>`).join('')}</tbody></table>`;
+        }
+        const line = B => [1, 2, 3, 4].map(L => [L, at(st, { mejora: null, batch_u: B, lt_sem: L }).maxQ4]);
+        const now = computeBullwhip(st);
+        return LabCycle.chart({
+          title: 'Pico de la fábrica según las semanas de entrega',
+          label: line(3).map(p => `${p[0]} semanas: ${Math.round(p[1])} cajas`).join('; '),
+          x: { min: 0.8, max: 4.2, ticks: [1, 2, 3, 4], label: 'semanas de entrega' },
+          y: { min: 100, max: 280, ticks: [100, 150, 200, 250] },
+          series: [{ name: 'Camión cada 3 semanas', color: '#a63228', points: line(3) }, { name: 'Camión cada semana', color: '#1d4f91', points: line(1) }],
+          dots: [{ x: now.ltSem, y: now.maxQ4, color: '#231e16', strong: true, text: `${pk(now)}` }],
+        });
+      }
+      // Pasos 3 y 4: el pedido más alto de cada eslabón, una línea por prueba
+      const cap = step === 2 ? 165 : 170;
+      const runs = reveal ? [computeBullwhip(st)] : trials.map(t => at(st, t.v));
+      const last = runs[runs.length - 1];
+      const ghosts = reveal && step === 2 ? [1, 2, 3, 4].map(n => at(st, { posN: n })) : runs.slice(0, -1);
+      return LabCycle.chart({
+        title: `Pedido más alto en cada eslabón (línea verde: la fábrica puede hacer ${cap})`,
+        label: last ? last.peaks.map((v, i) => `${['Cliente', 'Tienda', 'Mayorista', 'Distribuidor', 'Fábrica'][i]}: ${Math.round(v)}`).join('; ') : 'Sin pruebas todavía',
+        x: { min: -0.35, max: 4.35, ticks: (narrow ? ['Cliente', 'Tienda', 'May.', 'Distr.', 'Fábrica'] : ['Cliente', 'Tienda', 'Mayorista', 'Distribuidor', 'Fábrica']).map((t, i) => [i, t]) },
+        y: { min: 100, max: 300, ticks: [100, 150, 200, 250, 300] },
+        legend: reveal && step === 2 ? [{ name: 'Tu elección', color: '#1d4f91' }, { name: '1, 2, 3 y 4 con datos', color: '#a9a294' }] : [{ name: reveal ? 'Tu elección' : 'Última prueba', color: '#1d4f91' }, ...(ghosts.length ? [{ name: 'Pruebas anteriores', color: '#a9a294' }] : [])],
+        hline: [{ at: cap, color: '#24573e' }],
+        series: [...ghosts.map(b => ({ color: '#a9a294', width: 1.5, points: b.peaks.map((v, i) => [i, v]) })), ...(last ? [{ color: '#1d4f91', points: last.peaks.map((v, i) => [i, v]) }] : [])],
+        dots: last ? [0, 4].map(i => ({ x: i, y: last.peaks[i], color: '#1d4f91', strong: i === 4, text: `${Math.round(last.peaks[i])}` })) : [],
+      });
     }
 
     /* ---------- Estado Inicial ---------- */
@@ -951,7 +1079,7 @@
       const badgeCls = bwr <= 12.0 ? 'bw-extra-badge' : 'bw-extra-badge warn';
 
       const activeCauses = [];
-      if (!posShared) activeCauses.push('Doble pronóstico cascada (sin POS)');
+      if (!posShared) activeCauses.push('Pronóstico sobre pronóstico (sin POS)');
       if (ltSem > 1) activeCauses.push(`Lead time L = ${ltSem} sem`);
       if (batchU > 1) activeCauses.push(`Loteo = ${batchU} sem`);
       if (!activeCauses.length) activeCauses.push('POS activo + flujo continuo (LT=1, lote=1)');
@@ -1059,7 +1187,7 @@
           </div>
           <div class="bw-check-pill ${overshootPct <= 20 ? 'ok' : ''}">
             <strong>Sobrepico Fábrica vs. Demanda Real</strong>
-            Pico Cliente = ${maxD.toFixed(1)} u/sem vs. Pico Fábrica = ${maxQ4.toFixed(1)} u/sem (${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%) · Cota Chen = ${chenChain.toFixed(1)}×
+            Pico Cliente = ${maxD.toFixed(1)} u/sem vs. Pico Fábrica = ${maxQ4.toFixed(1)} u/sem (${overshootPct >= 0 ? '+' : ''}${overshootPct.toFixed(1)}%) · Chen, demanda aleatoria: ${posShared ? '' : '≥ '}${chenChain.toFixed(1)}×
           </div>
         </div>
       `;
@@ -1071,8 +1199,8 @@
       semester: 'Semestre 8 · Inventarios y Cadena',
       stepLabel: 'Pieza 2 de 3',
       title: 'Efecto Látigo y Cadena de Suministro',
-      subtitle: 'Observa cómo una pequeña variación en la demanda final se amplifica aguas arriba por doble pronóstico, lead time y consolidación de lotes.',
-      intuition: 'Cuando cada eslabón solo mira los pedidos de su cliente inmediato y no la venta real en caja (POS), el retraso convierte un escalón del +10% en oscilaciones gigantes en fábrica, medidas por la razón de varianza BWR = Var(Q₄) / Var(D).',
+      subtitle: 'Descubre por qué una subida pequeña de la venta llega a la fábrica como un pedido mucho mayor, y qué la reduce.',
+      cycle: true,
       prev: { label: 'Pieza 16 · EOQ, ROP y Stock', href: '01-eoq-rop-stock.html' },
       next: { label: 'Pieza 18 · Almacén ABC y Picking', href: '03-almacen-abc-picking.html' },
       getUI: () => ui,
@@ -1098,139 +1226,194 @@
         }
       ],
 
+      freeSetup: st => {
+        Object.assign(st, { shock_pct: 10, lt_sem: 2, batch_u: 2, waveAnim: null, playWeek: null, pos_shared: false, mejora: null, posN: null, b0: null });
+      },
+
       lessons: [
         {
-          id: 'l1_tsunami',
-          title: 'El escalón que se vuelve tsunami',
-          summary: 'Un cambio moderado en el cliente dispara oscilaciones crecientes hacia la fábrica.',
-          body: `
-            <p>En una cadena tradicional sin visibilidad compartida, cada eslabón sigue una política <strong>Order-Up-To</strong> (<code>S = (L+1)·fc</code>) con pronóstico móvil de 6 semanas, lo que amplifica cada paso hacia fábrica.</p>
-            <p>En el escenario base (<code>+10%</code>, <code>LT=2</code>, <code>lote=2</code>), el látigo en fábrica alcanza <code>35.3×</code>. Aumentar el retraso o el loteo dispara aún más las torres rojas y genera quiebres de inventario.</p>
-          `,
-          buttonLabel: 'Cargar cadena base (BWR = 35.3×)',
-          apply: (st, uiRef) => {
-            st.shock_pct = 10;
-            st.lt_sem = 2;
-            st.batch_u = 2;
-            st.pos_shared = false;
-            st.waveAnim = null;
-            st.playWeek = null;
-            if (uiRef) uiRef.flash('Cadena base cargada: BWR = 35.3× sin POS');
+          id: 'c17_promocion',
+          title: '¿Cuánto crece un pedido por el camino?',
+          story: '<p>El cliente compra unas <strong>100 cajas de galletas por semana</strong>. La tienda pide al mayorista, el mayorista al distribuidor y el distribuidor a la fábrica. Cada uno solo ve los pedidos que le llegan, y lo que pide tarda 2 semanas. En la semana 5 la tienda lanza una promoción y la venta sube.</p>',
+          setup: st => Object.assign(st, { shock_pct: 25, lt_sem: 2, batch_u: 1, waveAnim: null, playWeek: null, pos_shared: false, mejora: null, posN: null, b0: { shock_pct: 10 } }),
+          data: [['Venta normal', '100 cajas'], ['La fábrica puede hacer', '180 por semana'], ['Entrega', '2 semanas']],
+          control: { key: 'shock_pct', label: 'Cuánto sube la venta con la promoción', min: 2, max: 30, step: 1, format: v => `${v}%` },
+          predict: {
+            q: 'Si la venta sube 10%, de 100 a 110 cajas, ¿cuántas cajas llegará a pedirle el distribuidor a la fábrica en la semana más alta?',
+            unit: 'cajas',
+            actual: 'Le piden hasta 159 cajas: 59% más de lo normal, por una venta que subió 10%.',
           },
-          challengeTitle: 'Reto 1 · Dispara la amplificación aguas arriba',
-          challengeText: 'Sin activar el <strong>POS compartido</strong>, sube el <code>Lead Time (L)</code> o la <code>consolidación de lote</code> hasta que el látigo en fábrica supere <strong><code>BWR ≥ 80.0×</code></strong>.',
-          check: st => {
-            const bw = computeBullwhip(st);
-            return bw.bwr >= 80 && !bw.posShared;
+          goal: 'Elige la promoción más grande que la fábrica pueda atender: que el pico no pase de 180 ni quede por debajo de 170.',
+          trial: {
+            label: 'Lanzar la promoción',
+            max: 5,
+            out: 'Mira entre qué dos promociones quedó la línea de 180 en la gráfica.',
+            start: 'Elige cuánto sube la venta y mira el pedido más alto que recibe la fábrica en 24 semanas.',
+            run: st => { const p = pk(computeBullwhip(st)); return { p, hit: p <= 180 && p >= 170 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${promoLine(at(st, t.v))} ${t.hit ? '' : t.p > 180 ? 'La promoción es muy grande para esta cadena.' : 'La fábrica aguanta una promoción mayor.'}`,
+            live: st => promoLine(computeBullwhip(st)),
+            after: (_st, uiRef) => startWaveSimulation(_st, uiRef || ui),
           },
-          feedback: st => {
-            const bw = computeBullwhip(st);
-            return `POS: ${bw.posShared ? 'ON (desactívalo)' : 'OFF ✓'} · LT=${bw.ltSem} sem · Lote=${bw.batchU} sem · BWR = ${bw.bwr.toFixed(1)}× (meta ≥ 80.0×)`;
-          }
+          explain: {
+            q: '¿Por qué el pedido crece de un eslabón al siguiente?',
+            options: [
+              { t: 'El cliente compra más cada semana', why: 'La venta sube una sola vez y se queda ahí. Compara en la escena la torre de la tienda con la de la fábrica.' },
+              { t: 'Cada uno exagera el pedido que recibe', ok: true },
+              { t: 'Las cajas se pierden en el transporte', why: 'En esta cadena llega todo lo que se pide. Mira cómo cambia la altura de las torres de izquierda a derecha.' },
+            ],
+            concept: '<p>Quien recibe un pedido mayor cree que la venta seguirá alta, así que pide un poco más. El siguiente hace lo mismo con un pedido ya inflado. Se llama <strong>efecto látigo</strong>. Si cada eslabón multiplica el cambio que ve por a:</p><p class="cy-formula">Cambio al final = cambio en la venta × aⁿ</p><p>a es cuánto agranda el cambio cada eslabón y n cuántos eslabones hay. En esta cadena a no es fija, pero la idea es la misma.</p>',
+          },
+          apply: [
+            { q: 'La venta de un jabón sube 20 cajas por semana. Hay 3 eslabones y cada uno duplica el cambio que ve. ¿Cuántas cajas de más pide el último?', unit: 'cajas', answer: 160, tol: 3, hint: 'Multiplica el cambio una vez por cada eslabón.', solution: '20 × 2 × 2 × 2 = 160 cajas.' },
+            { q: 'La venta de una bebida sube 40 cajas por semana. Hay 2 eslabones y cada uno multiplica el cambio por 1.5. ¿Cuántas cajas de más pide el último?', unit: 'cajas', answer: 90, tol: 2, hint: 'Multiplica el cambio una vez por cada eslabón.', solution: '40 × 1.5 × 1.5 = 90 cajas.' },
+            { q: 'La venta de un repuesto sube 5 piezas por semana. Hay 3 eslabones y cada uno triplica el cambio que ve. ¿Cuántas piezas de más pide el último?', unit: 'piezas', answer: 135, tol: 3, hint: 'Multiplica el cambio una vez por cada eslabón.', solution: '5 × 3 × 3 × 3 = 135 piezas.' },
+          ],
         },
         {
-          id: 'l2_pos',
-          title: 'Romper la miopía: visibilidad POS compartida',
-          summary: 'Conectar la señal de caja real a los 4 eslabones corta el doble pronóstico.',
-          body: `
-            <p>Al activar el <strong>Bus Aéreo POS</strong>, Mayorista, Distribuidor y Fábrica dejan de pronosticar sobre los pedidos inflados de su cliente inmediato y proyectan sobre la demanda real <code>D[t]</code>.</p>
-            <p>Con el bus verde encendido, el látigo en fábrica cae de <code>35.3×</code> a apenas <code>7.6×</code> ante el mismo shock del <code>+10%</code>.</p>
-          `,
-          buttonLabel: 'Cargar escenario tradicional con shock +10%',
-          apply: (st, uiRef) => {
-            st.shock_pct = 10;
-            st.lt_sem = 2;
-            st.batch_u = 2;
-            st.pos_shared = false;
-            st.waveAnim = null;
-            st.playWeek = null;
-            if (uiRef) uiRef.flash('Escenario tradicional (+10%): pulsa Activar POS compartido');
+          id: 'c17_plazo_o_lote',
+          title: '¿Qué infla más los pedidos?',
+          story: '<p>Ahora la entrega entre eslabones tarda <strong>3 semanas</strong>. Además, para llenar el camión, cada uno retiene parte de su pedido y lo manda todo junto <strong>cada 3 semanas</strong>. Con una promoción de 10%, a la fábrica le piden hasta <strong>203 cajas</strong>. Hay dinero para una sola mejora y las cuatro cuestan lo mismo.</p>',
+          setup: st => Object.assign(st, { shock_pct: 10, lt_sem: 3, batch_u: 3, waveAnim: null, playWeek: null, pos_shared: false, mejora: null, posN: null, mejora: 'quin', b0: { mejora: null } }),
+          data: [['Pico de la fábrica hoy', '203 cajas'], ['Entrega', '3 semanas'], ['Camión', 'cada 3 semanas']],
+          control: { key: 'mejora', label: 'Mejora que compras', choices: Object.entries(FIXES).map(([k, x]) => [k, x.name]) },
+          predict: {
+            q: '¿Qué bajará más el pico de la fábrica?',
+            options: ['Mandar un camión cada semana, sin juntar pedidos', 'Que la entrega tarde 2 semanas en vez de 3', 'Las dos cosas lo bajan casi igual'],
+            actual: 'Acortar la entrega: el pico baja de 203 a 166. Con un camión cada semana baja a 186.',
           },
-          challengeTitle: 'Reto 2 · Visibilidad POS en vivo',
-          challengeText: 'Manteniendo un escalón de demanda de al menos <strong><code>+10%</code></strong>, activa el <strong>POS compartido</strong> para cortar la cascada y bajar el látigo a <strong><code>BWR ≤ 12.0×</code></strong>.',
-          check: st => {
-            const bw = computeBullwhip(st);
-            return bw.shockPct >= 10 && bw.posShared && bw.bwr <= 12.0;
+          goal: 'Compra la mejora que más baja el pico de la fábrica.',
+          trial: {
+            label: 'Comprar y probar',
+            max: 3,
+            out: 'Compara en la tabla cuánto bajó el pico con cada mejora que probaste.',
+            start: 'Elige una mejora. En la tabla está lo que cambia con cada una.',
+            run: st => { const p = pk(computeBullwhip(st)); return { p, hit: Object.keys(FIXES).every(k => pk(at(st, { mejora: k })) >= p) }; },
+            ok: t => t.hit,
+            text: (t, st) => `${fixLine(t.v.mejora, at(st, t.v))} ${t.hit ? '' : 'Hay otra que lo baja más por el mismo dinero.'}`,
+            live: st => fixLine(st.mejora, computeBullwhip(st)),
+            after: (_st, uiRef) => startWaveSimulation(_st, uiRef || ui),
           },
-          feedback: st => {
-            const bw = computeBullwhip(st);
-            return `Shock = +${bw.shockPct}% (req. ≥ 10%) · POS: ${bw.posShared ? 'COMPARTIDO ✓' : 'LOCAL (actívalo)'} · BWR = ${bw.bwr.toFixed(2)}× (meta ≤ 12.0×)`;
-          }
+          explain: {
+            q: '¿Por qué un plazo largo infla tanto los pedidos?',
+            options: [
+              { t: 'Cada cambio se pide para más semanas', ok: true },
+              { t: 'El camión lento lleva menos cajas', why: 'El plazo no cambia cuántas cajas caben. Piensa en cuántas semanas debe cubrir cada pedido.' },
+              { t: 'El cliente compra más si espera', why: 'La venta fue la misma en todas las pruebas. Piensa en cuántas semanas debe cubrir cada pedido.' },
+            ],
+            concept: '<p>Cada eslabón pide para cubrir las semanas que tarda la entrega y una más. Si su pronóstico sube, corrige todas esas semanas de una vez:</p><p class="cy-formula">Pedido = V + (L + 1) × ΔF</p><p>V son las cajas que le acaban de pedir, L el plazo de entrega en semanas (<strong>lead time</strong>) y ΔF cuánto subió su pronóstico semanal. Juntar pedidos (<strong>lotes</strong>) también crea picos, pero aquí pesa menos que el plazo.</p>',
+          },
+          apply: [
+            { q: 'A una farmacia le compraron 120 cajas esta semana y su pronóstico semanal subió 5. La entrega tarda 3 semanas. ¿Cuántas cajas pide?', unit: 'cajas', answer: 140, tol: 2, hint: 'Suma una semana al plazo y multiplica por lo que subió el pronóstico.', solution: '120 + (3 + 1) × 5 = 140 cajas.' },
+            { q: 'A una ferretería le compraron 60 brocas esta semana y su pronóstico semanal subió 2. La entrega tarda 4 semanas. ¿Cuántas brocas pide?', unit: 'brocas', answer: 70, tol: 1, hint: 'Suma una semana al plazo y multiplica por lo que subió el pronóstico.', solution: '60 + (4 + 1) × 2 = 70 brocas.' },
+            { q: 'A una papelería le compraron 200 cuadernos esta semana y su pronóstico semanal subió 10. La entrega tarda 2 semanas. ¿Cuántos cuadernos pide?', unit: 'cuadernos', answer: 230, tol: 4, hint: 'Suma una semana al plazo y multiplica por lo que subió el pronóstico.', solution: '200 + (2 + 1) × 10 = 230 cuadernos.' },
+          ],
         },
         {
-          id: 'l3_lean',
-          title: 'Comprimir Lead Time (LT) y lotes',
-          summary: 'El POS no basta si sigues acumulando pedidos en lotes grandes con entregas lentas.',
-          body: `
-            <p>Incluso con el <strong>Bus POS</strong> encendido, si cada eslabón retiene pedidos en consolidación (<code>lote = 3</code>) y tarda <code>LT = 3 sem</code> en reponer, el Order-Up-To amplifica la onda hasta <code>50.0×</code>.</p>
-            <p>La cadena <strong>Lean / Pull</strong> combina visibilidad POS con reposición continua (<code>lote = 1 sem</code>) y entregas ágiles (<code>LT = 1 sem</code>), bajando a <code>~3.5×</code>.</p>
-          `,
-          buttonLabel: 'Cargar POS con LT=3 y lote=3 (BWR = 50.0×)',
-          apply: (st, uiRef) => {
-            st.shock_pct = 10;
-            st.lt_sem = 3;
-            st.batch_u = 3;
-            st.pos_shared = true;
-            st.waveAnim = null;
-            st.playWeek = null;
-            if (uiRef) uiRef.flash('POS activo pero LT=3 y lote=3 mantienen BWR = 50.0×');
+          id: 'c17_compartir_venta',
+          title: '¿Compartir la venta real basta?',
+          story: '<p>La tienda ve lo que compra el cliente. Los demás solo ven pedidos. Se puede conectar la caja de la tienda con cada eslabón para que calcule con la <strong>venta real</strong>. Las conexiones se hacen en orden: tienda, mayorista, distribuidor y fábrica. La entrega tarda 3 semanas y la promoción es de 10%.</p>',
+          setup: st => Object.assign(st, { shock_pct: 10, lt_sem: 3, batch_u: 1, waveAnim: null, playWeek: null, pos_shared: false, mejora: null, posN: null, posN: 1, b0: { posN: 1 } }),
+          data: [['Pico de la fábrica hoy', '186 cajas'], ['La fábrica puede hacer', '165'], ['Entrega', '3 semanas']],
+          control: { key: 'posN', label: 'Eslabones que ven la venta real', min: 1, max: 4, step: 1, format: v => `${v} de 4` },
+          predict: {
+            q: 'Si los cuatro eslabones ven la venta real, ¿qué pasa con el pico de la fábrica?',
+            options: ['Desaparece: le piden lo que compra el cliente', 'Baja, pero sigue por encima de la venta', 'No cambia, porque las entregas tardan igual'],
+            actual: 'Baja de 186 a 146, pero el cliente compra como máximo 114.',
           },
-          challengeTitle: 'Reto 3 · Diseña una Cadena Lean',
-          challengeText: 'Con <strong><code>POS compartido</code></strong> activo, lleva <strong><code>LT = 1 sem</code></strong> y <strong><code>lote = 1 sem</code></strong> hasta alcanzar el mínimo estructural (<strong><code>BWR ≤ 4.0×</code></strong>).',
-          check: st => {
-            const bw = computeBullwhip(st);
-            return bw.posShared && bw.ltSem === 1 && bw.batchU === 1 && bw.bwr <= 4.0;
+          goal: 'Conecta los eslabones que hagan falta para que el pico no pase de 165. Cada conexión cuesta, así que usa las menos posibles.',
+          trial: {
+            label: 'Conectar y probar',
+            max: 3,
+            out: 'Busca el menor número de eslabones con el que el pico queda en 165 o menos.',
+            start: 'Elige hasta qué eslabón llega la venta real y mira el pico de la fábrica.',
+            run: st => { const p = pk(computeBullwhip(st)); return { p, hit: p <= 165 && pk(at(st, { posN: st.posN - 1 })) > 165 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${shareLine(at(st, t.v))} ${t.hit || t.p > 165 ? '' : 'Alcanza, pero se puede con menos conexiones.'}`,
+            live: st => shareLine(computeBullwhip(st)),
+            after: (_st, uiRef) => startWaveSimulation(_st, uiRef || ui),
           },
-          feedback: st => {
-            const bw = computeBullwhip(st);
-            return `POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} (req. 1) · Lote=${bw.batchU} (req. 1) · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 4.0×)`;
-          }
+          explain: {
+            q: 'Con los cuatro conectados, el pico de la fábrica es 146 y la venta más alta es 114. ¿De dónde sale esa diferencia?',
+            options: [
+              { t: 'La caja de la tienda manda datos con errores', why: 'Los datos son exactos: es la misma venta que ve el cliente. Piensa en qué hace cada eslabón cuando sube su pronóstico.' },
+              { t: 'La fábrica todavía no ve la venta del cliente', why: 'Con cuatro conexiones sí la ve. Piensa en qué hace cada eslabón cuando sube su pronóstico.' },
+              { t: 'Cada uno aún pide de más para cubrir su plazo', ok: true },
+            ],
+            concept: '<p>Sin datos compartidos, cada eslabón pronostica sobre un pedido ya inflado y los cambios se multiplican. Con la venta real, cada uno agrega solo lo suyo y los cambios <strong>se suman</strong>:</p><p class="cy-formula">Pedido a la fábrica = V + n × (L + 1) × ΔF</p><p>V es la venta de la semana, n los eslabones, L el plazo y ΔF cuánto subió el pronóstico semanal. La señal de la caja se llama <strong>POS</strong> (punto de venta). Compartirla ayuda, pero no quita el efecto del plazo.</p>',
+          },
+          apply: [
+            { q: 'Tres eslabones comparten la venta real de un champú: 100 cajas esta semana. El pronóstico semanal subió 5 y cada entrega tarda 1 semana. ¿Cuántas cajas le piden a la fábrica?', unit: 'cajas', answer: 130, tol: 2, hint: 'Cada eslabón agrega (plazo + 1) por lo que subió el pronóstico.', solution: '100 + 3 × (1 + 1) × 5 = 130 cajas.' },
+            { q: 'Dos eslabones comparten la venta real de unas pilas: 200 cajas esta semana. El pronóstico semanal subió 4 y cada entrega tarda 2 semanas. ¿Cuántas cajas le piden a la fábrica?', unit: 'cajas', answer: 224, tol: 3, hint: 'Cada eslabón agrega (plazo + 1) por lo que subió el pronóstico.', solution: '200 + 2 × (2 + 1) × 4 = 224 cajas.' },
+            { q: 'Cuatro eslabones comparten la venta real de un café: 80 cajas esta semana. El pronóstico semanal subió 2 y cada entrega tarda 1 semana. ¿Cuántas cajas le piden a la fábrica?', unit: 'cajas', answer: 96, tol: 1.5, hint: 'Cada eslabón agrega (plazo + 1) por lo que subió el pronóstico.', solution: '80 + 4 × (1 + 1) × 2 = 96 cajas.' },
+          ],
         },
         {
-          id: 'l4_stress',
-          title: 'Prueba de estrés: gran shock (+25%) bajo control',
-          summary: 'Un pico abrupto de mercado no tiene por qué quebrar la fábrica si el diseño es ágil.',
-          body: `
-            <p>Un salto repentino del <code>+25%</code> en el mercado (por ejemplo, una campaña estacional) dispara el pico en fábrica a <code>244 u/sem</code> y quiebra inventarios en modo tradicional.</p>
-            <p>Combina señal directa (<strong>POS</strong>), entregas rápidas (<code>LT = 1</code>) y reposición continua (<code>lote = 1</code>) para absorber el shock sin quiebres ni sobrepico dañino.</p>
-          `,
-          buttonLabel: 'Cargar prueba de estrés (+25% tradicional)',
-          apply: (st, uiRef) => {
-            st.shock_pct = 25;
-            st.lt_sem = 2;
-            st.batch_u = 2;
-            st.pos_shared = false;
-            st.waveAnim = null;
-            st.playWeek = null;
-            if (uiRef) uiRef.flash('Shock +25% tradicional: estabiliza con POS + LT=1 + lote=1');
+          id: 'c17_estabilizar',
+          title: '¿Cómo calmar la cadena con poco dinero?',
+          story: '<p>Viene una promoción de <strong>15%</strong> y la entrega tarda <strong>4 semanas</strong>. Sin cambios, a la fábrica le pedirían hasta 278 cajas y puede hacer 170. Conectar un eslabón más a la venta real cuesta $300. Bajar la entrega a 3 semanas cuesta $400, a 2 cuesta $1,100 y a 1 cuesta $2,300. Hay <strong>$1,700 por semana</strong>.</p>',
+          setup: st => Object.assign(st, { shock_pct: 15, lt_sem: 4, batch_u: 1, waveAnim: null, playWeek: null, pos_shared: false, mejora: null, posN: null, posN: 1, b0: { posN: 1, lt_sem: 4 } }),
+          data: [['Pico hoy', '278 cajas'], ['La fábrica puede hacer', '170'], ['Presupuesto', '$1,700']],
+          control: [
+            { key: 'posN', label: 'Eslabones que ven la venta', min: 1, max: 4, step: 1, format: v => `${v} de 4` },
+            { key: 'lt_sem', label: 'Semanas de entrega', min: 1, max: 4, step: 1, format: v => `${v}` },
+          ],
+          predict: {
+            q: 'Con $1,700, ¿alcanza una sola de las dos mejoras para bajar el pico a 170?',
+            options: ['Sí, conectar a los cuatro eslabones', 'Ninguna de las dos alcanza sola', 'Sí, acortar la entrega'],
+            actual: 'Ninguna alcanza sola. Con los cuatro conectados el pico queda en 176; con $1,700 solo en la entrega se llega a 2 semanas y queda en 184.',
           },
-          challengeTitle: 'Reto 4 · Estabilidad ante shock ≥ +25%',
-          challengeText: 'Manteniendo un escalón fuerte de <strong><code>shock_pct ≥ +25%</code></strong>, logra estabilizar la fábrica en <strong><code>BWR ≤ 5.0×</code></strong>.',
-          check: st => {
-            const bw = computeBullwhip(st);
-            return bw.shockPct >= 25 && bw.bwr <= 5.0;
+          goal: 'Baja el pico de la fábrica a 170 cajas o menos sin gastar más de $1,700.',
+          trial: {
+            label: 'Probar el plan',
+            max: 5,
+            out: 'Reparte el dinero: ninguna de las dos mejoras alcanza sola.',
+            start: 'Elige las dos mejoras y mira el pico y el costo.',
+            run: st => { const p = pk(computeBullwhip(st)), c = cost4(st); return { p, c, hit: p <= 170 && c <= BUDGET }; },
+            ok: t => t.hit,
+            text: (t, st) => `${mixLine(at(st, t.v), t.v)} ${t.hit ? '' : t.p <= 170 ? 'La fábrica puede, pero no alcanza el dinero.' : t.c < BUDGET ? 'Todavía queda dinero para mejorar.' : 'El dinero se fue en lo que menos rinde.'}`,
+            live: st => mixLine(computeBullwhip(st), st),
+            after: (_st, uiRef) => startWaveSimulation(_st, uiRef || ui),
           },
-          feedback: st => {
-            const bw = computeBullwhip(st);
-            return `Shock = +${bw.shockPct}% (req. ≥ 25%) · POS=${bw.posShared ? 'ON' : 'OFF'} · LT=${bw.ltSem} · Lote=${bw.batchU} · BWR=${bw.bwr.toFixed(2)}× (meta ≤ 5.0×)`;
-          }
-        }
+          explain: {
+            q: '¿Por qué funciona mejor combinar las dos mejoras?',
+            options: [
+              { t: 'Gastar en dos cosas siempre rinde más', why: 'Conectar a los cuatro y bajar la entrega a 1 semana también son dos cosas, y cuesta $3,200. Mira qué cambia cada mejora.' },
+              { t: 'Cada una corrige una causa distinta', ok: true },
+              { t: 'Así la venta del cliente sube menos', why: 'La venta sube 15% en todas las pruebas. Mira qué cambia cada mejora en los pedidos.' },
+            ],
+            concept: '<p>Los datos evitan que cada eslabón infle un pedido ya inflado. El plazo corto reduce lo que cada uno agrega. El efecto se mide comparando cuánto varían los pedidos y la venta:</p><p class="cy-formula">BWR = Var(Q) / Var(D)</p><p>Var es la varianza (el promedio de las distancias al promedio, al cuadrado), Q los pedidos a la fábrica y D la venta. Con BWR = 1 los pedidos varían igual que la venta; con más de 1 hay efecto látigo.</p>',
+          },
+          apply: [
+            { q: 'La venta de una pasta tiene varianza 25 y los pedidos a su fábrica, 400. ¿Cuánto vale BWR?', unit: 'veces', answer: 16, tol: 0.3, hint: 'Divide la varianza de los pedidos entre la de la venta.', solution: '400 / 25 = 16 veces.' },
+            { q: 'La venta de un juguete tiene varianza 12 y los pedidos a su fábrica, 180. ¿Cuánto vale BWR?', unit: 'veces', answer: 15, tol: 0.3, hint: 'Divide la varianza de los pedidos entre la de la venta.', solution: '180 / 12 = 15 veces.' },
+            { q: 'La venta de una medicina tiene varianza 40 y los pedidos a su laboratorio, 100. ¿Cuánto vale BWR?', unit: 'veces', answer: 2.5, tol: 0.05, hint: 'Divide la varianza de los pedidos entre la de la venta.', solution: '100 / 40 = 2.5 veces.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c17_promocion', name: 'Cambio que llega al final', formula: 'cambio en la venta × aⁿ', note: 'a es cuánto agranda el cambio cada eslabón y n cuántos hay.' },
+            { id: 'c17_plazo_o_lote', name: 'Pedido de un eslabón', formula: 'V + (L + 1) × ΔF', note: 'V es lo que le pidieron, L el plazo y ΔF lo que subió su pronóstico.' },
+            { id: 'c17_compartir_venta', name: 'Pedido a la fábrica con la venta compartida', formula: 'V + n × (L + 1) × ΔF', note: 'V es la venta real y n los eslabones.' },
+            { id: 'c17_estabilizar', name: 'Razón de varianzas', formula: 'BWR = Var(Q) / Var(D)', note: 'Compara cuánto varían los pedidos a la fábrica y la venta.' },
+          ]);
+        }
         const bw = computeBullwhip(st);
         return `
           <div class="formula-box">
-            <div class="formula-big">Cota Chen–Drezner–Ryan–Simchi-Levi (2000)</div>
-            <div>Por eslabón con política Order-Up-To (<code>p = ${bw.pWin}</code> sem) y Lead Time <code>L = ${bw.ltSem} sem</code>:</div>
-            <div style="margin-top:4px;"><code>Var(Q) / Var(D) ≥ 1 + 2L/p + 2L²/p²</code> = <strong>${bw.chenSingle.toFixed(2)}×</strong> por etapa</div>
+            <div class="formula-big">Referencia de Chen, Drezner, Ryan y Simchi-Levi (2000)</div>
+            <div>Un eslabón, demanda aleatoria independiente, promedio de <code>p = ${bw.pWin}</code> semanas y <code>K = L + 1 = ${bw.ltSem + 1}</code> semanas por cubrir:</div>
+            <div style="margin-top:4px;"><code>Var(Q) / Var(D) = 1 + 2K/p + 2K²/p²</code> = <strong>${bw.chenSingle.toFixed(2)}×</strong> por etapa</div>
           </div>
           <div class="formula-vars">
             <div class="formula-var">
               <strong>1. Cascada multiplicativa vs. POS compartido:</strong><br>
               ${bw.posShared
-                ? `Con <strong>POS compartido</strong>, los 4 eslabones calculan <code>S = (L+1)·fc</code> con <code>D[t]</code> directo: cota ≈ <strong>${bw.chenSingle.toFixed(2)}×</strong>.`
-                : `Sin POS, cada etapa pronostica sobre el pedido anterior en 4 saltos: <code>(${bw.chenSingle.toFixed(2)})⁴ = ${bw.chenChain.toFixed(1)}×</code> de cota teórica.`
+                ? `Con <strong>POS compartido</strong>, los cambios se suman y la fábrica equivale a un eslabón con <code>4K = ${4 * (bw.ltSem + 1)}</code>: <strong>${bw.chenChain.toFixed(1)}×</strong>. Esta simulación usa una subida única, no demanda aleatoria, y por eso su razón es otra.`
+                : `Sin POS, cada etapa pronostica sobre el pedido anterior en 4 saltos: al menos <code>(${bw.chenSingle.toFixed(2)})⁴ = ${bw.chenChain.toFixed(1)}×</code>. Esta simulación usa una subida única, no demanda aleatoria, y por eso su razón es otra.`
               }
             </div>
             <div class="formula-var">
@@ -1265,6 +1448,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const bw = computeBullwhip(st);
         if (bw.bwr <= 4.2 && bw.posShared) {
           return `<strong>Cadena Lean sincronizada (BWR = ${bw.bwr.toFixed(2)}×):</strong> el bus POS comparte <code>D[t]</code> en línea, con <code>LT = ${bw.ltSem} sem</code>, <code>lote = ${bw.batchU} sem</code> y <strong>${bw.stockoutCount} quiebres</strong>; el pico en fábrica (${bw.maxQ4.toFixed(0)} u/sem) sigue de cerca al mercado (${bw.maxD.toFixed(0)} u/sem).`;
@@ -1275,105 +1459,86 @@
         return `<strong>Sin visibilidad POS (BWR = ${bw.bwr.toFixed(1)}×):</strong> un escalón de <code>+${bw.shockPct}%</code> (${bw.maxD.toFixed(0)} u/sem) escala en fábrica hasta <strong>${bw.maxQ4.toFixed(0)} u/sem</strong> (+${bw.overshootPct.toFixed(1)}% de sobrepico) con <strong>${bw.stockoutCount} quiebres</strong> de inventario.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => isGuided(st) ? buildStepChart(st) : buildLiveDiagrams(st),
 
       quiz: [
         {
-          id: 'q1_causas',
-          q: 'Según Lee, Padmanabhan y Whang (1997), ¿por qué un pequeño escalón estable en la demanda del cliente provoca enormes oscilaciones en los pedidos hacia la fábrica?',
-          options: [
-            'Porque cada eslabón solo observa los pedidos de su cliente inmediato y vuelve a pronosticar, sumando retrasos (LT) y consolidación de lotes.',
-            'Porque los clientes finales compran directamente en la fábrica sin pasar por minoristas.',
-            'Porque reducir el lead time aumenta cuadráticamente la varianza de los pedidos.'
-          ],
+          id: 'c17_q1_fabrica_sorprendida',
+          q: 'Una fábrica ve que sus pedidos suben 50% en un mes y piensa comprar otra máquina. ¿Qué debería revisar antes?',
+          options: ['Cuánto subió la venta en las tiendas', 'Cuánto cuesta la máquina más grande', 'Cuántos pedidos rechazó el mes pasado'],
           answer: 0,
-          explain: 'Cuando falta visibilidad de la demanda real, la actualización secuencial de pronósticos, el loteo periódico, los descuentos y el racionamiento amplifican cada perturbación aguas arriba.'
+          explain: 'El pedido que llega a la fábrica puede ser mucho mayor que la subida real de la venta. Si la venta subió 5%, la máquina quedaría sin uso cuando los pedidos bajen.',
         },
         {
-          id: 'q2_pos',
-          q: '¿Qué efecto inmediato produce compartir los datos de Punto de Venta (POS) desde el Minorista hasta la Fábrica?',
-          options: [
-            'Elimina por completo el tiempo de transporte físico entre bodegas.',
-            'Corta la amplificación multiplicativa de doble pronóstico entre eslabones, dejando a toda la cadena reaccionar a la demanda real D[t].',
-            'Duplica el tamaño óptimo de lote para aprovechar el bus de datos.'
-          ],
-          answer: 1,
-          explain: 'El POS compartido sincroniza la información de demanda en toda la cadena, evitando que E2, E3 y E4 pronostiquen sobre pronósticos ajenos; aunque los lotes y el lead time aún pueden generar pulsos.'
+          id: 'c17_q2_datos_y_plazo',
+          q: 'Una cadena comparte la venta diaria con todos sus eslabones, pero cada entrega tarda 6 semanas. ¿Qué pedidos verá la fábrica?',
+          options: ['Pedidos iguales a la venta de cada semana', 'Pedidos fijos, sin relación con la venta', 'Pedidos que varían más que la venta'],
+          answer: 2,
+          explain: 'Compartir la venta evita que los cambios se multipliquen, pero cada eslabón sigue corrigiendo 7 semanas de una vez cuando cambia su pronóstico.',
         },
         {
-          id: 'q3_chen',
-          q: 'En la cota de Chen–Drezner–Ryan–Simchi-Levi, Var(Q)/Var(D) ≥ 1 + 2L/p + 2L²/p², ¿qué ocurre al duplicar el Lead Time (L)?',
-          options: [
-            'La varianza disminuye porque la cadena tiene más semanas para promediar.',
-            'El término cuadrático L² dispara la cota mínima de amplificación mucho más rápido que un aumento lineal.',
-            'Solo afecta al Minorista y nunca alcanza a la Fábrica.'
-          ],
+          id: 'c17_q3_dos_proveedores',
+          q: 'Dos proveedores venden lo mismo al mismo precio. Uno entrega en 1 semana y otro en 4. ¿Con cuál variarán menos tus pedidos?',
+          options: ['Con el de 4 semanas, da tiempo a planear', 'Con el de 1 semana, hay menos que cubrir', 'Con los dos igual, la venta es la misma'],
           answer: 1,
-          explain: 'Al aparecer L² en la cota, reducir el Lead Time tiene un impacto no lineal enorme: acortar L comprime drásticamente la necesidad de inflar pedidos de seguridad.'
-        }
+          explain: 'Si el pronóstico sube 10, con 1 semana pides 2 × 10 = 20 de más; con 4 semanas pides 5 × 10 = 50 de más.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'E1 Minorista y Punto de Venta (POS)',
-          role: 'Recibe la demanda real D[t] del cliente en caja (+shock_pct%) y genera la primera señal de reposición.',
-          focus: (st, uiRef) => {
-            const bw = computeBullwhip(st);
-            uiRef.camTo(62, 34);
-            uiRef.flash(`E1 Minorista: BWR = ${bw.ratios[1].toFixed(2)}× · Shock cliente +${bw.shockPct}%`);
-          }
+          name: 'Cliente y tienda',
+          role: 'El cliente compra en la caja de la tienda. Es la única venta real de toda la cadena.',
+          focus: (st, uiRef) => { const v = viewBw(st); uiRef.camTo(62, 34); uiRef.flash(`La venta sube ${v.guided ? v.shownShock : v.shockPct}% en la semana 5`); }
         },
         {
           badge: '02',
-          name: 'E2 Mayorista y E3 Distribuidor',
-          role: 'Eslabones intermedios que multiplican las olas por doble pronóstico cuando el bus POS está cortado.',
-          focus: (st, uiRef) => {
-            const bw = computeBullwhip(st);
-            uiRef.camTo(45, 35);
-            uiRef.flash(`Intermedios: E2=${bw.ratios[2].toFixed(1)}× → E3=${bw.ratios[3].toFixed(1)}×`);
-          }
+          name: 'Mayorista y distribuidor',
+          role: 'Reciben pedidos de un lado y piden al otro. Sin conexión de datos, solo ven el pedido que les llega.',
+          focus: (st, uiRef) => { const v = viewBw(st); uiRef.camTo(45, 35); uiRef.flash(v.hidden ? 'Las torres suben al hacer una prueba' : `Pedido más alto: mayorista ${Math.round(v.peaks[2])}, distribuidor ${Math.round(v.peaks[3])}`); }
         },
         {
           badge: '03',
-          name: 'E4 Fábrica y torres volumétricas',
-          role: 'Su torre acristalada escala proporcionalmente a Var(Q₄)/Var(D), volviéndose roja ante sobrepicos extremos.',
-          focus: (st, uiRef) => {
-            const bw = computeBullwhip(st);
-            uiRef.camTo(28, 34);
-            uiRef.flash(`E4 Fábrica: BWR = ${bw.bwr.toFixed(1)}× · Pico ${bw.maxQ4.toFixed(0)} u/sem`);
-          }
+          name: 'Fábrica y torres',
+          role: 'La altura de cada torre crece con los pedidos: cuanto más varían o más alto es el pico, más sube.',
+          focus: (st, uiRef) => { const v = viewBw(st); uiRef.camTo(28, 34); uiRef.flash(v.hidden ? 'Las torres suben al hacer una prueba' : `Pedido más alto a la fábrica: ${Math.round(v.maxQ4)} cajas`); }
         },
         {
           badge: '04',
-          name: 'Bus aéreo de datos POS',
-          role: 'Canal superior verde que lleva la lectura directa D[t] desde el Minorista a los 4 eslabones sin retardo cascada.',
-          focus: (st, uiRef) => {
-            const bw = computeBullwhip(st);
-            uiRef.camTo(195, 36);
-            uiRef.flash(`Bus POS: ${bw.posShared ? 'ACTIVO (visibilidad total)' : 'CORTADO (información local)'}`);
-          }
+          name: 'Línea de datos de venta',
+          role: 'El conducto de arriba lleva la venta de la caja. En verde, el eslabón la recibe; cortado, no.',
+          focus: (st, uiRef) => { const v = viewBw(st); uiRef.camTo(195, 36); uiRef.flash(v.posN === 1 ? 'Solo la tienda ve la venta real' : `${v.posN} eslabones ven la venta real`); }
         },
         {
           badge: '05',
-          name: 'Internos: buffers LT y lotes (Rayos X)',
-          role: 'Expone celdas de retraso LT, tarimas acumuladas por loteo, pistones de varianza y válvulas de pronóstico.',
-          focus: (st, uiRef) => {
-            const bw = computeBullwhip(st);
-            uiRef.camTo(45, 36);
-            uiRef.setXR(true);
-            uiRef.flash(`Rayos X: buffers LT=${bw.ltSem} sem · lotes=${bw.batchU} sem · válvulas POS`);
-          }
+          name: 'Entrega y camiones por dentro',
+          role: 'Con Rayos X se ven, dentro de cada nave, las semanas de entrega y los pedidos que esperan camión.',
+          focus: (st, uiRef) => { const v = viewBw(st); uiRef.camTo(45, 36); uiRef.setXR(true); uiRef.flash(`Rayos X: entrega de ${v.ltSem} semanas, camión lleno cada ${v.batchU}`); }
         }
       ]
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    function guidedLabels(st) {
+      const v = viewBw(st);
+      const wk = activeWeekIdx(st, v), play = st.playWeek != null;
+      const top = i => 20 + towerH(v, i, wk, play) * 0.6;
+      return [
+        { at: [24, 37, top(1)], text: 'TIENDA', on: false },
+        { at: [42, 16, 54], text: 'DATOS DE VENTA', on: false },
+        { at: [58, 37, top(2)], text: 'MAYORISTA', on: false },
+        { at: [92, 37, top(3)], text: 'DISTRIBUIDOR', on: false },
+        { at: [126, 37, top(4)], text: 'FÁBRICA', on: false },
+      ];
+    }
+
     const sceneWithXR = xrWrap(makeBullwhipScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: BW_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const bw = computeBullwhip(st);
         const wk = activeWeekIdx(st, bw);
         const isPlay = st.playWeek != null;
@@ -1387,6 +1552,7 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const bw = computeBullwhip(st);
         const wk = activeWeekIdx(st, bw);
         const isPlay = st.playWeek != null;
@@ -1408,7 +1574,7 @@
       mountEl: '#cf-mount',
       fig: '17',
       turn: 'full',
-      title: 'Cadena de 4 Eslabones, Bus POS y Torres de Variabilidad',
+      title: 'Del cliente a la fábrica en cuatro eslabones',
       credit: false,
       palette: 'tomato',
       size: [BW_W, BW_D, BW_H],
@@ -1417,11 +1583,19 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const bw = computeBullwhip(st);
         return `Shock=+${bw.shockPct}% · LT=${bw.ltSem}s · Lote=${bw.batchU}s · POS=${bw.posShared ? 'ON' : 'OFF'} · BWR=${bw.bwr.toFixed(2)}× · Pico Fábrica=${bw.maxQ4.toFixed(0)} u/sem`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const b = viewBw(st), v = st.cy.reveal ? st : st.cy.last ? st.cy.last.v : null;
+          const peak = { label: 'Pico de la fábrica', value: b.hidden ? '—' : `${pk(b)}` };
+          if (b.step === 1) return [peak, { label: 'Baja', value: v ? `${BASE2 - pk(b)}` : '—', small: true }];
+          if (b.step === 3) return [peak, { label: 'Costo por semana', value: v ? `$${thou(cost4(v))}` : '—', small: true }];
+          return [peak, { label: 'Pico del cliente', value: b.hidden ? '—' : `${Math.round(b.maxD)}`, small: true }];
+        }
         const bw = computeBullwhip(st);
         const bwrStr = bw.bwr >= 100 ? bw.bwr.toFixed(0) : bw.bwr.toFixed(bw.bwr < 10 ? 2 : 1);
         return [
@@ -1508,9 +1682,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: al fondo de cada nave, una celda por semana de entrega; al frente, un bloque por semana entre camiones.';
       const bw = computeBullwhip(st);
       return `Rayos X activo: buffers LT (${bw.ltSem} sem), lotes consolidados (${bw.batchU} sem), válvulas de pronóstico y bus POS (${bw.posShared ? 'compartido' : 'cortado'}).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.8, side: 0.08 });
 
     if (window.__lab) window.__lab.sync();
   })();

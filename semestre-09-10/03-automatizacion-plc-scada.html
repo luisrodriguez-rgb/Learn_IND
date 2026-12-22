@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Automatización Industrial: PLC, Sensores y SCADA — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .scada-extra-head {
       display: flex;
@@ -102,6 +103,10 @@
         border-bottom: 1px solid var(--rule);
       }
     }
+    .sc-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ink); }
+    .sc-table th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 4px 8px 6px 0; }
+    .sc-table td { padding: 7px 8px 7px 0; border-top: 1px solid var(--rule); }
+    .sc-table tr.now td { font-weight: 700; }
   </style>
 </head>
 <body>
@@ -109,6 +114,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -157,28 +163,50 @@
     const clampNum = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
     const snapStep = (val, step, lo, hi) => clampNum(Math.round(Number(val) / step) * step, lo, hi);
 
+    const VALVE_MS = 40;        // la válvula de aire tarda 40 ms en mover el pistón
+    const WINDOW_FRAC = 0.28;   // la pieza está frente al pistón 28% del tiempo entre piezas
+    const GAIN_OK = 2;          // $ por pieza buena
+    const COST_ESCAPE = 12;     // $ por defecto que llega al cliente
+
+    /* Conexiones del botón de paro */
+    const PAROS = {
+      na: { name: 'Contacto abierto', idle: 'No pasa' },
+      na2: { name: 'Dos botones abiertos', idle: 'No pasa' },
+      nc: { name: 'Contacto cerrado', idle: 'Sí pasa' },
+    };
+
     function computeScada(st) {
       const velPpm = st.vel_ppm != null ? snapStep(st.vel_ppm, 10, 20, 120) : 60;
       const scanMs = st.scan_ms != null ? snapStep(st.scan_ms, 10, 10, 200) : 140;
       const defPct = st.def_pct != null ? snapStep(st.def_pct, 2, 2, 24) : 10;
-      const eStop = !!st.e_stop;
+      const pressed = !!st.e_stop;
+      const cableCut = !!st.cable_roto;
+      const paro = PAROS[st.paro] ? st.paro : 'nc';
+      // Cerrado: la banda se detiene si deja de llegar corriente (botón o cable roto).
+      // Abierto: solo se detiene si la corriente llega al presionar, y con el cable roto no llega.
+      const eStop = paro === 'nc' ? pressed || cableCut : pressed && !cableCut;
       const sampleType = (st.sample_type === 'metal_err' || st.sample_type === 'altura_err')
         ? st.sample_type
         : 'ok';
 
       const tPieceMs = 60000 / velPpm;
-      const tWindowMs = 0.28 * tPieceMs;
-      const tRespMs = 2 * scanMs + 40;
+      const tWindowMs = WINDOW_FRAC * tPieceMs;
+      // El PLC lee al empezar cada ciclo y actúa al terminarlo. La pieza llega en cualquier
+      // instante del ciclo, así que espera la próxima lectura entre 0 y un ciclo completo.
+      const fastMs = scanMs + VALVE_MS;       // sin espera
+      const tRespMs = 2 * scanMs + VALVE_MS;  // peor caso: espera un ciclo completo
       const marginMs = tWindowMs - tRespMs;
-      const captureEff = eStop
-        ? 0
-        : (marginMs >= 0 ? 100 : 0);
-      const escapedPct = eStop
-        ? 0
-        : (defPct / 100) * (1 - captureEff / 100) * 100;
-      const goodRatePpm = eStop
-        ? 0
-        : velPpm * (1 - defPct / 100);
+      const capture = clampNum((tWindowMs - fastMs) / scanMs, 0, 1);
+      const captureEff = eStop ? 0 : capture * 100;
+      const escapedPct = eStop ? 0 : defPct * (1 - capture);
+      const goodRatePpm = eStop ? 0 : velPpm * (1 - defPct / 100);
+      const escapedPpm = eStop ? 0 : velPpm * escapedPct / 100;
+      const profit = goodRatePpm * GAIN_OK - escapedPpm * COST_ESCAPE;
+
+      // Pieza de prueba: `llega` = ms desde la última lectura; si no, fracción de ciclo que espera
+      const waitMs = st.llega != null ? scanMs - st.llega : scanMs * (st.fase != null ? st.fase : 1);
+      const pieceMs = waitMs + fastMs;
+      const hit = pieceMs <= tWindowMs + 1e-6;
 
       const i00 = !eStop;
       const i01 = sampleType === 'metal_err';
@@ -186,21 +214,30 @@
       const i03 = !eStop;
       const q00 = i03;
       const q01Logic = i03 && i00 && (i01 || i02);
-      const q01 = q01Logic && (marginMs >= 0);
+      const q01 = q01Logic && hit;
 
       return {
         velPpm,
         scanMs,
         defPct,
         eStop,
+        pressed,
+        cableCut,
+        paro,
         sampleType,
         tPieceMs,
         tWindowMs,
+        fastMs,
         tRespMs,
         marginMs,
         captureEff,
         escapedPct,
+        escapedPpm,
         goodRatePpm,
+        profit,
+        waitMs,
+        pieceMs,
+        hit,
         i00,
         i01,
         i02,
@@ -211,10 +248,32 @@
       };
     }
 
+    /* Ciclo guiado (shared/lab-cycle.js): hasta resolver el experimento, la celda muestra
+       la última prueba. Solo los rótulos de la decisión siguen el control. */
+    const { guided: isGuided } = LabCycle;
+    const PRUEBA_PARO = { e_stop: true, cable_roto: true };
+    const nextPhase = p => ((p != null ? p : 1) + 0.618) % 1;
+    function viewSc(st) {
+      const now = computeScada(st);
+      if (!isGuided(st)) return { ...now, velShow: now.velPpm, scanShow: now.scanMs };
+      const { step, last, reveal } = st.cy;
+      const blank = !last && !reveal;
+      const sc = computeScada({ ...st, ...(reveal || !last ? {} : last.v), ...(step === 3 && !blank ? PRUEBA_PARO : {}) });
+      const good = [sc.hit, sc.marginMs >= -1e-6, sc.marginMs >= -1e-6, sc.eStop][step];
+      return { ...sc, g: true, step, blank, good, velShow: now.velPpm, scanShow: now.scanMs };
+    }
+    // Aviso de la baliza y del monitor: 'off' (sin probar), 'ok', 'warn' o 'stop'
+    const alertOf = sc => (sc.blank ? 'off' : sc.eStop ? 'stop' : sc.g ? (sc.good ? 'ok' : 'warn') : sc.marginMs >= 0 ? 'ok' : 'warn');
+    const screenTxt = sc => (sc.blank ? 'LISTO'
+      : sc.eStop ? 'DETENIDA'
+        : sc.g && sc.step === 0 ? (sc.hit ? 'DESVIADA' : 'SE ESCAPÓ')
+          : sc.g && sc.step === 3 ? 'EN MARCHA'
+            : `ATRAPA ${sc.captureEff.toFixed(0)}%`);
+
     function sampleLabel(sampleType) {
-      if (sampleType === 'metal_err') return 'Falla metálica (I0.1)';
-      if (sampleType === 'altura_err') return 'Altura fuera tol. (I0.2)';
-      return 'Pieza conforme (OK)';
+      if (sampleType === 'metal_err') return 'Defecto de metal (I0.1)';
+      if (sampleType === 'altura_err') return 'Defecto de altura (I0.2)';
+      return 'Pieza buena';
     }
 
     /* ---------- Animación finita (~3.2 s) de ráfaga de piezas ---------- */
@@ -222,14 +281,15 @@
     function startBurstSim(st, uiRef) {
       if (!uiRef) return;
       const myId = ++burstAnimId;
-      const sc0 = computeScada(st);
+      const sc0 = viewSc(st);
+      if (sc0.eStop) return;
       const dur = (typeof navigator !== 'undefined' && navigator.webdriver)
         ? 1.5
         : clampNum(240 / sc0.velPpm, 1.4, 4.2);
       st.burstActive = true;
       st.burstT = 0;
       uiRef.animate(dt => {
-        if (myId !== burstAnimId || !st.burstActive || st.e_stop) {
+        if (myId !== burstAnimId || !st.burstActive || viewSc(st).eStop) {
           st.burstActive = false;
           st.burstT = 0;
           return false;
@@ -247,8 +307,9 @@
     /* Evaluación de estado dinámico de banda, sensores y pistón durante ráfaga o prueba */
     function getDynState(st, sc) {
       if (!st.burstActive) {
-        const pistonFired = !sc.eStop && sc.sampleType !== 'ok' && sc.q01;
-        const missedStatic = !sc.eStop && sc.sampleType !== 'ok' && !sc.q01;
+        const pistonFired = !(sc.g && sc.blank) && !sc.eStop && sc.sampleType !== 'ok' && sc.q01;
+        const waiting = sc.g && sc.blank; // sin probar: la pieza espera bajo los sensores
+        const missedStatic = !waiting && !sc.eStop && sc.sampleType !== 'ok' && !sc.q01;
         return {
           inBurst: false,
           burstT: 0,
@@ -256,7 +317,7 @@
           i00Lit: sc.i00,
           i01Lit: sc.i01,
           i02Lit: sc.i02,
-          q01Lit: sc.q01,
+          q01Lit: pistonFired,
           pistonExt: pistonFired ? 0.88 : 0,
           missedDef: missedStatic,
           pieces: [
@@ -272,7 +333,7 @@
       }
 
       const bt = clampNum(st.burstT || 0, 0, 1);
-      const nDef = Math.max(1, Math.min(4, Math.round(6 * sc.defPct / 100)));
+      const nDef = sc.g ? (sc.step === 3 ? 1 : 3) : Math.max(2, Math.min(4, Math.round(6 * sc.defPct / 100)));
       const defSlots = new Set();
       for (let dIdx = 0; dIdx < nDef; dIdx++) {
         defSlots.add(Math.min(5, Math.floor(((dIdx + 0.5) * 6) / nDef)));
@@ -280,11 +341,15 @@
       let defSeen = 0;
       const defs = Array.from({ length: 6 }, (_, i) => {
         let kind = 'ok';
+        let hit = false;
         if (defSlots.has(i)) {
           kind = (defSeen % 2 === 0) ? 'metal_err' : 'altura_err';
+          // Cada pieza llega en un momento distinto del ciclo del PLC
+          const phase = (0.93 + defSeen * 0.618) % 1;
+          hit = sc.g && sc.step === 0 ? sc.hit : phase * sc.scanMs + sc.fastMs <= sc.tWindowMs;
           defSeen++;
         }
-        return { id: `b${i}`, kind, off: i * 0.14 };
+        return { id: `b${i}`, kind, hit, off: i * 0.14 };
       });
       const travelSpan = 0.28;
       const pieces = [];
@@ -313,7 +378,7 @@
         // Zona desviador (x >= 63, uDiv ≈ 0.59)
         const uDiv = (66 - 14) / 88; // ~0.591
         if (item.kind !== 'ok') {
-          if (sc.marginMs >= 0) {
+          if (item.hit) {
             if (uc >= uDiv - 0.03 && uc <= uDiv + 0.16) {
               const pPhase = clampNum((uc - (uDiv - 0.03)) / 0.19, 0, 1);
               const pulse = Math.sin(pPhase * Math.PI);
@@ -328,7 +393,7 @@
             }
           } else {
             if (uc >= 0.85) missedArrived = true;
-            // Desborde de tiempo de escaneo: el pistón reacciona tarde cuando la pieza ya pasó!
+            // El pistón sale tarde, cuando la pieza ya pasó
             if (uc >= uDiv + 0.11 && uc <= uDiv + 0.25) {
               const latePhase = clampNum((uc - (uDiv + 0.11)) / 0.14, 0, 1);
               pistonExt = Math.max(pistonExt, 0.35 * Math.sin(latePhase * Math.PI));
@@ -458,7 +523,7 @@
       }
 
       // Placa lateral de estado del motor Q0.0 (en +y y -y según visibilidad)
-      const q00Txt = `BANDA ${sc.velPpm} PPM`;
+      const q00Txt = `BANDA ${sc.velShow}/MIN`;
       const q00Col = sc.q00 ? '#8af0ae' : '#ff9b8f';
       if (vis([0, 1, 0])) {
         s += shape([[21, y1 + 0.14, 14.3], [40, y1 + 0.14, 14.3], [40, y1 + 0.14, 17.2], [21, y1 + 0.14, 17.2]], '#1d2a26', 0.75);
@@ -660,7 +725,7 @@
       // Apilado de piezas conformes
       s += box(107.5, 49.5, 12.2, 113.0, 54.5, 15.8, M_GOOD, toneI, 0.8);
       s += box(114.2, 49.5, 12.2, 119.5, 54.5, 15.8, M_GOOD, toneI, 0.8);
-      // Si hay fuga (marginMs < 0 y defecto), mostrar una pieza roja escapada en bandeja de salida!
+      // Si el defecto se escapa, la bandeja de salida muestra una pieza roja
       if (dyn.missedDef && !sc.eStop) {
         s += box(110.5, 55.2, 12.2, 116.5, 59.5, 16.0, M_ALERT, toneI, 0.85);
       } else {
@@ -769,7 +834,7 @@
           // Seccionador rotativo principal (x=42..47, z=21..27) y manija
           det += shape([[41.5, y1 + 0.14, 21.5], [47.5, y1 + 0.14, 21.5], [47.5, y1 + 0.14, 27.5], [41.5, y1 + 0.14, 27.5]], DARK.l, 0.8);
           det += line([[44.5, y1 + 0.25, 22.8], [44.5, y1 + 0.25, 26.2]], 1.4).replace(INK, '#f4b829');
-          det += txY(34, y1 + 0.25, 11.0, sc.eStop ? 'BLOQUEO NC' : `SCAN ${sc.scanMs}ms`, 2.0, sc.eStop ? '#ff9b8f' : '#f4b829', 800);
+          det += txY(34, y1 + 0.25, 11.0, sc.eStop ? 'DETENIDA' : `CICLO ${sc.scanShow}ms`, 2.0, sc.eStop ? '#ff9b8f' : '#f4b829', 800);
         }
         if (vis([0, -1, 0])) {
           // Parte trasera: rejillas de ventilación reales
@@ -808,11 +873,11 @@
       // Caja amarilla de seguridad
       s += box(bx0, by0, bz0, bx1, by1, bz1, M_AMBER, toneI, 0.95);
       // Hongo rojo E-STOP (presionado hacia adentro si sc.eStop)
-      const capY = sc.eStop ? 33.7 : 35.1;
+      const capY = sc.pressed ? 33.7 : 35.1;
       s += rod([27.5, by1, 25.2], [27.5, capY - 1.0, 25.2], 1.25, M_STEEL, toneI, 0.7, 1.25, 12);
       s += rod([27.5, capY - 1.0, 25.2], [27.5, capY, 25.2], 2.9, M_ALERT, toneI, 0.95, 2.9, 16);
       if (vis([0, 1, 0])) {
-        s += txY(27.5, by1 + 0.14, 20.4, 'E-STOP', 1.65, INK, 800);
+        s += txY(27.5, by1 + 0.14, 20.4, 'PARO', 1.8, INK, 800);
       }
       return act('estop', s);
     }
@@ -821,8 +886,8 @@
     function renderBeaconTower(sc) {
       let s = '';
       s += cyl(34, 21.5, 56, 59.0, 1.1, M_STEEL, toneI, 0.8, 12);
-      const colG = (!sc.eStop && sc.marginMs >= 0) ? M_GOOD : { l: '#4e6b58', m: '#3c5444', d: '#28382d' };
-      const colA = (!sc.eStop && sc.marginMs < 0) ? M_AMBER : { l: '#7a6845', m: '#5d4f34', d: '#3d3322' };
+      const colG = alertOf(sc) === 'ok' ? M_GOOD : { l: '#4e6b58', m: '#3c5444', d: '#28382d' };
+      const colA = alertOf(sc) === 'warn' ? M_AMBER : { l: '#7a6845', m: '#5d4f34', d: '#3d3322' };
       const colR = sc.eStop ? M_ALERT : { l: '#784642', m: '#5b3532', d: '#3d2321' };
       if (sc.eStop) {
         const [bx, by] = P(34, 21.5, 65.5);
@@ -886,17 +951,18 @@
       if (vis([0, 1, 0])) {
         const sx0 = 83.8, sx1 = 112.2, sz0 = 32.8, sz1 = 47.2, sy = my1 + 0.14;
         s += shape([[sx0, sy, sz0], [sx1, sy, sz0], [sx1, sy, sz1], [sx0, sy, sz1]], M_SCREEN.m, 0.9);
-        const stTxt = sc.eStop ? 'E-STOP' : (sc.marginMs >= 0 ? 'RUN OK' : 'FUGA !');
-        const stCol = sc.eStop ? '#ff8b80' : (sc.marginMs >= 0 ? '#8af0ae' : '#f4b829');
-        s += txY(98, sy + 0.12, 43.2, stTxt, 2.7, stCol, 800);
+        const stTxt = screenTxt(sc);
+        const stCol = { off: '#fbfaf3', stop: '#ff8b80', ok: '#8af0ae', warn: '#f4b829' }[alertOf(sc)];
+        const showCap = !sc.blank && !(sc.g && (sc.step === 0 || sc.step === 3));
+        s += txY(98, sy + 0.12, 43.2, stTxt, stTxt.length > 8 ? 2.4 : 2.7, stCol, 800);
 
         // Barra gráfica de eficiencia de captura dentro de la pantalla SCADA
-        const barW = 22.0 * (sc.captureEff / 100);
+        const barW = showCap ? 22.0 * (sc.captureEff / 100) : 0;
         s += shape([[87, sy + 0.1, 38.6], [109, sy + 0.1, 38.6], [109, sy + 0.1, 41.0], [87, sy + 0.1, 41.0]], '#2d4039', 0.6);
         if (barW > 0.3) {
           s += shape([[87, sy + 0.16, 38.7], [87 + barW, sy + 0.16, 38.7], [87 + barW, sy + 0.16, 40.9], [87, sy + 0.16, 40.9]], stCol, 0.4);
         }
-        s += txY(98, sy + 0.12, 34.4, `CAP ${sc.captureEff.toFixed(0)}%  ${sc.tRespMs}ms`, 1.75, '#fbfaf3', 700);
+        s += txY(98, sy + 0.12, 34.4, sc.cableCut && !sc.blank ? 'CABLE ROTO' : `CICLO ${sc.scanShow} ms`, 1.75, '#fbfaf3', 700);
       }
 
       // Parte trasera del monitor (y = 18) con aletas de refrigeración y puerto
@@ -929,7 +995,7 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeScadaScene(st, palMat) {
       const kXr = ease(st.xr || 0);
-      const sc = computeScada(st);
+      const sc = viewSc(st);
       const dyn = getDynState(st, sc);
 
       let s = '';
@@ -985,7 +1051,7 @@
         // Cableado de sensores PLC (y=31.2) -> Arco Sensores (y=41.8)
         {
           box: [[43.0, 31.2, 4], [47.0, 41.8, 7.0]],
-          svg: renderBusSegment(43.0, 31.2, 47.0, 41.8, M_AMBER, 'I/O 24V', kXr, !sc.eStop),
+          svg: renderBusSegment(43.0, 31.2, 47.0, 41.8, M_AMBER, '24 V', kXr, !sc.eStop),
         },
         // Cableado actuador Q0.1: esquina x=52.2..60.8, y=34..38 -> Desviador
         {
@@ -1086,6 +1152,10 @@
       scan_ms: 140,
       def_pct: 10,
       e_stop: false,
+      cable_roto: false,
+      paro: 'nc',
+      llega: null,
+      fase: 1,
       sample_type: 'ok',
       burstActive: false,
       burstT: 0,
@@ -1096,7 +1166,7 @@
     /* ---------- Diagramas SVG Duales Vivos (viewBox="0 0 740 248") ---------- */
     function buildLiveDiagrams(st) {
       const sc = computeScada(st);
-      const dyn = getDynState(st, sc);
+      const dyn = getDynState(st, viewSc(st));
 
       const c24V = '#24573e';
       const cOff = '#a8a092';
@@ -1108,7 +1178,7 @@
       const wOrTop = (sc.i03 && sc.i00 && sc.i01) ? c24V : cOff;
       const wOrBot = (sc.i03 && sc.i00 && sc.i02) ? c24V : cOff;
       const wOrOut = (sc.i03 && sc.i00 && (sc.i01 || sc.i02)) ? c24V : cOff;
-      const wQ01 = sc.q01 ? c24V : ((sc.i01 || sc.i02) && !sc.eStop && sc.marginMs < 0 ? cAlert : cOff);
+      const wQ01 = sc.q01 ? c24V : (sc.q01Logic && !sc.hit ? cAlert : cOff);
 
       const drawContact = (cx, cy, label, isClosed, isNC = false) => {
         const strokeCol = isNC ? (isClosed ? c24V : cAlert) : (isClosed ? c24V : '#6c6558');
@@ -1138,44 +1208,33 @@
       const barMaxW = 316;
       const scaleMs = Math.max(sc.tWindowMs, sc.tRespMs, 420) * 1.12;
       const wWin = clampNum((sc.tWindowMs / scaleMs) * barMaxW, 18, barMaxW);
-      const wScan1 = (sc.scanMs / scaleMs) * barMaxW;
-      const wScan2 = (sc.scanMs / scaleMs) * barMaxW;
-      const wValve = (40 / scaleMs) * barMaxW;
-      const wResp = wScan1 + wScan2 + wValve;
+      const wScan = (sc.scanMs / scaleMs) * barMaxW; // un ciclo
+      const wValve = (VALVE_MS / scaleMs) * barMaxW;
+      const xWait = barX0 + wScan + wValve;          // desde aquí, la espera: entre 0 y un ciclo
+      const wCatch = clampNum(barX0 + (sc.tWindowMs / scaleMs) * barMaxW - xWait, 0, wScan);
       const xWinEnd = barX0 + wWin;
 
-      const respOk = sc.marginMs >= 0 && !sc.eStop;
-      const scanFill = respOk ? '#4eb37c' : '#d6453a';
-      const scanLight = respOk ? '#93d3b0' : '#f18c7e';
-      const valveFill = respOk ? '#3b74b8' : '#8c2a19';
-
-      const statusBannerBg = sc.eStop ? '#f6e7e2' : (sc.marginMs >= 0 ? '#e7efe9' : '#f6e7e2');
-      const statusBannerInk = sc.eStop ? '#8c2a19' : (sc.marginMs >= 0 ? '#24573e' : '#8c2a19');
+      const allOk = sc.marginMs >= 0;
+      const statusBannerBg = !sc.eStop && allOk ? '#e7efe9' : '#f6e7e2';
+      const statusBannerInk = !sc.eStop && allOk ? '#24573e' : '#8c2a19';
       const statusBannerTxt = sc.eStop
-        ? 'E-STOP ACTIVO · LÍNEA DETENIDA (Q0.0 = OFF, Q0.1 = OFF)'
-        : (sc.marginMs >= 0
-          ? `SIN ESCAPES · MARGEN +${Math.round(sc.marginMs)} ms (CAPTURA 100%)`
-          : `FUGA DE PIEZAS · DESBORDE ${Math.abs(Math.round(sc.marginMs))} ms (${sc.escapedPct.toFixed(2)}% ESCAPE)`);
-
-      const badgeText = sc.eStop
-        ? 'Paro E-STOP NC activo · Q0.0=0 · Q0.1=0'
-        : (sc.marginMs >= 0
-          ? `Sin escapes ✓ · Latencia ${sc.tRespMs} ms ≤ Ventana ${sc.tWindowMs.toFixed(0)} ms`
-          : `Fuga activa · ${sc.tRespMs} ms > ${sc.tWindowMs.toFixed(0)} ms (${sc.escapedPct.toFixed(2)}% escape)`);
-      const badgeCls = (!sc.eStop && sc.marginMs >= 0) ? 'scada-extra-badge' : 'scada-extra-badge warn';
+        ? (sc.cableCut ? 'BANDA DETENIDA: CABLE DEL PARO ROTO' : 'BANDA DETENIDA: BOTÓN DE PARO')
+        : `ATRAPA ${sc.captureEff.toFixed(0)}% DE LOS DEFECTOS`;
+      const badgeText = sc.eStop ? 'Banda detenida' : `Atrapa ${sc.captureEff.toFixed(0)}% · se escapa ${sc.escapedPct.toFixed(1)}% de las piezas`;
+      const badgeCls = !sc.eStop && allOk ? 'scada-extra-badge' : 'scada-extra-badge warn';
 
       return `
         <div class="scada-extra-head">
-          <span class="scada-extra-title">Lógica <span style="text-transform:none">Ladder I/O</span> &amp; Cronograma Tiempo Real (<span style="text-transform:none">2·Scan + 40 ms vs. T_win</span>)</span>
+          <span class="scada-extra-title">Programa del PLC y tiempos de respuesta</span>
           <span class="${badgeCls}">${badgeText}</span>
         </div>
 
-        <svg class="scada-svg" viewBox="0 0 740 248" role="img" aria-label="Diagrama Ladder IEC 61131-3 en vivo a la izquierda y cronograma de latencia PLC versus ventana de expulsión a la derecha">
+        <svg class="scada-svg" viewBox="0 0 740 248" role="img" aria-label="Diagrama Ladder IEC 61131-3 en vivo a la izquierda y tiempo de respuesta frente al tiempo disponible a la derecha">
 
           <!-- PANEL IZQUIERDO: Diagrama Ladder + Ciclo PLC (x: 10..360) -->
           <rect x="10" y="8" width="350" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="#231e16">DIAGRAMA LADDER EN VIVO (I/O)</text>
-          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="600" fill="#6c6558">Pieza prueba: ${sampleLabel(sc.sampleType)} · ${dyn.inBurst ? 'RÁFAGA' : 'TEST'}</text>
+          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="#231e16">PROGRAMA DEL PLC (LADDER)</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="600" fill="#6c6558">Bajo los sensores: ${sampleLabel(sc.sampleType)}</text>
 
           <!-- Rieles L1 (+24V) y 0V -->
           <text x="24" y="47" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#24573e">+24V</text>
@@ -1187,7 +1246,7 @@
           <line x1="24" y1="68" x2="78" y2="68" stroke="${c24V}" stroke-width="2.0"/>
           <line x1="78" y1="68" x2="344" y2="68" stroke="${wRung1Mid}" stroke-width="2.0" ${sc.i03 ? '' : 'stroke-dasharray="4 3"'}/>
           ${drawContact(78, 68, 'I0.3 NC', sc.i03, true)}
-          <text x="190" y="62" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="${wRung1Mid}">Peldaño 1 · Arranque seguro banda</text>
+          <text x="190" y="62" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="${wRung1Mid}">Peldaño 1 · Banda</text>
           ${drawCoil(304, 68, 'Q0.0', sc.q00 ? 'MOTOR ON' : 'OFF', sc.q00, sc.eStop)}
 
           <!-- PELDAÑO 2 (y=114): I0.3 · I0.0 · (I0.1 || I0.2) -> Q0.1 Pistón -->
@@ -1207,70 +1266,72 @@
           ${drawContact(100, 114, 'I0.0', sc.i00, false)}
           ${drawContact(168, 94, 'I0.1', sc.i01, false)}
           ${drawContact(168, 138, 'I0.2', sc.i02, false)}
-          ${drawCoil(304, 114, 'Q0.1', sc.q01 ? 'DISPARO' : (sc.q01Logic ? 'TARDE!' : 'OFF'), sc.q01Logic, sc.q01Logic && sc.marginMs < 0)}
+          ${drawCoil(304, 114, 'Q0.1', sc.q01 ? 'DISPARO' : (sc.q01Logic ? 'TARDE' : 'OFF'), sc.q01Logic, sc.q01Logic && !sc.hit)}
           <text x="252" y="106" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" font-weight="700" fill="${wOrOut}">Peldaño 2</text>
-          <text x="252" y="138" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="${sc.marginMs >= 0 ? '#24573e' : '#8c2a19'}">Físico: ${sc.marginMs >= 0 ? 'T_resp ≤ T_win ✓' : 'TARDE (&gt; T_win)'}</text>
+          <text x="246" y="153" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="${sc.hit ? '#24573e' : '#8c2a19'}">${sc.q01Logic ? `Esperó ${Math.round(sc.waitMs)} ms: ${sc.hit ? 'a tiempo' : 'tarde'}` : ''}</text>
 
           <!-- Regla y Ciclo de Escaneo PLC (3 Fases) -->
           <line x1="20" y1="162" x2="350" y2="162" stroke="#d4cec0" stroke-width="0.9"/>
-          <text x="20" y="176" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">CICLO DE ESCANEO PLC (SCAN = ${sc.scanMs} ms)</text>
+          <text x="20" y="176" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">CICLO DEL PLC: ${sc.scanMs} ms</text>
 
           <rect x="20" y="185" width="96" height="32" rx="3" fill="#e7efe9" stroke="#24573e" stroke-width="1"/>
-          <text x="68" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#24573e">1. LEER I/O</text>
+          <text x="68" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#24573e">1. LEER</text>
           <text x="68" y="211" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" fill="#231e16">I0.0..I0.3</text>
 
           <line x1="116" y1="201" x2="132" y2="201" stroke="#231e16" stroke-width="1.3"/>
           <polygon points="132,201 127,198 127,204" fill="#231e16"/>
 
           <rect x="134" y="185" width="98" height="32" rx="3" fill="#fbf4df" stroke="#8f6719" stroke-width="1"/>
-          <text x="183" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#8f6719">2. EJEC. LADDER</text>
+          <text x="183" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#8f6719">2. DECIDIR</text>
           <text x="183" y="211" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" fill="#231e16">Peldaños 1–2</text>
 
           <line x1="232" y1="201" x2="248" y2="201" stroke="#231e16" stroke-width="1.3"/>
           <polygon points="248,201 243,198 243,204" fill="#231e16"/>
 
           <rect x="250" y="185" width="98" height="32" rx="3" fill="#e9eff8" stroke="#3b74b8" stroke-width="1"/>
-          <text x="299" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#21487a">3. ESCRIBIR Q</text>
+          <text x="299" y="199" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#21487a">3. ACTUAR</text>
           <text x="299" y="211" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.2" fill="#231e16">Q0.0 &amp; Q0.1</text>
 
-          <text x="185" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="#6c6558">Peor caso entrada: 2 × ${sc.scanMs} ms + 40 ms válvula = ${sc.tRespMs} ms</text>
+          <text x="185" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="700" fill="#6c6558">Peor caso: espera ${sc.scanMs} + ciclo ${sc.scanMs} + pistón ${VALVE_MS} = ${sc.tRespMs} ms</text>
 
           <!-- PANEL DERECHO: Cronograma Tiempo Real + Telemetría SCADA (x: 374..730) -->
           <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="386" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="#231e16">CRONOGRAMA TIEMPO REAL vs. VENTANA</text>
-          <text x="386" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="600" fill="#6c6558">Ritmo ${sc.velPpm} pzas/min (${sc.tPieceMs.toFixed(0)} ms/pza) · Captura ${sc.captureEff.toFixed(1)}%</text>
+          <text x="386" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.6" font-weight="800" fill="#231e16">TIEMPO DISPONIBLE Y RESPUESTA</text>
+          <text x="386" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="600" fill="#6c6558">${sc.velPpm} piezas por minuto: una cada ${sc.tPieceMs.toFixed(0)} ms</text>
 
           <!-- Barra 1: Ventana disponible T_win -->
-          <text x="${barX0}" y="58" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#21487a">Ventana disponible T_win (28% ciclo)</text>
+          <text x="${barX0}" y="58" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#21487a">La pieza está al alcance del pistón</text>
           <rect x="${barX0}" y="64" width="${barMaxW}" height="24" rx="2" fill="#efebe0" stroke="#d4cec0" stroke-width="0.8"/>
           <rect x="${barX0}" y="64" width="${wWin.toFixed(1)}" height="24" rx="2" fill="#5a82c6" stroke="#21487a" stroke-width="1"/>
 
-          <!-- Barra 2: Respuesta PLC + Válvula (2*Scan + 40 ms) -->
-          <text x="${barX0}" y="106" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="${respOk ? '#24573e' : '#8c2a19'}">Respuesta peor caso (2 × Scan + 40 ms)</text>
+          <!-- Barra 2: ciclo + pistón (siempre) y espera (entre 0 y un ciclo) -->
           <rect x="${barX0}" y="112" width="${barMaxW}" height="24" rx="2" fill="#efebe0" stroke="#d4cec0" stroke-width="0.8"/>
-          <rect x="${barX0}" y="112" width="${wScan1.toFixed(1)}" height="24" fill="${scanFill}" stroke="#231e16" stroke-width="0.8"/>
-          <rect x="${(barX0 + wScan1).toFixed(1)}" y="112" width="${wScan2.toFixed(1)}" height="24" fill="${scanLight}" stroke="#231e16" stroke-width="0.8"/>
-          <rect x="${(barX0 + wScan1 + wScan2).toFixed(1)}" y="112" width="${wValve.toFixed(1)}" height="24" fill="${valveFill}" stroke="#231e16" stroke-width="0.8"/>
+          <rect x="${barX0}" y="112" width="${wScan.toFixed(1)}" height="24" fill="#c9bfa8" stroke="#231e16" stroke-width="0.8"/>
+          <rect x="${(barX0 + wScan).toFixed(1)}" y="112" width="${wValve.toFixed(1)}" height="24" fill="#3b74b8" stroke="#231e16" stroke-width="0.8"/>
+          <rect x="${xWait.toFixed(1)}" y="112" width="${wScan.toFixed(1)}" height="24" fill="#f18c7e" stroke="#231e16" stroke-width="0.8"/>
+          <rect x="${xWait.toFixed(1)}" y="112" width="${wCatch.toFixed(1)}" height="24" fill="#93d3b0" stroke="#231e16" stroke-width="0.8"/>
 
           <!-- Línea límite vertical de T_win (debajo de las etiquetas de valor para que su halo quede limpio) -->
           <line x1="${xWinEnd.toFixed(1)}" y1="61" x2="${xWinEnd.toFixed(1)}" y2="144" stroke="#231e16" stroke-width="1.4" stroke-dasharray="3 2.5"/>
-          <text x="${xWinEnd.toFixed(1)}" y="154" text-anchor="${xWinEnd > 660 ? 'end' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.4" font-weight="800" fill="#231e16">Límite T_win</text>
+          <text x="${barX0}" y="106" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="800" fill="#231e16" paint-order="stroke" stroke="#fbfaf3" stroke-width="3.5">Respuesta: ciclo + pistón + espera (0 a ${sc.scanMs} ms)</text>
+          <text x="${xWinEnd.toFixed(1)}" y="154" text-anchor="${xWinEnd > 660 ? 'end' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.4" font-weight="800" fill="#231e16">la pieza ya pasó</text>
 
           <text x="${(barX0 + Math.min(barMaxW - 8, wWin + 6)).toFixed(1)}" y="79" text-anchor="${wWin > barMaxW - 60 ? 'end' : 'start'}" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="${wWin > barMaxW - 60 ? '#fbfaf3' : '#21487a'}" paint-order="stroke" stroke="${wWin > barMaxW - 60 ? '#21487a' : '#efebe0'}" stroke-width="3.5">${sc.tWindowMs.toFixed(0)} ms</text>
-          <text x="${(barX0 + Math.min(barMaxW - 8, wResp + 6)).toFixed(1)}" y="127" text-anchor="${wResp > barMaxW - 64 ? 'end' : 'start'}" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="${wResp > barMaxW - 64 ? '#fbfaf3' : (respOk ? '#24573e' : '#8c2a19')}" paint-order="stroke" stroke="${wResp > barMaxW - 64 ? '#8c2a19' : '#efebe0'}" stroke-width="3.8">${sc.tRespMs} ms</text>
+          <text x="${(barX0 + 5).toFixed(1)}" y="127" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#231e16">${wScan > 50 ? 'ciclo' : ''}</text>
+          <text x="${(xWait + 5).toFixed(1)}" y="127" font-family="ui-monospace,Menlo,monospace" font-size="7.8" font-weight="800" fill="#231e16">${wScan > 50 ? 'espera' : ''}</text>
 
           <!-- Telemetría SCADA 3 cajas -->
           <line x1="386" y1="162" x2="718" y2="162" stroke="#d4cec0" stroke-width="0.9"/>
           <rect x="386" y="169" width="104" height="33" rx="3" fill="#f3efe5" stroke="#d4cec0" stroke-width="0.9"/>
-          <text x="438" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">PROD. CONFORME</text>
-          <text x="438" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${sc.goodRatePpm.toFixed(1)} p/min</text>
+          <text x="438" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">PIEZAS BUENAS</text>
+          <text x="438" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${sc.goodRatePpm.toFixed(0)} por min</text>
 
           <rect x="498" y="169" width="104" height="33" rx="3" fill="#f3efe5" stroke="#d4cec0" stroke-width="0.9"/>
-          <text x="550" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">DEFECTO ENTRADA</text>
+          <text x="550" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">DEFECTUOSAS</text>
           <text x="550" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${sc.defPct}%</text>
 
           <rect x="610" y="169" width="108" height="33" rx="3" fill="#f3efe5" stroke="#d4cec0" stroke-width="0.9"/>
-          <text x="664" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">FUGA A CLIENTE</text>
+          <text x="664" y="181" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.0" font-weight="700" fill="#6c6558">SE ESCAPA</text>
           <text x="664" y="195" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="${sc.escapedPct > 0.01 ? '#8c2a19' : '#24573e'}">${sc.escapedPct.toFixed(2)}%</text>
 
           <!-- Sello inferior SCADA -->
@@ -1280,14 +1341,99 @@
       `;
     }
 
+    /* ---------- Pasos guiados: casos, textos y gráficas ---------- */
+    const caso = (st, extra) => Object.assign(st, {
+      vel_ppm: 60, scan_ms: 140, def_pct: 10, e_stop: false, cable_roto: false, paro: 'nc',
+      llega: null, fase: 1, sample_type: 'ok', burstActive: false, burstT: 0,
+    }, extra);
+    const pct = v => `${Math.round(v)}%`;
+    const usd = v => `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(0)}`;
+
+    const llegaLine = st => {
+      const sc = computeScada(st);
+      return `La pieza llega <strong>${st.llega} ms</strong> después de una lectura y espera ${sc.waitMs} ms a la siguiente. El pistón se mueve a los <strong>${sc.pieceMs} ms</strong> y la pieza ${sc.hit ? '<strong>se desvía</strong>' : '<strong>se escapa</strong>'}.`;
+    };
+    const scanLine = st => {
+      const sc = computeScada(st);
+      return `Con un ciclo de <strong>${sc.scanMs} ms</strong>, la respuesta tarda entre ${sc.fastMs} y ${sc.tRespMs} ms. El pistón atrapa <strong>${pct(sc.captureEff)}</strong> de los defectos.`;
+    };
+    const velLine = st => {
+      const sc = computeScada(st);
+      return `A <strong>${sc.velPpm}</strong> piezas por minuto se escapan <strong>${sc.escapedPpm.toFixed(1)}</strong> defectos por minuto y la línea gana <strong>${usd(sc.profit)}</strong> por minuto.`;
+    };
+    const paroLine = st => ({
+      na: 'Al presionar, el botón debía mandar corriente. Con el cable roto <strong>no llega nada</strong> y la banda <strong>sigue andando</strong>.',
+      na2: 'Los dos botones usan el mismo cable roto. <strong>No llega ninguna señal</strong> y la banda <strong>sigue andando</strong>.',
+      nc: 'La corriente pasaba todo el tiempo. Al romperse el cable <strong>se corta</strong> y la banda <strong>se detiene</strong>, incluso antes de presionar.',
+    })[st.paro];
+
+    const G = '#24573e', B = '#2c5899', GR = '#857d6e', NA = '#a84a10';
+    const uniq = trials => [...new Set(trials.map(t => t.x))];
+    const steps = (a, b, d) => Array.from({ length: Math.round((b - a) / d) + 1 }, (_, i) => a + i * d);
+
+    function llegaChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = x => computeScada({ ...st, llega: x }).pieceMs;
+      const xs = reveal ? steps(0, 130, 10) : uniq(trials);
+      return LabCycle.chart({
+        title: 'Cuándo se mueve el pistón según la llegada de la pieza',
+        badge: reveal ? { text: 'Se escapan las que llegan en los primeros 40 de 140 ms' } : null,
+        x: { min: -5, max: 145, ticks: [0, 20, 40, 60, 80, 100, 120, 140].map(v => [v, `${v}`]), label: LabCycle.narrow() ? '' : 'ms desde la última lectura' },
+        y: { min: 150, max: 350, ticks: [150, 200, 250, 300, 350], fmt: v => `${v} ms` },
+        dots: xs.map((x, i) => ({ x, y: y(x), color: y(x) <= 280 ? G : NA, text: reveal ? '' : `${y(x)}`, strong: reveal ? x === st.llega : i === xs.length - 1 })),
+        hline: [{ at: 280, color: '#231e16', text: 'la pieza ya pasó: 280 ms' }],
+        legend: [{ name: 'se desvía', color: G }, { name: 'se escapa', color: NA }],
+      });
+    }
+
+    function scanChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = s => computeScada({ ...st, scan_ms: s }).captureEff;
+      return LabCycle.chart({
+        title: 'Defectos atrapados a 120 piezas por minuto',
+        x: { min: 0, max: 205, ticks: [0, 50, 100, 150, 200].map(v => [v, `${v} ms`]), label: LabCycle.narrow() ? '' : 'ciclo de lectura' },
+        y: { min: 0, max: 105, ticks: [0, 25, 50, 75, 100], fmt: v => `${v}%` },
+        series: reveal ? [{ color: B, points: steps(10, 200, 5).map(s => [s, clampNum((140 - VALVE_MS - s) / s, 0, 1) * 100]) }] : [],
+        dots: (reveal ? [60, st.scan_ms] : uniq(trials)).map((s, i, a) => ({ x: s, y: y(s), color: y(s) >= 100 ? G : NA, text: reveal ? '' : `${s} ms: ${pct(y(s))}`, strong: i === a.length - 1 })),
+        legend: reveal ? [{ name: '50 ms: 100%', color: G }, { name: '60 ms: 67%', color: NA }] : [],
+      });
+    }
+
+    function velChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = v => computeScada({ ...st, vel_ppm: v }).profit;
+      return LabCycle.chart({
+        title: 'Ganancia por minuto según la velocidad',
+        x: { min: 15, max: 125, ticks: [20, 40, 60, 80, 100, 120], label: LabCycle.narrow() ? '' : 'piezas por minuto' },
+        y: { min: 0, max: 150, ticks: [0, 50, 100, 150], fmt: v => `$${v}` },
+        series: reveal ? [{ color: B, points: steps(20, 120, 10).map(v => [v, y(v)]) }] : [],
+        dots: (reveal ? [st.vel_ppm] : uniq(trials)).map((v, i, a) => ({ x: v, y: y(v), color: B, text: usd(y(v)), strong: i === a.length - 1 })),
+        hline: [{ at: 120, color: '#231e16', text: reveal ? '' : 'meta: $120' }],
+      });
+    }
+
+    function paroTable(st) {
+      const { trials, reveal } = st.cy;
+      const tried = new Set(trials.map(t => t.x));
+      return `
+        <div class="cy-chart-head"><span class="cy-chart-title">Qué pasa con cada conexión</span></div>
+        <table class="sc-table">
+          <thead><tr><th>Conexión</th><th>Corriente en un día normal</th><th>Cable roto y botón presionado</th></tr></thead>
+          <tbody>${Object.entries(PAROS).map(([id, p]) => {
+            const open = reveal || tried.has(id);
+            return `<tr class="${open && st.paro === id ? 'now' : ''}"><td>${p.name}</td><td>${p.idle}</td><td>${!open ? '?' : computeScada({ ...st, ...PRUEBA_PARO, paro: id }).eStop ? 'La banda se detiene' : 'La banda sigue andando'}</td></tr>`;
+          }).join('')}</tbody>
+        </table>`;
+    }
+
     /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
     mountLab({
       id: 's9_03_scada',
       semester: 'Semestre 9–10 · Proyectos e Industria 4.0',
       stepLabel: 'Pieza 3 de 3',
       title: 'Automatización Industrial: PLC, Sensores y SCADA',
-      subtitle: 'Sincroniza el tiempo de escaneo del PLC con la velocidad de banda, valida la lógica Ladder de sensores I/O y protege la celda con Paro de Emergencia cableado.',
-      intuition: 'Un PLC no responde instantáneamente: lee entradas I/O (lenguaje Ladder IEC 61131-3), ejecuta la lógica y actualiza salidas en ciclos finitos (Scan), reportando alarmas a una pantalla HMI o sistema SCADA (Supervisión y Adquisición de Datos) vía buses industriales como OPC-UA o Modbus. Si 2·Scan + actuador supera la ventana física, el pistón llega tarde y el defecto escapa.',
+      subtitle: 'Ajusta una línea automática para que saque las piezas defectuosas a tiempo y se detenga cuando debe.',
+      cycle: true,
       prev: { label: 'Pieza 20 · Confiabilidad y Curva P-F', href: '02-confiabilidad-mantenimiento.html' },
       next: null,
       getUI: () => ui,
@@ -1297,306 +1443,308 @@
           key: 'vel_ppm',
           label: 'Velocidad de la banda',
           min: 20, max: 120, step: 10, unit: 'pzas/min',
-          format: val => `${Math.round(val)} pzas/min`,
+          format: val => `${Math.round(val)} /min`,
         },
         {
           key: 'scan_ms',
-          label: 'Ciclo de escaneo PLC (Scan)',
+          label: 'Ciclo del PLC (escaneo)',
           min: 10, max: 200, step: 10, unit: 'ms',
           format: val => `${Math.round(val)} ms`,
         },
         {
           key: 'def_pct',
-          label: 'Tasa entrante defectuosos',
+          label: 'Piezas defectuosas',
           min: 2, max: 24, step: 2, unit: '%',
           format: val => `${Math.round(val)}%`,
         },
       ],
 
+      freeSetup: st => caso(st, {}),
+
       lessons: [
         {
-          id: 'l1_scan_window',
-          title: 'El ciclo del PLC (Scan Time) vs. velocidad de banda',
-          summary: 'Comprueba por qué un tiempo de escaneo lento desborda la ventana física de rechazo.',
-          body: `
-            <p>En el caso base (<code>60 pzas/min</code> → <code>1,000 ms/pieza</code>), la pieza permanece frente al pistón solo el <code>28%</code> del paso: una ventana útil de <strong><code>280 ms</code></strong>.</p>
-            <p>Con <code>Scan = 140 ms</code>, el peor caso de doble lectura más <code>40 ms</code> de electroválvula suma <strong><code>320 ms</code></strong> (<code>−40 ms</code> de margen): la orden llega tarde cuando la pieza ya salió del desviador y la <strong>captura cae a <code>0%</code></strong>.</p>
-          `,
-          buttonLabel: 'Cargar caso base (Scan = 140 ms con fuga)',
-          apply: (st, uiRef) => {
-            st.vel_ppm = 60;
-            st.scan_ms = 140;
-            st.def_pct = 10;
-            st.e_stop = false;
-            st.sample_type = 'ok';
-            st.burstActive = false;
-            if (uiRef) uiRef.flash('Caso base: T_resp = 320 ms > T_win = 280 ms (0% captura en peor caso)');
+          id: 'c21_por_que_algunas',
+          title: '¿Por qué se escapan algunas?',
+          story: '<p>Una banda lleva piezas y un pistón saca las defectuosas. Lo controla una computadora industrial, el <strong>PLC</strong>, que no mira todo el tiempo: lee los sensores <strong>cada 140 ms</strong>. Después de leer necesita 140 ms para decidir y 40 ms para mover el pistón. La pieza pasa de largo a los <strong>280 ms</strong>.</p>',
+          setup: st => caso(st, { llega: 100, sample_type: 'metal_err' }),
+          data: [['Lee cada', '140 ms'], ['Decide en', '140 ms'], ['Mueve el pistón en', '40 ms'], ['La pieza pasa a los', '280 ms']],
+          control: { key: 'llega', label: 'La pieza llega después de una lectura', min: 0, max: 130, step: 10, format: v => `${v} ms` },
+          predict: {
+            q: 'Las piezas llegan en cualquier momento. ¿Cuántas defectuosas atrapa el pistón?',
+            options: ['Todas', 'Ninguna, porque el PLC es muy lento', 'Unas 70 de cada 100'],
+            actual: 'Atrapa unas 71 de cada 100. Se escapan las que llegan en los primeros 40 ms después de una lectura.',
           },
-          challengeTitle: 'Reto 1 · Elimina la fuga por latencia',
-          challengeText: 'Baja el ciclo de escaneo (<code>Scan</code>) hasta lograr un margen de seguridad <strong><code>≥ 60 ms</code></strong> y <strong><code>100%</code> de captura</strong> sin Paro de Emergencia.',
-          check: st => {
-            const sc = computeScada(st);
-            return !sc.eStop && sc.marginMs >= 60 - 1e-6 && sc.captureEff >= 99.9;
+          goal: 'Encuentra lo más pronto que puede llegar una pieza después de una lectura y aun así ser desviada.',
+          trial: {
+            label: 'Soltar la pieza',
+            max: 5,
+            out: 'Busca entre una pieza que se escapó y otra que se desvió.',
+            start: 'Elige cuándo llega la pieza al sensor y suéltala.',
+            run: st => { const sc = computeScada(st); return { h: sc.hit, hit: sc.hit && sc.waitMs === 100 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${llegaLine({ ...st, llega: t.x })} ${t.h ? 'Prueba si puede llegar un poco antes.' : 'Tuvo que esperar demasiado.'}`,
+            live: llegaLine,
+            after: (st, uiRef) => startBurstSim(st, uiRef),
           },
-          feedback: st => {
-            const sc = computeScada(st);
-            return `T_resp=${sc.tRespMs} ms · T_win=${sc.tWindowMs.toFixed(0)} ms · Margen=${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms (req. ≥ +60) · Captura=${sc.captureEff.toFixed(1)}%`;
+          explain: {
+            q: 'Todas las piezas pasan a la misma velocidad. ¿Por qué solo algunas se escapan?',
+            options: [
+              { t: 'Porque el pistón a veces se mueve más despacio', why: 'El pistón siempre tarda 40 ms. Mira qué tiempo cambió en tus pruebas.' },
+              { t: 'Porque el sensor no reconoce algunos defectos', why: 'El sensor los reconoce todos. La diferencia está en cuándo los lee el PLC.' },
+              { t: 'Porque unas esperan más que otras la próxima lectura', ok: true },
+            ],
+            concept: '<p>El PLC repite un ciclo de lectura, decisión y acción que se llama <strong>escaneo</strong>. La parte de los defectos que atrapa es:</p><p class="cy-formula">captura = (V − S − A) / S</p><p>V es el tiempo que la pieza está al alcance, S el escaneo y A el tiempo del pistón. Aquí: (280 − 140 − 40) / 140 = 71%. El resultado nunca baja de 0% ni pasa de 100%.</p>',
           },
+          apply: [
+            { q: 'Un bus pasa cada 20 minutos y llegas a la parada en cualquier momento. Puedes esperar 15 minutos como máximo. ¿Qué porcentaje de las veces lo tomas?', unit: '%', answer: 75, tol: 1.5, hint: 'La espera puede ser cualquiera entre 0 y 20 minutos. Mira qué parte de ese tiempo te sirve.', solution: '15 / 20 = 0.75, es decir, 75%.' },
+            { q: 'Un celular busca mensajes cada 30 segundos. Un código llega en cualquier momento y vence a los 12 segundos. ¿Qué porcentaje de las veces lo ves antes de que venza?', unit: '%', answer: 40, tol: 0.8, hint: 'La espera puede ser cualquiera entre 0 y 30 segundos. Mira qué parte de ese tiempo te sirve.', solution: '12 / 30 = 0.40, es decir, 40%.' },
+            { q: 'Un horno mide su temperatura cada 50 segundos. Un pico de calor empieza en cualquier momento y dura 30 segundos. ¿Qué porcentaje de los picos detecta?', unit: '%', answer: 60, tol: 1.2, hint: 'La espera hasta la próxima medición puede ser cualquiera entre 0 y 50 segundos.', solution: '30 / 50 = 0.60, es decir, 60%.' },
+          ],
         },
         {
-          id: 'l2_high_speed',
-          title: 'Industria 4.0 a alta velocidad (≥ 110 pzas/min)',
-          summary: 'Acelerar la banda contrae T_win linealmente y exige PLC de respuesta determinista.',
-          body: `
-            <p>Al duplicar el ritmo de producción de <code>60</code> a <code>120 pzas/min</code>, el período entre piezas baja a <code>500 ms</code> y la ventana útil frente al pistón se reduce a apenas <strong><code>140 ms</code></strong>.</p>
-            <p>Un <code>Scan = 90 ms</code> que funcionaba bien a <code>60 pzas/min</code> ahora produce <code>220 ms &gt; 140 ms</code>. Para sostener alta velocidad sin escapes debes exigir un PLC veloz (<code>Scan ≤ 50 ms</code>).</p>
-          `,
-          buttonLabel: 'Cargar línea media (60 ppm, Scan = 90 ms)',
-          apply: (st, uiRef) => {
-            st.vel_ppm = 60;
-            st.scan_ms = 90;
-            st.def_pct = 10;
-            st.e_stop = false;
-            st.sample_type = 'ok';
-            st.burstActive = false;
-            if (uiRef) uiRef.flash('Ahora sube velocidad ≥ 110 pzas/min y ajusta Scan para 100% captura');
+          id: 'c21_banda_mas_rapida',
+          title: 'La banda va al doble. ¿Y el PLC?',
+          story: '<p>A 60 piezas por minuto, la pieza está al alcance del pistón 280 ms, y un PLC que lee cada <strong>120 ms</strong> no deja escapar ningún defecto. Ahora la banda va a <strong>120 piezas por minuto</strong>. La pieza pasa en la mitad del tiempo: <strong>140 ms</strong>. Mientras más rápido es el PLC, más cuesta.</p>',
+          setup: st => caso(st, { vel_ppm: 120, scan_ms: 120 }),
+          data: [['La pieza pasa en', '140 ms'], ['Mover el pistón', '40 ms'], ['Leer y decidir', 'un ciclo cada uno, como máximo']],
+          control: { key: 'scan_ms', label: 'Ciclo del PLC', min: 10, max: 200, step: 10, format: v => `${v} ms` },
+          predict: {
+            q: 'Con la banda al doble, ¿qué ciclo necesita el PLC para no dejar escapar ningún defecto?',
+            options: ['60 ms, la mitad de antes', '50 ms, menos de la mitad', '120 ms, igual que antes'],
+            actual: 'Necesita 50 ms. Con 60 ms todavía se escapa una tercera parte de los defectos.',
           },
-          challengeTitle: 'Reto 2 · Cero fugas a alta cadencia',
-          challengeText: 'Lleva la banda a <strong><code>≥ 110 pzas/min</code></strong> y optimiza el ciclo de escaneo (<code>Scan</code>) para mantener un <strong>margen <code>≥ 0 ms</code> y <code>100%</code> de captura</strong> sin E-STOP.',
-          check: st => {
-            const sc = computeScada(st);
-            return !sc.eStop && sc.velPpm >= 110 && sc.marginMs >= -1e-6 && sc.captureEff >= 99.9;
+          goal: 'Atrapa todos los defectos con el PLC más lento posible, que es el más barato.',
+          trial: {
+            label: 'Hacer pasar las piezas',
+            max: 5,
+            out: 'Compara la respuesta más lenta con los 140 ms que tarda en pasar la pieza.',
+            start: 'Elige el ciclo del PLC y mira cuántos defectos atrapa.',
+            run: st => { const sc = computeScada(st); return { m: sc.marginMs, hit: sc.marginMs >= -1e-6 && sc.marginMs < 20 - 1e-6 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${scanLine({ ...st, scan_ms: t.x })} ${t.m < 0 ? 'La respuesta más lenta no alcanza.' : 'Funciona, pero un PLC más lento también serviría.'}`,
+            live: scanLine,
+            after: (st, uiRef) => startBurstSim(st, uiRef),
           },
-          feedback: st => {
-            const sc = computeScada(st);
-            return `Vel=${sc.velPpm} pzas/min (req. ≥ 110) · T_win=${sc.tWindowMs.toFixed(0)} ms · T_resp=${sc.tRespMs} ms · Captura=${sc.captureEff.toFixed(1)}%`;
+          explain: {
+            q: '¿Por qué no bastó con reducir el ciclo a la mitad?',
+            options: [
+              { t: 'Porque el pistón sigue tardando los mismos 40 ms', ok: true },
+              { t: 'Porque al doble de velocidad hay el doble de defectos', why: 'Hay más defectos por minuto, pero cada pieza se atrapa o se escapa por separado. Suma los tiempos de una sola pieza.' },
+              { t: 'Porque el sensor tarda más en ver una pieza rápida', why: 'En este caso el sensor la ve al instante. Suma los tiempos que vienen después.' },
+            ],
+            concept: '<p>Para no dejar escapar nada, hasta la <strong>respuesta más lenta</strong> debe caber en el tiempo disponible:</p><p class="cy-formula">2 · S + A ≤ V</p><p>S es el escaneo, A el tiempo del pistón y V el tiempo que la pieza está al alcance. Va multiplicado por 2 porque la pieza puede esperar un ciclo entero y luego pasa otro mientras el PLC decide. Aquí: 2 · 50 + 40 = 140 ms.</p>',
           },
+          apply: [
+            { q: 'Un portón debe frenar en 500 ms como máximo cuando ve a una persona. El freno tarda 100 ms. ¿Cuál es el escaneo más lento que sirve?', unit: 'ms', answer: 200, tol: 4, hint: 'Resta el tiempo del freno y reparte lo que queda entre dos ciclos.', solution: '(500 − 100) / 2 = 200 ms.' },
+            { q: 'Una llenadora debe cerrar la válvula en 260 ms como máximo. La válvula tarda 60 ms. ¿Cuál es el escaneo más lento que sirve?', unit: 'ms', answer: 100, tol: 2, hint: 'Resta el tiempo de la válvula y reparte lo que queda entre dos ciclos.', solution: '(260 − 60) / 2 = 100 ms.' },
+            { q: 'Un brazo robótico debe soltar una caja en 180 ms como máximo. La pinza tarda 80 ms. ¿Cuál es el escaneo más lento que sirve?', unit: 'ms', answer: 50, tol: 1, hint: 'Resta el tiempo de la pinza y reparte lo que queda entre dos ciclos.', solution: '(180 − 80) / 2 = 50 ms.' },
+          ],
         },
         {
-          id: 'l3_sensors_q01',
-          title: 'Verificación de sensores y disparo a tiempo Q0.1',
-          summary: 'Valida la compuerta lógica I0.0 · (I0.1 ‖ I0.2) en Ladder y sincroniza Scan para expulsar dentro de T_win.',
-          body: `
-            <p>El arco integra tres tecnologías complementarias: presencia fotoeléctrica (<code>I0.0</code>), detección inductiva metálica (<code>I0.1</code>) y barrera óptica de altura (<code>I0.2</code>).</p>
-            <p>La bobina <code>Q0.1</code> se energiza en el Peldaño 2 según <code>I0.3 · I0.0 · (I0.1 + I0.2)</code>, pero en planta la pieza solo cae al rechazo si además llegas antes de expirar la ventana física <code>T_win</code>.</p>
-          `,
-          buttonLabel: 'Cargar línea desincronizada (70 ppm, Scan 120 ms, OK)',
-          apply: (st, uiRef) => {
-            st.vel_ppm = 70;
-            st.scan_ms = 120;
-            st.def_pct = 10;
-            st.e_stop = false;
-            st.sample_type = 'ok';
-            st.burstActive = false;
-            if (uiRef) uiRef.flash('Inyecta un defecto y baja Scan hasta disparar Q0.1 dentro de T_win (240 ms)');
+          id: 'c21_hasta_que_velocidad',
+          title: '¿Hasta qué velocidad conviene subir?',
+          story: '<p>El PLC de esta línea lee cada <strong>100 ms</strong> y no se puede cambiar. Una de cada 10 piezas sale defectuosa. Cada pieza buena deja <strong>$2</strong>, y cada defecto que llega al cliente cuesta <strong>$12</strong> entre reclamo y reposición.</p>',
+          setup: st => caso(st, { scan_ms: 100, vel_ppm: 110 }),
+          data: [['Pieza buena', '$2'], ['Defecto que se escapa', '−$12'], ['Ciclo del PLC', '100 ms'], ['Defectuosas', '10%']],
+          control: { key: 'vel_ppm', label: 'Velocidad de la banda', min: 20, max: 120, step: 10, format: v => `${v} piezas/min` },
+          predict: {
+            q: '¿A qué velocidad gana más la línea?',
+            options: ['A 120, porque produce más', 'A 70, aunque produce menos', 'A 40, para ir a lo seguro'],
+            actual: 'Gana más a 70. Más despacio se produce menos sin evitar ningún defecto; más rápido, los defectos que se escapan cuestan más que lo ganado.',
           },
-          challengeTitle: 'Reto 3 · Detecta la falla y sincroniza la expulsión Q0.1',
-          challengeText: 'Carga una pieza con defecto (<strong><code>metal</code> o <code>altura</code></strong>) y reduce <strong><code>Scan</code></strong> hasta lograr el disparo efectivo a tiempo (<strong><code>Q0.1 = DISPARO</code></strong> dentro de <code>T_win</code>).',
-          check: st => {
-            const sc = computeScada(st);
-            return !sc.eStop && sc.sampleType !== 'ok' && sc.q01 === true;
+          goal: 'Logra que la línea gane al menos $120 por minuto.',
+          trial: {
+            label: 'Producir un minuto',
+            max: 5,
+            out: 'Mira a qué velocidad empiezan a escaparse defectos.',
+            start: 'Elige la velocidad y mira cuánto gana la línea.',
+            run: st => { const sc = computeScada(st); return { e: sc.escapedPpm, hit: sc.profit >= 120 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${velLine({ ...st, vel_ppm: t.x })} ${t.e > 0.05 ? 'Los defectos se llevan parte de la ganancia.' : 'No se escapa nada, pero se produce poco.'}`,
+            live: velLine,
+            after: (st, uiRef) => startBurstSim(st, uiRef),
           },
-          feedback: st => {
-            const sc = computeScada(st);
-            return `Banda=${sc.eStop ? 'E-STOP' : 'RUN'} · Pieza=${sc.sampleType === 'ok' ? 'OK (carga defecto)' : sc.sampleType} · Ventana=${sc.marginMs >= 0 ? 'A TIEMPO ✓' : 'TARDE (baja Scan)'} · Q0.1=${sc.q01 ? 'DISPARO ✓' : 'OFF/TARDE'}`;
+          explain: {
+            q: '¿Por qué la ganancia baja al pasar de 70 piezas por minuto?',
+            options: [
+              { t: 'Porque a más velocidad salen peores piezas', why: 'Siempre sale defectuosa una de cada 10. Mira qué pasa con esas piezas después del sensor.' },
+              { t: 'Porque el pistón ya no alcanza algunos defectos', ok: true },
+              { t: 'Porque la banda gasta más energía al ir rápido', why: 'La energía no entra en este cálculo. Mira cuántos defectos se escapan antes y después de 70.' },
+            ],
+            concept: '<p>Hay una <strong>velocidad máxima sin escapes</strong>. Es la que deja a la pieza al alcance justo el tiempo de la respuesta más lenta:</p><p class="cy-formula">v = 60,000 · k / (2 · S + A)</p><p>v son las piezas por minuto, 60,000 los ms de un minuto, k la parte del tiempo en que la pieza está al alcance (0.28), S el escaneo y A el tiempo del pistón. Aquí: 16,800 / 240 = 70.</p>',
           },
+          apply: [
+            { q: 'Una cámara necesita 300 ms para revisar cada botella, una por una. ¿Cuántas botellas por minuto puede revisar como máximo?', unit: 'botellas', answer: 200, tol: 4, hint: 'Un minuto tiene 60,000 ms.', solution: '60,000 / 300 = 200 botellas por minuto.' },
+            { q: 'Un peaje automático necesita 4 segundos por carro. ¿Cuántos carros por minuto puede atender como máximo?', unit: 'carros', answer: 15, tol: 0.3, hint: 'Un minuto tiene 60 segundos.', solution: '60 / 4 = 15 carros por minuto.' },
+            { q: 'Una etiquetadora necesita 250 ms por frasco. ¿Cuántos frascos por minuto puede etiquetar como máximo?', unit: 'frascos', answer: 240, tol: 5, hint: 'Un minuto tiene 60,000 ms.', solution: '60,000 / 250 = 240 frascos por minuto.' },
+          ],
         },
         {
-          id: 'l4_estop_safety',
-          title: 'Seguridad funcional cableada (E-STOP NC)',
-          summary: 'Ante emergencia o rotura de cable, el contacto Normalmente Cerrado corta Q0.0 y Q0.1.',
-          body: `
-            <p>La seta roja <code>E-STOP</code> (entrada <code>I0.3</code>) se cablea en lógica <strong>Normalmente Cerrada (NC)</strong> en serie con ambos peldaños de potencia.</p>
-            <p>Esta arquitectura a prueba de fallos (<em>fail-safe</em>) garantiza que al presionar la seta —o incluso si se corta un conductor de 24V— caen de inmediato el contactor del motor (<code>Q0.0 = OFF</code>) y el solenoide neumático (<code>Q0.1 = OFF</code>).</p>
-          `,
-          buttonLabel: 'Cargar celda activa expulsando falla (Rayos X apagado)',
-          apply: (st, uiRef) => {
-            st.vel_ppm = 80;
-            st.scan_ms = 30;
-            st.def_pct = 12;
-            st.e_stop = false;
-            st.sample_type = 'metal_err';
-            st.burstActive = false;
-            if (uiRef) uiRef.setXR(false);
-            if (uiRef) uiRef.flash('Activa E-STOP y abre Rayos X para verificar el corte en KM1');
+          id: 'c21_cable_roto',
+          title: '¿Y si se rompe el cable del paro?',
+          story: '<p>El botón rojo detiene la banda en una emergencia. Un cable lo une con el control. Hay dos formas de conectarlo: con un <strong>contacto abierto</strong>, que deja pasar corriente solo al presionar, o con un <strong>contacto cerrado</strong>, que la deja pasar siempre y la corta al presionar. Una noche, un montacargas rompe el cable y nadie lo nota.</p>',
+          setup: st => caso(st, { paro: 'na' }),
+          data: [['Cable del botón', 'roto'], ['Banda', 'en marcha'], ['Botón', 'alguien lo presiona']],
+          control: { key: 'paro', label: 'Conexión del botón', choices: [['na', 'Un botón abierto'], ['na2', 'Dos botones abiertos, mismo cable'], ['nc', 'Un botón cerrado']] },
+          predict: {
+            q: 'El botón tiene un contacto abierto y el cable está roto. ¿Qué pasa al presionarlo?',
+            options: ['La banda se detiene igual', 'La banda se detiene, pero tarda más', 'La banda sigue andando'],
+            actual: 'La banda sigue andando: la señal del botón no puede pasar por un cable roto.',
           },
-          challengeTitle: 'Reto 4 · Enclavamiento seguro E-STOP en Rayos X',
-          challengeText: 'Activa el <strong>Paro de Emergencia (<code>E-STOP</code>)</strong> y enciende <strong>Rayos X</strong> para confirmar el corte total en contactor y lógica: <strong><code>Q0.0 = OFF</code> y <code>Q0.1 = OFF</code></strong>.',
-          check: st => {
-            const sc = computeScada(st);
-            return sc.eStop === true && sc.q00 === false && sc.q01Logic === false && (st.xr || 0) >= 0.6;
+          goal: 'Encuentra una conexión con la que la banda se detenga aunque el cable esté roto.',
+          trial: {
+            label: 'Presionar el botón',
+            max: 3,
+            out: 'Piensa en qué recibe el control cuando el cable está roto.',
+            start: 'Elige la conexión. El cable ya está roto: presiona el botón y mira la banda.',
+            run: st => ({ hit: computeScada({ ...st, ...PRUEBA_PARO }).eStop }),
+            ok: t => t.hit,
+            text: (t, st) => paroLine({ ...st, paro: t.x }),
+            live: paroLine,
+            after: (st, uiRef) => startBurstSim(st, uiRef),
           },
-          feedback: st => {
-            const sc = computeScada(st);
-            return `E-STOP=${sc.eStop ? 'ACTIVO ✓' : 'INACTIVO'} · Rayos X=${(st.xr || 0) >= 0.6 ? 'ON ✓' : 'OFF'} · Q0.0=${sc.q00 ? 'ON' : 'OFF'} · Q0.1=${sc.q01Logic ? 'ON' : 'OFF'}`;
+          explain: {
+            q: '¿Por qué el contacto cerrado es más seguro?',
+            options: [
+              { t: 'Porque un cable roto se ve igual que un paro', ok: true },
+              { t: 'Porque su cable es más grueso y resistente', why: 'Es el mismo cable y también se rompió. Mira qué hizo el control al quedarse sin corriente.' },
+              { t: 'Porque el botón cerrado responde más rápido', why: 'La rapidez no cambió nada en tus pruebas. Mira qué hizo el control al quedarse sin corriente.' },
+            ],
+            concept: '<p>Un sistema que ante un daño pasa solo al estado seguro se llama <strong>a prueba de fallos</strong>. Con el <strong>contacto normalmente cerrado (NC)</strong>:</p><p class="cy-formula">marcha = señal</p><p>La señal vale 1 si llega corriente y 0 si no llega, sea por el botón o por el cable. A cambio, un cable roto detiene la producción aunque no haya emergencia. En una máquina real, el paro corta la energía con un relé de seguridad, sin depender del programa del PLC.</p>',
           },
+          apply: [
+            { q: 'Una alarma vigila una ventana con un cable. Quieres que suene también si un ladrón corta el cable. ¿Cuándo debe sonar?', options: ['Cuando deja de llegar corriente', 'Cuando empieza a llegar corriente', 'Cuando alguien presiona un botón'], answer: 0, hint: 'Piensa qué le pasa a la corriente cuando se corta un cable.', solution: 'Al cortar el cable se pierde la corriente. Si la alarma suena al perderla, el corte también la activa.' },
+            { q: 'Los frenos de un tren usan aire a presión. Una manguera se puede romper. ¿Qué diseño es más seguro?', options: ['El aire aprieta los frenos', 'Un resorte aprieta los frenos y el aire los suelta', 'El aire aprieta los frenos, con dos mangueras'], answer: 1, hint: 'Piensa qué queda funcionando cuando ya no hay aire.', solution: 'Sin aire, el resorte aprieta solo y el tren se detiene. En los otros diseños, sin aire no hay freno.' },
+            { q: 'Una válvula de gas alimenta un horno. Se puede ir la luz. ¿Qué válvula es más segura?', options: ['Una que se abre sin electricidad', 'Una que se queda como estaba', 'Una que se cierra sin electricidad'], answer: 2, hint: 'Piensa en qué posición no hay peligro si nadie está mirando.', solution: 'Sin electricidad se cierra sola y el gas deja de salir. Ese es el estado seguro.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c21_por_que_algunas', name: 'Defectos atrapados', formula: 'captura = (V − S − A) / S', note: 'Entre 0% y 100%. V: tiempo al alcance; S: escaneo; A: pistón.' },
+            { id: 'c21_banda_mas_rapida', name: 'Condición para no dejar escapar nada', formula: '2 · S + A ≤ V', note: 'La respuesta más lenta cabe en el tiempo disponible.' },
+            { id: 'c21_hasta_que_velocidad', name: 'Velocidad máxima sin escapes', formula: 'v = 60,000 · k / (2 · S + A)', note: 'k es la parte del tiempo en que la pieza está al alcance.' },
+            { id: 'c21_cable_roto', name: 'Paro con contacto cerrado', formula: 'marcha = señal', note: 'Sin corriente, por el botón o por el cable, la banda se detiene.' },
+          ]);
+        }
         const sc = computeScada(st);
         return `
           <div class="formula-box">
-            <div class="formula-big">Sincronía Tiempo Real PLC &amp; SCADA</div>
-            <div>Criterio determinista: <code>T_resp = 2·Scan + T_válvula ≤ T_win</code>.</div>
+            <div class="formula-big">captura = (V − S − A) / S</div>
+            <div>Entre 0% y 100%. La pieza llega en cualquier instante del ciclo de lectura.</div>
           </div>
           <div class="formula-vars">
             <div class="formula-var">
-              <strong>1. Cadencia y Ventana de Expulsión (<code>T_win</code>):</strong><br>
-              <code>T_pieza = 60,000 / ${sc.velPpm} = ${sc.tPieceMs.toFixed(0)} ms</code><br>
-              <code>T_win = 0.28 · T_pieza</code> = <strong>${sc.tWindowMs.toFixed(0)} ms</strong>
+              <strong>1. Tiempo al alcance del pistón (V):</strong><br>
+              <code>0.28 · 60,000 / ${sc.velPpm}</code> = <strong>${sc.tWindowMs.toFixed(0)} ms</strong>
             </div>
             <div class="formula-var">
-              <strong>2. Latencia Peor Caso (<code>2·Scan + 40 ms</code>):</strong><br>
-              <code>T_resp = 2·(${sc.scanMs} ms) + 40 ms</code> = <strong>${sc.tRespMs} ms</strong><br>
-              <code>Margen = T_win − T_resp = ${sc.tWindowMs.toFixed(0)} − ${sc.tRespMs}</code> = <strong>${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms</strong>
+              <strong>2. Respuesta del PLC:</strong><br>
+              La más rápida: <code>S + A = ${sc.scanMs} + ${VALVE_MS} = ${sc.fastMs} ms</code><br>
+              La más lenta: <code>2·S + A = ${sc.tRespMs} ms</code>
             </div>
             <div class="formula-var">
-              <strong>3. Eficiencia de Captura y Fuga al Cliente:</strong><br>
-              <code>η_captura</code> = <strong>${sc.captureEff.toFixed(1)}%</strong> (${sc.eStop ? 'E-STOP detenido' : (sc.marginMs >= 0 ? 'determinista (T_resp ≤ T_win)' : 'fuga física (T_resp > T_win)')})<br>
-              <code>% Escape = ${sc.defPct}% · (1 − ${(sc.captureEff / 100).toFixed(3)})</code> = <strong>${sc.escapedPct.toFixed(2)}%</strong>
+              <strong>3. Defectos atrapados:</strong><br>
+              ${sc.eStop ? 'La banda está detenida.' : `<code>(${sc.tWindowMs.toFixed(0)} − ${sc.fastMs}) / ${sc.scanMs}</code> → <strong>${sc.captureEff.toFixed(0)}%</strong><br>Se escapa <strong>${sc.escapedPct.toFixed(1)}%</strong> de todas las piezas.`}
             </div>
             <div class="formula-var">
-              <strong>4. Ecuaciones Ladder (IEC 61131-3) &amp; Buses SCADA / HMI:</strong><br>
-              <code>Q0.0 = I0.3</code> (Motor banda) · <code>Q0.1_lógica = I0.3 · I0.0 · (I0.1 + I0.2)</code> → <strong>${sc.q01Logic ? 'TRUE' : 'FALSE'}</strong><br>
-              <small>HMI (Interfaz Hombre-Máquina) y SCADA supervisan vía protocolos estándar <strong>OPC-UA</strong> / <strong>Modbus</strong> bajo norma <strong>IEC 61131-3</strong>.</small>
+              <strong>4. Programa del PLC:</strong><br>
+              <code>Q0.0 = I0.3</code> (la banda anda si llega la señal del paro)<br>
+              <code>Q0.1 = I0.3 · I0.0 · (I0.1 + I0.2)</code> (el pistón sale si hay pieza y defecto)
             </div>
           </div>
           <div class="kpi-strip">
-            <div class="kpi-mini">
-              <div class="k">Período Pieza</div>
-              <div class="v">${sc.tPieceMs.toFixed(0)} <span class="sym">ms</span></div>
-            </div>
-            <div class="kpi-mini">
-              <div class="k">Ventana <span class="sym">T_win</span></div>
-              <div class="v">${sc.tWindowMs.toFixed(0)} <span class="sym">ms</span></div>
-            </div>
-            <div class="kpi-mini">
-              <div class="k">Tasa Conforme</div>
-              <div class="v">${sc.goodRatePpm.toFixed(1)} <span class="sym">p/min</span></div>
-            </div>
-            <div class="kpi-mini">
-              <div class="k">Fuga Cliente</div>
-              <div class="v">${sc.escapedPct.toFixed(2)}%</div>
-            </div>
+            <div class="kpi-mini"><div class="k">Entre piezas</div><div class="v">${sc.tPieceMs.toFixed(0)} <span class="sym">ms</span></div></div>
+            <div class="kpi-mini"><div class="k">Piezas buenas</div><div class="v">${sc.goodRatePpm.toFixed(0)} <span class="sym">/min</span></div></div>
+            <div class="kpi-mini"><div class="k">Defectos que escapan</div><div class="v">${sc.escapedPpm.toFixed(1)} <span class="sym">/min</span></div></div>
+            <div class="kpi-mini"><div class="k">Sobra en el peor caso</div><div class="v">${Math.round(sc.marginMs)} <span class="sym">ms</span></div></div>
           </div>
         `;
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return '';
         const sc = computeScada(st);
-        const dyn = getDynState(st, sc);
+        const dyn = getDynState(st, viewSc(st));
         if (sc.eStop) {
-          return `<strong>Paro de Emergencia (E-STOP NC) activo:</strong> el contacto <code>I0.3</code> cayó a <code>0</code>, desenergizando el contactor de banda (<code>Q0.0 = OFF</code>) y bloqueando el solenoide desviador (<code>Q0.1 = OFF</code>). La baliza superior y SCADA reportan estado crítico.`;
+          return `<strong>Banda detenida:</strong> ${sc.cableCut ? 'el cable del paro está roto y no llega corriente. Con el contacto cerrado, eso basta para detenerla.' : 'el botón de paro cortó la señal <code>I0.3</code>. La banda y el pistón quedan sin energía.'}`;
         }
-        if (dyn.inBurst) {
-          return `<strong>Ráfaga de piezas en curso (${Math.round(dyn.burstT * 100)}%):</strong> a <code>${sc.velPpm} pzas/min</code> cada pieza cruza el desviador en <code>${sc.tWindowMs.toFixed(0)} ms</code>. ${sc.marginMs >= 0 ? `Con <code>T_resp=${sc.tRespMs} ms</code>, el pistón <code>Q0.1</code> expulsa a tiempo cada pieza defectuosa hacia la rampa.` : `Con <code>T_resp=${sc.tRespMs} ms</code>, el pistón dispara tarde y los defectos escapan por el extremo OK.`}`;
-        }
-        if (sc.marginMs >= 0) {
-          return `<strong>Celda sincronizada (margen +${Math.round(sc.marginMs)} ms):</strong> la respuesta peor caso del PLC (<code>2×${sc.scanMs} + 40 = ${sc.tRespMs} ms</code>) cabe dentro de la ventana <code>T_win = ${sc.tWindowMs.toFixed(0)} ms</code>, garantizando <strong>100% de captura</strong> de defectuosos${sc.sampleType !== 'ok' ? ` y disparo limpio de <code>Q0.1</code> ante <code>${sampleLabel(sc.sampleType)}</code>` : ''}.`;
-        }
-        return `<strong>Desborde de ventana (−${Math.abs(Math.round(sc.marginMs))} ms):</strong> a <code>${sc.velPpm} pzas/min</code> solo dispones de <code>${sc.tWindowMs.toFixed(0)} ms</code>, pero el PLC tarda <code>${sc.tRespMs} ms</code>. La captura cae a <strong>${sc.captureEff.toFixed(1)}%</strong> y escapa un <strong>${sc.escapedPct.toFixed(2)}%</strong> de piezas defectuosas. Reduce el ciclo <code>Scan</code>.`;
+        const range = `La respuesta tarda entre <code>${sc.fastMs}</code> y <code>${sc.tRespMs} ms</code>, y la pieza pasa en <code>${sc.tWindowMs.toFixed(0)} ms</code>.`;
+        if (dyn.inBurst) return `<strong>Pasando piezas:</strong> cada una llega en un momento distinto del ciclo del PLC. ${range}`;
+        if (sc.marginMs >= 0) return `<strong>Atrapa todos los defectos.</strong> ${range}`;
+        if (sc.captureEff <= 0) return `<strong>No atrapa ningún defecto.</strong> ${range}`;
+        return `<strong>Atrapa ${sc.captureEff.toFixed(0)}% de los defectos.</strong> ${range} Se escapan las piezas que más esperan la próxima lectura.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (!isGuided(st) ? buildLiveDiagrams(st) : [llegaChart, scanChart, velChart, paroTable][st.cy.step](st)),
 
       quiz: [
         {
-          id: 'q1_double_scan',
-          q: '¿Por qué la latencia peor caso de respuesta de un PLC se modela como 2 × Scan + T_válvula y no solo 1 × Scan + T_válvula?',
-          options: [
-            'Porque el PLC ejecuta cada peldaño Ladder dos veces seguidas por seguridad.',
-            'Porque si el flanco del sensor ocurre justo después de la fase de lectura de entradas del ciclo 1, no será leído hasta el ciclo 2 y actuado al final del mismo.',
-            'Porque el bus OPC-UA hacia el monitor SCADA frena la salida Q0.1 del PLC.'
-          ],
+          id: 'c21_q1_llovizna',
+          q: 'Un sensor de lluvia mide cada 10 minutos. Una llovizna de 4 minutos puede empezar en cualquier momento. ¿Qué pasa?',
+          options: ['Nunca la detecta, porque dura menos de 10 minutos', 'La detecta 40 de cada 100 veces', 'Siempre la detecta, porque mide todo el día'],
           answer: 1,
-          explain: 'Un ciclo de escaneo lee entradas solo al inicio. Si la pieza entra inmediatamente después de esa lectura, se pierde un ciclo completo de espera más el ciclo que procesa y escribe la salida (hasta 2·Scan).'
+          explain: 'La detecta si una medición cae dentro de esos 4 minutos: 4 / 10 = 40%. Que el peor caso falle no significa que falle siempre.',
         },
         {
-          id: 'q2_estop_nc',
-          q: 'En automatización industrial, ¿por qué el circuito de Paro de Emergencia (E-STOP) debe cablearse con contacto Normalmente Cerrado (NC)?',
-          options: [
-            'Por seguridad a prueba de fallos (fail-safe): si se rompe un cable o falla el voltaje de 24V, el circuito se abre igual que al pulsar la seta y detiene Q0.0 y Q0.1.',
-            'Porque los contactos NC consumen la mitad de corriente en la pantalla SCADA.',
-            'Para permitir que la banda siga girando mientras se presiona la seta.'
-          ],
+          id: 'c21_q2_mejora',
+          q: 'Un sistema lee cada 100 ms y su freno tarda 300 ms. La respuesta más lenta es 500 ms. ¿Qué la reduce más?',
+          options: ['Un freno que tarde la mitad', 'Un PLC que lea en la mitad del tiempo', 'Las dos cosas la reducen igual'],
           answer: 0,
-          explain: 'Si un E-STOP se cableara Normalmente Abierto (NA), un cable cortado o terminal flojo impediría detener la máquina en una emergencia. Con lógica NC, cualquier pérdida de continuidad corta la energía de las salidas.'
+          explain: 'Con el freno a la mitad: 200 + 150 = 350 ms. Con el PLC a la mitad: 100 + 300 = 400 ms. Conviene atacar el tiempo más grande.',
         },
         {
-          id: 'q3_high_cadence',
-          q: 'Si una línea pasa de 60 a 120 pzas/min (reduciendo T_win a 140 ms) con una electroválvula de 40 ms, ¿cuál es el tiempo máximo de Scan permitido para no perder piezas?',
-          options: [
-            'Scan ≤ 100 ms.',
-            'Scan ≤ 50 ms, ya que 2 × 50 + 40 = 140 ms ≤ T_win.',
-            'Scan ≤ 140 ms.'
-          ],
-          answer: 1,
-          explain: 'Resolviendo 2·Scan + 40 ≤ 140 ms resulta 2·Scan ≤ 100 ms, es decir, Scan ≤ 50 ms. Duplicar la cadencia de la banda recorta a la mitad la tolerancia total de latencia.'
-        }
+          id: 'c21_q3_ascensor',
+          q: 'El freno de un ascensor se puede quedar sin electricidad. ¿Cómo debe estar hecho?',
+          options: ['La electricidad aprieta el freno', 'La electricidad aprieta el freno y hay batería', 'La electricidad mantiene suelto el freno'],
+          answer: 2,
+          explain: 'Si se va la luz, el freno deja de estar suelto y aprieta solo. Es la misma idea del contacto cerrado: perder la energía lleva al estado seguro.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Banda transportadora & piezas',
-          role: 'Transporta piezas conformes (verdes) y defectuosas (rojas) bajo el arco de detección a cadencia regulable.',
-          focus: (st, uiRef) => {
-            const sc = computeScada(st);
-            uiRef.camTo(45, 34);
-            uiRef.flash(`Banda: ${sc.velPpm} pzas/min (${sc.tPieceMs.toFixed(0)} ms/pza · T_win=${sc.tWindowMs.toFixed(0)} ms)`);
-          }
+          name: 'Banda y piezas',
+          role: 'Lleva las piezas del alimentador a la salida. Las verdes están bien y las rojas tienen un defecto.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 34); uiRef.flash('Banda transportadora'); },
         },
         {
           badge: '02',
-          name: 'Arco de 3 sensores (I0.0, I0.1, I0.2)',
-          role: 'Combina detección fotoeléctrica de presencia (I0.0), inductiva metálica (I0.1) y barrera óptica de altura (I0.2).',
-          focus: (st, uiRef) => {
-            const sc = computeScada(st);
-            uiRef.camTo(62, 36);
-            uiRef.flash(`Sensores: I0.0=${+sc.i00} · I0.1=${+sc.i01} · I0.2=${+sc.i02} (${sampleLabel(sc.sampleType)})`);
-          }
+          name: 'Arco de sensores',
+          role: 'Tiene tres: uno ve si hay pieza (I0.0), otro detecta metal (I0.1) y otro mide la altura (I0.2).',
+          focus: (_st, uiRef) => { uiRef.camTo(62, 36); uiRef.flash('Sensores de presencia, metal y altura'); },
         },
         {
           badge: '03',
-          name: 'Pistón desviador neumático (Q0.1)',
-          role: 'Electroválvula 5/2 (40 ms) y cilindro que expulsa piezas defectuosas hacia la rampa lateral de rechazo.',
-          focus: (st, uiRef) => {
-            const sc = computeScada(st);
-            uiRef.camTo(30, 35);
-            uiRef.flash(`Desviador Q0.1=${sc.q01 ? 'ON' : 'OFF'} · Captura=${sc.captureEff.toFixed(1)}% · Fuga=${sc.escapedPct.toFixed(2)}%`);
-          }
+          name: 'Pistón desviador (Q0.1)',
+          role: 'Empuja las piezas defectuosas a la rampa de rechazo. Funciona con aire comprimido.',
+          focus: (_st, uiRef) => { uiRef.camTo(30, 35); uiRef.flash('Pistón: tarda 40 ms en moverse'); },
         },
         {
           badge: '04',
-          name: 'Gabinete PLC modular & seta E-STOP (I0.3)',
-          role: 'Aloja fuente 24V, CPU, módulos I/O, contactor Q0.0, baliza tricolor y seta NC de seguridad cableada.',
-          focus: (st, uiRef) => {
-            const sc = computeScada(st);
-            uiRef.camTo(42, 32);
-            uiRef.flash(`PLC: Scan=${sc.scanMs} ms · T_resp=${sc.tRespMs} ms · E-STOP=${sc.eStop ? 'ACTIVO' : 'LIBRE'}`);
-          }
+          name: 'Gabinete del PLC y botón de paro',
+          role: 'El PLC lee los sensores, decide y mueve la banda y el pistón. El botón rojo detiene todo.',
+          focus: (_st, uiRef) => { uiRef.camTo(42, 32); uiRef.flash('Gabinete del PLC y botón de paro (I0.3)'); },
         },
         {
           badge: '05',
-          name: 'Consola SCADA / HMI & Bus OPC-UA (Rayos X)',
-          role: 'Supervisa OEE, captura y latencias en tiempo real vía OPC-UA/Modbus; Rayos X revela CPU, cilindro y bus.',
-          focus: (st, uiRef) => {
-            const sc = computeScada(st);
-            uiRef.camTo(36, 36);
-            uiRef.setXR(true);
-            uiRef.flash(`Rayos X: CPU PLC, módulos I/O, cilindro Q0.1 y bus OPC-UA → SCADA (${sc.captureEff.toFixed(1)}%)`);
-          }
-        }
+          name: 'Monitor SCADA',
+          role: 'Muestra a las personas lo que hace la línea. Recibe los datos del PLC por un cable de red.',
+          focus: (_st, uiRef) => { uiRef.camTo(36, 36); uiRef.setXR(true); uiRef.flash('SCADA: supervisión de la línea'); },
+        },
       ],
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
-    function drawScadaCallouts(items, boxB) {
+    /* Etiquetas laterales que esquivan el HUD y los botones de vista */
+    function labCallouts(items, boxB) {
       const pts = [];
       for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
       const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
-      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : (LabCycle.narrow() ? 11 : 8.2) * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
       const colL = [], colR = [];
       const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
       const btn = document.getElementById('btns');
@@ -1650,31 +1798,48 @@
 
     function sceneWithXR(st, palMat) {
       const kXr = ease(st.xr || 0);
-      let s = makeScadaScene(st, palMat);
-      const sc = computeScada(st);
+      const sc = viewSc(st);
       const dyn = getDynState(st, sc);
-
       const items = kXr > 0.6 ? [
-        { at: [31, 21.5, 42], text: 'CPU PLC + I/O 24V', on: !sc.eStop },
-        { at: [45, 54, 34], text: 'ARCO SENSORES I/O', on: dyn.i01Lit || dyn.i02Lit },
-        { at: [66, 41, 22], text: 'CILINDRO Q0.1', on: dyn.q01Lit },
-        { at: [66, 21.5, 6], text: 'BUS OPC-UA / MODBUS', on: !sc.eStop },
-        { at: [102, 22, 16], text: 'GATEWAY SCADA', on: !sc.eStop && sc.marginMs >= 0 },
+        { at: [31, 21.5, 42], text: 'PLC', on: false },
+        { at: [45, 54, 34], text: 'SENSORES', on: dyn.i01Lit || dyn.i02Lit },
+        { at: [66, 41, 22], text: 'CILINDRO', on: dyn.q01Lit },
+        { at: [66, 21.5, 6], text: 'CABLE DE RED', on: false },
+        { at: [102, 22, 16], text: 'SERVIDOR SCADA', on: false },
       ] : [
-        { at: [34, 31, 45], text: 'GABINETE PLC', on: !sc.eStop },
-        { at: [28, 34, 25], text: 'SETA E-STOP NC', on: sc.eStop },
-        { at: [45, 54, 41], text: 'SENSORES I0.0-I0.2', on: dyn.i01Lit || dyn.i02Lit },
-        { at: [66, 41, 25], text: 'DESVIADOR Q0.1', on: dyn.q01Lit },
-        { at: [98, 25, 41], text: 'CONSOLA SCADA', on: !sc.eStop },
+        { at: [34, 31, 45], text: 'PLC', on: false },
+        { at: [28, 34, 25], text: sc.cableCut && !sc.blank ? 'PARO: CABLE ROTO' : 'PARO', on: sc.pressed || sc.cableCut || (sc.g && sc.step === 3) },
+        { at: [45, 54, 41], text: 'SENSORES', on: dyn.i01Lit || dyn.i02Lit },
+        { at: [66, 41, 25], text: 'PISTÓN', on: dyn.q01Lit },
+        { at: [98, 25, 41], text: 'MONITOR SCADA', on: false },
       ];
-      return s + (items.length ? drawScadaCallouts(items, SC_BOUNDS) : '');
+      return makeScadaScene(st, palMat) + labCallouts(items, SC_BOUNDS);
+    }
+
+    // Cambia la pieza de prueba y el momento del ciclo en que llega
+    function probarPieza(st, uiRef) {
+      st.burstActive = false;
+      st.burstT = 0;
+      const order = ['ok', 'metal_err', 'altura_err'];
+      st.sample_type = order[(order.indexOf(st.sample_type) + 1) % order.length];
+      if (st.sample_type !== 'ok') st.fase = nextPhase(st.fase);
+      const sc = computeScada(st);
+      uiRef.flash(sc.eStop ? 'La banda está detenida'
+        : sc.sampleType === 'ok' ? 'Pieza buena: sigue hasta la salida'
+          : `Esperó ${Math.round(sc.waitMs)} ms y el pistón se movió a los ${Math.round(sc.pieceMs)} ms: ${sc.hit ? 'se desvía' : 'se escapa'}`);
+    }
+    function pulsarParo(st, uiRef) {
+      st.e_stop = !st.e_stop;
+      st.burstActive = false;
+      st.burstT = 0;
+      uiRef.flash(st.e_stop ? 'Botón presionado: la banda se detiene' : st.cable_roto ? 'Botón libre, pero el cable sigue roto' : 'Botón libre: la banda anda');
     }
 
     ui = mountFigure({
       mountEl: '#cf-mount',
       fig: '21',
       turn: 'full',
-      title: 'Celda Automatizada: PLC, Sensores, Desviador y SCADA',
+      title: 'Banda con sensores, pistón y PLC',
       credit: false,
       palette: 'cobalt',
       size: [SC_W, SC_D, SC_H],
@@ -1683,103 +1848,74 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const sc = computeScada(st);
-        return `Vel=${sc.velPpm}ppm · Scan=${sc.scanMs}ms · T_resp=${sc.tRespMs}ms vs T_win=${sc.tWindowMs.toFixed(0)}ms · Captura=${sc.captureEff.toFixed(1)}% · ${sc.eStop ? 'E-STOP' : 'RUN'}`;
+        return sc.eStop ? 'Banda detenida' : `${sc.velPpm} piezas/min · ciclo ${sc.scanMs} ms · atrapa ${sc.captureEff.toFixed(0)}%`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const sc = viewSc(st), small = true;
+          const show = v => (sc.blank ? '—' : v);
+          return [
+            [
+              { label: 'La pieza', value: show(sc.hit ? 'Se desvía' : 'Se escapa') },
+              { label: 'El pistón se mueve a los', value: show(`${Math.round(sc.pieceMs)} ms`), small },
+            ],
+            [
+              { label: 'Defectos atrapados', value: show(pct(sc.captureEff)) },
+              { label: 'Respuesta más lenta', value: show(`${sc.tRespMs} ms`), small },
+            ],
+            [
+              { label: 'Ganancia por minuto', value: show(usd(sc.profit)) },
+              { label: 'Defectos que se escapan', value: show(`${sc.escapedPpm.toFixed(1)}/min`), small },
+            ],
+            [
+              { label: 'La banda', value: show(sc.eStop ? 'Se detiene' : 'Sigue') },
+              { label: 'Cable del botón', value: 'Roto', small },
+            ],
+          ][sc.step];
+        }
         const sc = computeScada(st);
         return [
-          { label: "LATENCIA <span style='text-transform:none'>PLC</span>", value: `${sc.tRespMs} <span style='text-transform:none'>ms</span>` },
-          { label: 'MARGEN VENTANA', value: `${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} <span style='text-transform:none'>ms</span>`, small: true },
-          { label: 'CAPTURA DEFECTOS', value: `${sc.captureEff.toFixed(1)}%`, small: true },
-          { label: "ESTADO <span style='text-transform:none'>SCADA</span>", value: sc.eStop ? 'E-STOP' : (sc.marginMs >= 0 ? 'ÓPTIMO' : 'FUGA'), small: true },
+          { label: 'Defectos atrapados', value: sc.eStop ? '—' : `${sc.captureEff.toFixed(0)}%` },
+          { label: 'Respuesta', value: `${sc.fastMs} a ${sc.tRespMs} ms`, small: true },
+          { label: 'Tiempo al alcance', value: `${sc.tWindowMs.toFixed(0)} ms`, small: true },
+          { label: 'Banda', value: sc.eStop ? 'Detenida' : 'En marcha', small: true },
         ];
       },
 
       buttons: [
+        { label: 'Probar una pieza', onClick: probarPieza },
+        { label: 'Botón de paro', onClick: pulsarParo },
         {
-          label: 'Probar pieza defectuosa (Desviar)',
+          label: 'Cortar o reparar el cable',
           onClick: (st, uiRef) => {
+            st.cable_roto = !st.cable_roto;
             st.burstActive = false;
-            st.burstT = 0;
-            const order = ['ok', 'metal_err', 'altura_err'];
-            st.sample_type = order[(order.indexOf(st.sample_type) + 1) % order.length];
-            const sc = computeScada(st);
-            if (sc.eStop) {
-              uiRef.flash(`Pieza "${sampleLabel(sc.sampleType)}" bajo arco — E-STOP bloquea banda y Q0.1`);
-            } else if (sc.sampleType === 'ok') {
-              uiRef.flash('Pieza OK bajo arco: I0.1=0, I0.2=0 → pasa limpia hacia Salida OK');
-            } else if (sc.q01) {
-              uiRef.flash(`¡Desvío Q0.1 ejecutado! ${sampleLabel(sc.sampleType)} expulsada en ${sc.tRespMs} ms ≤ ${sc.tWindowMs.toFixed(0)} ms`);
-            } else {
-              uiRef.flash(`¡FUGA! ${sampleLabel(sc.sampleType)} detectada, pero ${sc.tRespMs} ms > ${sc.tWindowMs.toFixed(0)} ms`);
-            }
+            uiRef.flash(st.cable_roto ? 'Cable del paro roto: sin corriente, la banda se detiene' : 'Cable reparado');
           },
         },
         {
-          label: 'Paro de Emergencia (E-STOP)',
+          label: 'Ver pasar 6 piezas',
           onClick: (st, uiRef) => {
-            st.e_stop = !st.e_stop;
-            if (st.e_stop) {
-              st.burstActive = false;
-              st.burstT = 0;
-            }
-            const sc = computeScada(st);
-            uiRef.flash(sc.eStop
-              ? 'E-STOP NC ACTIVADO: I0.3=0 → motor Q0.0=OFF y pistón Q0.1=OFF'
-              : `E-STOP liberado: banda en marcha (${sc.velPpm} pzas/min) · Q0.0=ON`);
-          },
-        },
-        {
-          label: 'Simular ráfaga de piezas',
-          onClick: (st, uiRef) => {
-            const sc = computeScada(st);
-            if (sc.eStop) {
-              uiRef.flash('E-STOP activo: libera el Paro de Emergencia para arrancar la banda (Q0.0)');
-              return;
-            }
+            if (computeScada(st).eStop) return uiRef.flash('La banda está detenida');
             startBurstSim(st, uiRef);
-            uiRef.flash(`Ráfaga a ${sc.velPpm} pzas/min: ${sc.marginMs >= 0 ? 'expulsión precisa Q0.1' : `desborde −${Math.abs(Math.round(sc.marginMs))} ms (fuga)`}`);
+            uiRef.flash('Cada pieza llega en un momento distinto del ciclo');
           },
         },
       ],
 
       acts: {
-        conveyor: (st, _el, uiRef) => {
-          const sc = computeScada(st);
-          uiRef.flash(`Banda ${sc.q00 ? 'RUN' : 'STOP'}: ${sc.velPpm} pzas/min · T_pza=${sc.tPieceMs.toFixed(0)} ms · T_win=${sc.tWindowMs.toFixed(0)} ms`);
-        },
-        sensors: (st, _el, uiRef) => {
-          const sc = computeScada(st);
-          uiRef.flash(`Arco sensores: I0.0=${+sc.i00} · I0.1(Metal)=${+sc.i01} · I0.2(Altura)=${+sc.i02}`);
-        },
-        piece: (st, _el, uiRef) => {
-          st.burstActive = false;
-          const order = ['ok', 'metal_err', 'altura_err'];
-          st.sample_type = order[(order.indexOf(st.sample_type) + 1) % order.length];
-          const sc = computeScada(st);
-          uiRef.flash(`Pieza de prueba: ${sampleLabel(sc.sampleType)} · Q0.1=${sc.q01 ? 'ON' : 'OFF'}`);
-        },
-        diverter: (st, _el, uiRef) => {
-          const sc = computeScada(st);
-          uiRef.flash(`Pistón desviador Q0.1=${sc.q01 ? 'DISPARADO' : 'RETRAÍDO'} · Actuación válvula=40 ms · Captura=${sc.captureEff.toFixed(1)}%`);
-        },
-        plc: (st, _el, uiRef) => {
-          const sc = computeScada(st);
-          uiRef.flash(`Gabinete PLC: Scan=${sc.scanMs} ms · Peor caso=${sc.tRespMs} ms · Q0.0=${+sc.q00} Q0.1=${+sc.q01}`);
-        },
-        estop: (st, _el, uiRef) => {
-          st.e_stop = !st.e_stop;
-          if (st.e_stop) st.burstActive = false;
-          const sc = computeScada(st);
-          uiRef.flash(sc.eStop
-            ? 'Seta E-STOP NC pulsada: corte inmediato Q0.0=OFF y Q0.1=OFF'
-            : 'Seta E-STOP restablecida: I0.3=1 → celda habilitada');
-        },
+        conveyor: (st, _el, uiRef) => uiRef.flash(`Banda: una pieza cada ${computeScada(st).tPieceMs.toFixed(0)} ms`),
+        sensors: (st, _el, uiRef) => uiRef.flash(`Bajo los sensores: ${sampleLabel(computeScada(st).sampleType)}`),
+        piece: (st, _el, uiRef) => probarPieza(st, uiRef),
+        diverter: (_st, _el, uiRef) => uiRef.flash(`Pistón: tarda ${VALVE_MS} ms en moverse`),
+        plc: (st, _el, uiRef) => uiRef.flash(`PLC: lee los sensores cada ${computeScada(st).scanMs} ms`),
+        estop: (st, _el, uiRef) => pulsarParo(st, uiRef),
         scada: (st, _el, uiRef) => {
           const sc = computeScada(st);
-          uiRef.flash(`SCADA OPC-UA: Captura=${sc.captureEff.toFixed(1)}% · Fuga=${sc.escapedPct.toFixed(2)}% · Margen=${sc.marginMs >= 0 ? '+' : ''}${Math.round(sc.marginMs)} ms`);
+          uiRef.flash(sc.eStop ? 'Monitor: banda detenida' : `Monitor: atrapa ${sc.captureEff.toFixed(0)}% de los defectos`);
         },
       },
 
@@ -1813,10 +1949,10 @@
     });
 
     xrMount(() => ui, st => {
-      if (st.xr <= 0.5) return '';
-      const sc = computeScada(st);
-      return `Rayos X activo: CPU PLC + módulos I/O 24V, relevador E-STOP NC, cilindro neumático Q0.1 y bus industrial OPC-UA / Modbus hacia SCADA (${sc.captureEff.toFixed(1)}% captura).`;
+      return st.xr <= 0.5 ? '' : 'Rayos X: PLC, cilindro y red.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.78 });
 
     if (window.__lab) window.__lab.sync();
   })();

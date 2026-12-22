@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Diseño de Almacén, Slotting ABC y Picking — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .wh-extra-head {
       display: flex;
@@ -84,6 +85,11 @@
     .sym {
       text-transform: none;
     }
+    .wh-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ink); }
+    .wh-table th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 4px 8px 6px 0; }
+    .wh-table td { padding: 7px 8px 7px 0; border-top: 1px solid var(--rule); }
+    .wh-table .num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; }
+    .wh-table tr.now td { font-weight: 700; }
     @media (max-width: 680px) {
       .lab-nav-btn {
         white-space: normal;
@@ -103,6 +109,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -181,17 +188,43 @@
 
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+    /* Decisiones de los pasos guiados */
+    const PRODUCTOS = {
+      B4: { name: 'Llantas', tag: 'LLANTAS', size: 'Grande', price: 180, h: 8.4 },
+      C5: { name: 'Taladros', tag: 'TALADROS', size: 'Mediano', price: 420, h: 6.0 },
+      A3: { name: 'Cinta', tag: 'CINTA', size: 'Pequeño', price: 3, h: 4.6 },
+      A1: { name: 'Guantes', tag: 'GUANTES', size: 'Pequeño', price: 4, h: 4.6 },
+      B2: { name: 'Focos', tag: 'FOCOS', size: 'Mediano', price: 12, h: 6.0 },
+    };
+    const PUESTO_LIBRE = 'C4'; // el que menos sale de la zona cercana: le cede el puesto
+    const MUDANZAS = [['A1', 'C4'], ['A2', 'C2'], ['A3', 'C1'], ['B1', 'B3']]; // de mayor a menor salida
+    const MEJORAS = {
+      pasillo: { aisle: 25, done: 'Con pasillos de 25 m' },
+      electrico: { v: 1.6, done: 'Con el carro eléctrico' },
+      lector: { pick: 22, done: 'Con el lector de códigos' },
+      luces: { sort: 1, done: 'Con luces en las cestas' },
+    };
+    const swapBays = (assign, pairs) => {
+      const to = {};
+      pairs.forEach(([a, b]) => { to[a] = b; to[b] = a; });
+      return Object.fromEntries(Object.entries(assign).map(([z, ids]) => [z, ids.map(id => to[id] || id)]));
+    };
+
     function computeWarehouse(st) {
       const slotting = st.slotting === 'abc' ? 'abc' : 'aleatorio';
+      const mej = MEJORAS[st.mejora] || {};
+      const vWalk = mej.v || V_WALK;
       const batchOrders = clampVal(st.batch_orders != null ? Math.round(Number(st.batch_orders)) : 1, 1, 6);
-      const aisleLen = clampVal(st.aisle_len != null ? Math.round(Number(st.aisle_len) / 5) * 5 : 40, 20, 60);
-      const pickSec = clampVal(st.pick_s != null ? Math.round(Number(st.pick_s)) : 10, 6, 20);
+      const aisleLen = mej.aisle || clampVal(st.aisle_len != null ? Math.round(Number(st.aisle_len) / 5) * 5 : 40, 20, 60);
+      const pickSec = mej.pick || clampVal(st.pick_s != null ? Math.round(Number(st.pick_s)) : 30, 10, 60);
+      const sortEach = mej.sort || clampVal(st.sort_s != null ? Math.round(Number(st.sort_s)) : 3, 0, 8);
 
       const dOro = 2 * 0.22 * aisleLen;
       const dMed = 2 * 0.55 * aisleLen;
       const dFon = 2 * 0.88 * aisleLen;
 
-      const assign = POLICIES[slotting];
+      const pairs = st.mudar ? [[st.mudar, PUESTO_LIBRE]] : MUDANZAS.slice(0, st.nMove || 0);
+      const assign = pairs.length ? swapBays(POLICIES[slotting], pairs) : POLICIES[slotting];
       const zoneDist = { oro: dOro, media: dMed, fondo: dFon };
 
       let rawWeighted = 0;
@@ -211,8 +244,10 @@
       const factorBatch = (1 + 0.35 * (batchOrders - 1)) / batchOrders;
       const distPerLine = rawDistLine * factorBatch;
       const kmDay = (distPerLine * TOTAL_PICKS) / 1000;
-      const walkSecLine = distPerLine / V_WALK;
-      const totalSecLine = walkSecLine + pickSec;
+      const walkSecLine = distPerLine / vWalk;
+      // Con varios pedidos en el carro hay que dejar cada producto en la cesta correcta
+      const sortSecLine = sortEach * (batchOrders - 1);
+      const totalSecLine = walkSecLine + pickSec + sortSecLine;
       const walkSharePct = (walkSecLine / totalSecLine) * 100;
       const linesPerHour = 3600 / totalSecLine;
 
@@ -248,7 +283,10 @@
         distPerLine,
         kmDay,
         walkSecLine,
+        sortEach,
+        sortSecLine,
         totalSecLine,
+        near: zonePicks.oro / TOTAL_PICKS >= 0.5,
         walkSharePct,
         linesPerHour,
         baseDistLine,
@@ -258,6 +296,33 @@
         trafficMed,
         trafficFon,
       };
+    }
+
+    /* Ciclo guiado (shared/lab-cycle.js): hasta resolver el experimento, los resultados
+       que se muestran son los de la última prueba, no los del valor que se mueve. */
+    const { guided: isGuided, veiled: isVeiled } = LabCycle;
+    const HOY = [{ mudar: null }, { batch_orders: 1 }, { mejora: null }, { nMove: 0, batch_orders: 1 }];
+    const seenSt = st => (!isVeiled(st) ? st : { ...st, ...(st.cy.last ? st.cy.last.v : HOY[st.cy.step]) });
+    const seenW = st => computeWarehouse(seenSt(st));
+
+    // Aspecto de cada producto: en el paso 1 la clase no se ve hasta explicar el resultado
+    function skuLook(st, id) {
+      const cls = SKU_BY_ID[id].cls;
+      const look = {
+        mat: classMaterial(cls), ink: cls === 'C' ? INK : '#fbfaf3', label: id, band: cls === 'A',
+        h: cls === 'A' ? 8.4 : (cls === 'B' ? 6.0 : 4.0), pillar: true,
+      };
+      if (!isGuided(st) || st.cy.step !== 0) return look;
+      const p = PRODUCTOS[id];
+      look.label = p ? p.tag : '';
+      look.h = p ? p.h : 5.0;
+      look.band = false;
+      if (!st.cy.reveal) {
+        look.pillar = false;
+        look.mat = id === st.mudar ? M_GOLD : p ? M_CLASS_B : M_CLASS_C;
+        look.ink = id === st.mudar || !p ? INK : '#fbfaf3';
+      }
+      return look;
     }
 
     /* ---------- Geometría adaptativa del pasillo según aisleLen ---------- */
@@ -287,14 +352,27 @@
     }
 
     /* ---------- Ruta 3D de Picking y Animación Finita (~3.0 s) ---------- */
-    function buildRoutePoints(w, geo) {
+    // Dónde se detiene el carro: junto al producto elegido (paso 1) o en la zona con más salidas
+    function cartStop(st, w, geo) {
+      if (st.mudar) {
+        const loc = w.skuLocation[st.mudar];
+        return { x: geo.zones[loc.zone].mid, y: loc.bay < 2 ? 24.5 : 58.5 };
+      }
+      return { x: w.near ? geo.zones.oro.mid : geo.zones.fondo.mid, y: 24.5 };
+    }
+
+    function buildRoutePoints(w, geo, st) {
       const { oro, media, fondo } = geo.zones;
       const xMuelle = 115;
       const xApron = 108.5;
       const yA1 = 24.5; // Pasillo 1
       const yA2 = 58.5; // Pasillo 2
 
-      if (w.slotting === 'abc') {
+      if (st.mudar) {
+        const to = cartStop(st, w, geo);
+        return [[xMuelle, 43], [xApron, 43], [xApron, to.y], [to.x, to.y], [xApron, to.y], [xApron, 43], [xMuelle, 43]];
+      }
+      if (w.near) {
         // Ruta concentrada en Zona Oro; al agrupar varios pedidos (batch) incursiona en Media y ocasionalmente Fondo
         if (w.batchOrders >= 5) {
           return [
@@ -439,15 +517,15 @@
     /* ---------- Constructores de Módulos 3D ---------- */
 
     // Pallet + carga coloreada por clase ABC + columna interna de demanda en Rayos X
-    function renderSkuPallet(skuId, bx0, by0, bx1, by1, faceDir, k, highlighted) {
+    function renderSkuPallet(skuId, bx0, by0, bx1, by1, faceDir, k, highlighted, look) {
       const sku = SKU_BY_ID[skuId];
-      const clsMat = classMaterial(sku.cls);
+      const clsMat = look.mat;
       const px0 = bx0 + 1.5;
       const px1 = bx1 - 1.5;
       const py0 = by0 + 1.1;
       const py1 = by1 - 1.1;
 
-      const cargoH = sku.cls === 'A' ? 8.4 : (sku.cls === 'B' ? 6.0 : 4.0);
+      const cargoH = look.h;
       const zPalTop = 5.4;
       const zCargoTop = zPalTop + cargoH;
 
@@ -462,7 +540,7 @@
       if (k <= 0.02) {
         s += box(cx0, cy0, zPalTop, cx1, cy1, zCargoTop, clsMat, tone, 0.85);
         // Banda dorada distintiva para Clase A (terracota/rojo-dorado)
-        if (sku.cls === 'A') {
+        if (look.band) {
           s += box(cx0 - 0.06, cy0 - 0.06, zCargoTop - 1.5, cx1 + 0.06, cy1 + 0.06, zCargoTop - 0.25, M_GOLD, toneI, 0.65);
         }
         if (highlighted) {
@@ -474,30 +552,33 @@
         // Pilar interno proporcional al volumen diario de picks (A1=260 hasta C5=8)
         const pillarH = 1.6 + (sku.picks / 260) * 10.5;
         const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2;
-        s += `<g opacity="${f(k)}">`;
-        s += box(mx - 1.8, my - 1.8, zPalTop + 0.2, mx + 1.8, my + 1.8, zPalTop + pillarH, sku.cls === 'A' ? M_GOLD : clsMat, toneI, 0.75);
-        s += `</g>`;
+        if (look.pillar) {
+          s += `<g opacity="${f(k)}">`;
+          s += box(mx - 1.8, my - 1.8, zPalTop + 0.2, mx + 1.8, my + 1.8, zPalTop + pillarH, sku.cls === 'A' ? M_GOLD : clsMat, toneI, 0.75);
+          s += `</g>`;
+        }
         s += `<g opacity="${f(nearA)}">${box(cx0, cy0, zPalTop, cx1, cy1, zCargoTop, clsMat, tone, 0.8)}</g>`;
         s += hullInk(ptsCargo, 1.35);
       }
 
       // Etiqueta SKU siempre legible arriba y en la cara hacia el pasillo
       const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2;
+      const fsTop = look.label.length > 3 ? 1.9 : 2.75;
       if (vis([0, 0, 1])) {
-        s += txTop(mx, my, zCargoTop + 0.18, skuId, 2.75, sku.cls === 'C' ? INK : '#fbfaf3', 800);
+        s += txTop(mx, my, zCargoTop + 0.18, look.label, fsTop, look.ink, 800);
       }
       if (faceDir > 0 && vis([0, 1, 0])) {
-        s += txY(mx, cy1 + 0.16, zPalTop + cargoH * 0.36, skuId, 1.95, sku.cls === 'C' ? INK : '#fbfaf3', 800);
+        s += txY(mx, cy1 + 0.16, zPalTop + cargoH * 0.36, look.label, 1.95, look.ink, 800);
       }
       if (faceDir < 0 && vis([0, -1, 0])) {
-        s += txNegY(mx, cy0 - 0.16, zPalTop + cargoH * 0.36, skuId, 1.95, sku.cls === 'C' ? INK : '#fbfaf3', 800);
+        s += txNegY(mx, cy0 - 0.16, zPalTop + cargoH * 0.36, look.label, 1.95, look.ink, 800);
       }
 
       return act('sku_' + sku.cls.toLowerCase(), s, `data-sku="${skuId}"`);
     }
 
     // Genera todas las piezas disjuntas de un rack longitudinal dividido en 3 zonas
-    function pushRackPieces(parts, zones, y0, y1, slotsIds, faceDir, k, activeZone) {
+    function pushRackPieces(parts, zones, y0, y1, slotsIds, faceDir, k, activeZone, st) {
       const zUprightTop = 23.6;
       const zBeamBot = 21.6;
       const zBeamTop = 22.9;
@@ -546,17 +627,17 @@
         });
 
         // Pallet + SKU en el interior de la bahía (estrictamente disjunto de postes y vigas)
-        const sku = SKU_BY_ID[skuId];
-        const cargoH = sku.cls === 'A' ? 8.4 : (sku.cls === 'B' ? 6.0 : 4.0);
+        const look = skuLook(st, skuId);
+        const cargoH = look.h;
         parts.push({
           box: [[bx0 + 1.4, y0 + 1.0, 4.0], [bx1 - 1.4, y1 - 1.0, 5.4 + cargoH + 0.2]],
-          svg: renderSkuPallet(skuId, bx0, y0, bx1, y1, faceDir, k, isHi),
+          svg: renderSkuPallet(skuId, bx0, y0, bx1, y1, faceDir, k, isHi || (isVeiled(st) && skuId === st.mudar), look),
         });
       });
     }
 
     // Carro Picker Multi-Pedido (Batch 1..6)
-    function renderPickerCart(cx, cy, dir, batchOrders, palMat, k) {
+    function renderPickerCart(cx, cy, dir, batchOrders, palMat, k, mejora) {
       const hx = dir === 'x' ? 4.0 : 3.2;
       const hy = dir === 'x' ? 3.2 : 4.0;
       const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy;
@@ -588,6 +669,7 @@
           const ty1 = y0 + 0.5 + (r + 1) * toteD - 0.15;
           const toteMat = placed === 0 ? M_CLASS_B : (placed % 2 === 1 ? M_EMERALD : M_GOLD);
           s += box(tx0, ty0, 7.0, tx1, ty1, 10.6, toteMat, toneI, 0.75);
+          if (mejora === 'luces') s += cyl((tx0 + tx1) / 2, ty1 - 0.7, 10.6, 13.4, 0.75, M_HOT, toneI, 0.6, 10);
           placed++;
         }
       }
@@ -597,6 +679,12 @@
       s += rod([mx, y0 + 0.8, 7.0], [mx + 0.8, y0 + 0.8, 13.8], 0.45, DARK, toneI, 0.6, 0.45, 8);
       s += rod([mx, y1 - 0.8, 7.0], [mx + 0.8, y1 - 0.8, 13.8], 0.45, DARK, toneI, 0.6, 0.45, 8);
       s += rod([mx + 0.8, y0 + 0.8, 13.8], [mx + 0.8, y1 - 0.8, 13.8], 0.52, DARK, toneI, 0.65, 0.52, 8);
+
+      if (mejora === 'electrico') s += box(x0 - 2.4, y0 + 0.6, 5.0, x0, y1 - 0.6, 9.4, M_EMERALD, toneI, 0.8);
+      if (mejora === 'lector') {
+        s += rod([mx, cy, 13.8], [mx, cy, 19.5], 0.5, DARK, toneI, 0.6, 0.5, 8);
+        s += box(mx - 2.4, cy - 1.6, 19.5, mx + 1.2, cy + 1.6, 22, M_HOT, toneI, 0.8);
+      }
 
       // Terminal RF / Indicador de batch arriba de la manija
       s += box(mx - 0.3, cy - 1.4, 13.8, mx + 1.4, cy + 1.4, 15.8, DARK, toneI, 0.7);
@@ -635,7 +723,8 @@
     }
 
     // Muelle de Despacho (Pilares laterales, rampa niveladora y balizas)
-    function pushDockPieces(parts, w, palMat, k) {
+    function pushDockPieces(parts, w, palMat, k, guidedNow) {
+      const isAbc = !guidedNow && w.slotting === 'abc';
       // Rampa / plataforma niveladora de acero (baja altura para no tapar Zona Oro)
       parts.push({
         box: [[120, 29, 4], [131.5, 57, 5.4]],
@@ -648,16 +737,16 @@
         { y0: 20, y1: 26 },
         { y0: 60, y1: 66 },
       ];
-      const dockMat = w.slotting === 'abc' ? M_EMERALD : palMat;
+      const dockMat = isAbc ? M_EMERALD : palMat;
       for (const jb of jambs) {
         let js = '';
         js += box(122, jb.y0, 4, 130, jb.y1, 18.5, dockMat, tone, 0.95);
         // Tope de caucho frontal (+x)
         js += box(130, jb.y0 + 1.0, 4.5, 131.4, jb.y1 - 1.0, 10.5, DARK, toneI, 0.75);
         // Baliza luminosa superior
-        js += cyl(126, (jb.y0 + jb.y1) / 2, 18.5, 21.2, 1.4, w.slotting === 'abc' ? M_EMERALD : M_GOLD, toneI, 0.8, 12);
+        js += cyl(126, (jb.y0 + jb.y1) / 2, 18.5, 21.2, 1.4, isAbc ? M_EMERALD : M_GOLD, toneI, 0.8, 12);
         if (vis([0, 1, 0]) && jb.y1 === 66) {
-          js += txY(126, jb.y1 + 0.18, 10.5, w.slotting === 'abc' ? 'ABC OK' : 'ALEAT', 1.7, '#fbfaf3', 800);
+          js += txY(126, jb.y1 + 0.18, 10.5, guidedNow ? 'SALIDA' : isAbc ? 'ABC' : 'ALEAT', 1.7, '#fbfaf3', 800);
         }
         parts.push({
           box: [[122, jb.y0, 4], [131.4, jb.y1, 21.5]],
@@ -667,7 +756,7 @@
 
       // Dos pallets consolidados en zona de despacho listos para carga
       const outPallets = [
-        { x0: 107, y0: 21, x1: 115, y1: 29, mat: w.slotting === 'abc' ? M_CLASS_A : M_CLASS_B },
+        { x0: 107, y0: 21, x1: 115, y1: 29, mat: isAbc ? M_CLASS_A : M_CLASS_B },
         { x0: 107, y0: 54, x1: 115, y1: 62, mat: M_CLASS_B },
       ];
       for (const op of outPallets) {
@@ -688,7 +777,8 @@
       const { oro, media, fondo } = geo.zones;
 
       // Posición actual del carro picker (estática por política o animada en ruta)
-      const routePts = buildRoutePoints(w, geo);
+      const guidedNow = isGuided(st);
+      const routePts = buildRoutePoints(w, geo, st);
       let cartState;
       let activeZone = null;
       if (st.simActive) {
@@ -697,9 +787,8 @@
         else if (cartState.x <= media.x1 + 2) activeZone = 'media';
         else if (cartState.x <= oro.x1 + 2) activeZone = 'oro';
       } else {
-        const restX = w.slotting === 'abc' ? oro.mid : fondo.mid;
-        cartState = { x: restX, y: 24.5, dir: 'x', trail: routePts };
-        activeZone = w.slotting === 'abc' ? 'oro' : 'fondo';
+        cartState = { ...cartStop(st, w, geo), dir: 'x', trail: routePts };
+        activeZone = guidedNow ? null : w.near ? 'oro' : 'fondo';
       }
 
       let s = '';
@@ -740,14 +829,14 @@
 
       // Etiquetas de piso para las 3 zonas sobre el pasillo frontal libre (y = 78.2)
       if (vis([0, 0, 1])) {
-        s += txTop(oro.mid, 78.2, 4.08, 'ORO', 2.8, '#8a6209', 800);
+        s += txTop(oro.mid, 78.2, 4.08, guidedNow ? 'CERCA' : 'ORO', 2.8, '#8a6209', 800);
         s += txTop(media.mid, 78.2, 4.08, 'MEDIA', 2.6, '#6c6558', 700);
         s += txTop(fondo.mid, 78.2, 4.08, 'FONDO', 2.6, '#6c6558', 700);
         s += txTop(geo.xStart + 2.5, 78.2, 4.08, `${w.aisleLen}m`, 2.3, '#6c6558', 700);
       }
 
       // 4. Mapa de calor de picks locales en Rayos X (sobre Pasillo 1 y Pasillo 2)
-      if (k > 0.02) {
+      if (k > 0.02 && !isVeiled(st)) {
         const heatCol = ratio => ratio >= 0.50 ? '#e2483d' : (ratio >= 0.22 ? '#f0ac3a' : '#85a9cc');
         const heatOp = ratio => (0.20 + 0.54 * ratio) * k;
         const heatZones = [
@@ -772,7 +861,7 @@
 
       // 5. Trazo de ruta de picking sobre el piso (z = 4.09)
       const trailPts3 = (st.simActive ? cartState.trail : routePts).map(([px, py]) => [px, py, 4.09]);
-      const routeCol = w.slotting === 'abc' ? '#24573e' : '#c23a28';
+      const routeCol = guidedNow ? '#2c5899' : w.slotting === 'abc' ? '#24573e' : '#c23a28';
       if (trailPts3.length >= 2) {
         s += `<path d="${pd(trailPts3, false)}" fill="none" stroke="${routeCol}" stroke-width="${f(1.5 + 0.8 * k)}" stroke-dasharray="3.2 2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>`;
       }
@@ -784,25 +873,25 @@
       const r2BSlots = [w.assign.fondo[2], w.assign.media[2], w.assign.oro[2]];
       const r3Slots = [w.assign.fondo[3], w.assign.media[3], w.assign.oro[3]];
 
-      pushRackPieces(parts, geo.zones, 8.0, 17.0, r1Slots, 1, k, activeZone);
-      pushRackPieces(parts, geo.zones, 32.0, 41.0, r2ASlots, -1, k, activeZone);
-      pushRackPieces(parts, geo.zones, 42.0, 51.0, r2BSlots, 1, k, activeZone);
-      pushRackPieces(parts, geo.zones, 66.0, 75.0, r3Slots, -1, k, activeZone);
+      pushRackPieces(parts, geo.zones, 8.0, 17.0, r1Slots, 1, k, activeZone, st);
+      pushRackPieces(parts, geo.zones, 32.0, 41.0, r2ASlots, -1, k, activeZone, st);
+      pushRackPieces(parts, geo.zones, 42.0, 51.0, r2BSlots, 1, k, activeZone, st);
+      pushRackPieces(parts, geo.zones, 66.0, 75.0, r3Slots, -1, k, activeZone, st);
 
       // Carro Picker
       const chx = cartState.dir === 'x' ? 4.0 : 3.2;
       const chy = cartState.dir === 'x' ? 3.2 : 4.0;
       parts.push({
-        box: [[cartState.x - chx, cartState.y - chy, 4.0], [cartState.x + chx + 1.0, cartState.y + chy, 16.0]],
-        svg: renderPickerCart(cartState.x, cartState.y, cartState.dir, w.batchOrders, palMat, k),
+        box: [[cartState.x - chx - (st.mejora === 'electrico' ? 2.4 : 0), cartState.y - chy, 4.0], [cartState.x + chx + 1.0, cartState.y + chy, st.mejora === 'lector' ? 22.0 : 16.0]],
+        svg: renderPickerCart(cartState.x, cartState.y, cartState.dir, w.batchOrders, palMat, k, st.mejora),
       });
 
       // Estación de despacho y Muelle
       parts.push({
         box: [[106, 8, 4.0], [115, 17, 17.8]],
-        svg: renderDispatchDesk(w, k),
+        svg: renderDispatchDesk(seenW(st), k),
       });
-      pushDockPieces(parts, w, palMat, k);
+      pushDockPieces(parts, w, palMat, k, guidedNow);
 
       s += byDepth(parts);
       return s;
@@ -817,7 +906,11 @@
       slotting: 'aleatorio',
       batch_orders: 1,
       aisle_len: 40,
-      pick_s: 10,
+      pick_s: 30,
+      sort_s: 3,
+      mudar: null,
+      mejora: null,
+      nMove: 0,
       simActive: false,
       simT: 0,
     };
@@ -903,7 +996,8 @@
 
       const walkFrac = clampVal(w.walkSharePct / 100, 0, 1);
       const wWalkBar = walkFrac * dBarW;
-      const wPickBar = (1 - walkFrac) * dBarW;
+      const wSortBar = (w.sortSecLine / w.totalSecLine) * dBarW;
+      const wPickBar = dBarW - wWalkBar - wSortBar;
 
       const badgeText = isABC && w.savingPct >= 70
         ? `ABC + Batch ${w.batchOrders}x · −${w.savingPct.toFixed(0)}% distancia`
@@ -971,10 +1065,11 @@
           <text x="720" y="157.5" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="${isABC ? '#24573e' : '#8c2a19'}">${w.kmDay.toFixed(1)} km/d</text>
 
           <!-- Desglose Caminata vs Toma -->
-          <text x="384" y="177" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">Ciclo (${w.totalSecLine.toFixed(1)}s = ${w.walkSecLine.toFixed(1)}s caminata + ${w.pickSec}s toma)</text>
+          <text x="384" y="177" font-family="ui-monospace,Menlo,monospace" font-size="8.4" font-weight="800" fill="#231e16">Línea: ${w.totalSecLine.toFixed(1)}s = ${w.walkSecLine.toFixed(1)}s caminar + ${w.pickSec}s tomar + ${w.sortSecLine}s separar</text>
           <rect x="${dBarX}" y="182" width="${dBarW}" height="12" rx="2" fill="#ebe6da" stroke="#d4cec0" stroke-width="0.7"/>
           <rect x="${dBarX}" y="182" width="${wWalkBar.toFixed(1)}" height="12" rx="2" fill="${w.walkSharePct > 45 ? '#df5940' : '#d49c1f'}"/>
           <rect x="${(dBarX + wWalkBar).toFixed(1)}" y="182" width="${wPickBar.toFixed(1)}" height="12" rx="2" fill="#24573e"/>
+          <rect x="${(dBarX + wWalkBar + wPickBar).toFixed(1)}" y="182" width="${wSortBar.toFixed(1)}" height="12" fill="#4d79bd"/>
           <text x="720" y="191.5" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.8" font-weight="800" fill="#231e16">${w.walkSharePct.toFixed(0)}% cam.</text>
 
           <rect x="384" y="206" width="336" height="24" rx="3" fill="${isABC && w.walkSharePct <= 45 ? '#e7efe9' : '#f4efe0'}" stroke="${isABC && w.walkSharePct <= 45 ? '#24573e' : '#c7c0b0'}" stroke-width="0.9"/>
@@ -984,14 +1079,122 @@
         <div class="wh-check-strip">
           <div class="wh-check-pill ${isABC ? 'ok' : 'warn'}">
             <strong>Concentración en Zona Oro</strong>
-            ${isABC ? `A1, A2, A3 y B1 al frente (${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% de picks en ${w.dOro.toFixed(1)} m i/v)` : `Solo ${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% en Oro; A1 y A2 enterrados a ${w.dFon.toFixed(1)} m en Fondo`}
+            ${isABC ? `A1, A2, A3 y B1 al frente (${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% de picks en ${w.dOro.toFixed(1)} m i/v)` : `Solo ${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% en Oro; A1 y A2 están a ${w.dFon.toFixed(1)} m, en Fondo`}
           </div>
           <div class="wh-check-pill ${w.walkSharePct <= 45 ? 'ok' : ''}">
-            <strong>Tiempo productivo de toma vs. viaje</strong>
-            ${w.walkSharePct.toFixed(1)}% caminando · ${(100 - w.walkSharePct).toFixed(1)}% tomando/escaneando (${Math.round(w.linesPerHour)} <span class="sym">lín/h</span>)
+            <strong>En qué se va el tiempo de cada línea</strong>
+            ${w.walkSharePct.toFixed(0)}% caminando · ${(100 * w.pickSec / w.totalSecLine).toFixed(0)}% buscando y tomando · ${(100 * w.sortSecLine / w.totalSecLine).toFixed(0)}% separando (${Math.round(w.linesPerHour)} <span class="sym">lín/h</span>)
           </div>
         </div>
       `;
+    }
+
+    /* ---------- Pasos guiados: casos, textos y gráficas ---------- */
+    const caso = (st, extra) => Object.assign(st, {
+      slotting: 'aleatorio', batch_orders: 1, aisle_len: 40, pick_s: 30, sort_s: 3,
+      mudar: null, mejora: null, nMove: 0, simActive: false, simT: 0,
+    }, extra);
+    const LARGO = { aisle_len: 60, pick_s: 30 };
+    const presupuesto = st => (st.nMove || 0) * 250 + (st.batch_orders - 1) * 150;
+    const lph = w => w.linesPerHour.toFixed(1);
+    const desglose = w => (w.sortSecLine
+      ? `${w.walkSecLine.toFixed(0)} s caminando, ${w.pickSec} s buscando y tomando, y ${w.sortSecLine} s separando`
+      : `${w.walkSecLine.toFixed(0)} s caminando y ${w.pickSec} s buscando y tomando`);
+    const pedidos = n => (n === 1 ? '1 pedido' : `${n} pedidos`);
+    const simular = (st, uiRef) => triggerRouteSim(st, uiRef);
+
+    const mudanzaLine = st => {
+      const w = computeWarehouse(st);
+      const p = PRODUCTOS[st.mudar];
+      const d = w.baseKmDay - w.kmDay;
+      return `<strong>${p.name}</strong>: se van a buscar ${SKU_BY_ID[st.mudar].picks} veces al día. Con este cambio, el recorrido ${d < 0 ? 'queda prácticamente igual' : `baja <strong>${d.toFixed(1)} km</strong>`} (de ${w.baseKmDay.toFixed(1)} a ${w.kmDay.toFixed(1)} km).`;
+    };
+    const grupoLine = st => {
+      const w = computeWarehouse(st);
+      return `Con <strong>${pedidos(w.batchOrders)}</strong> por recorrido, cada producto toma ${desglose(w)}: <strong>${lph(w)} productos por hora</strong>.`;
+    };
+    const mejoraLine = st => {
+      const w = computeWarehouse(st);
+      const base = computeWarehouse({ ...st, mejora: null });
+      return `${MEJORAS[st.mejora].done}, cada producto toma ${desglose(w)}. Ahorras <strong>${(base.totalSecLine - w.totalSecLine).toFixed(1)} s</strong> y llegas a <strong>${lph(w)} por hora</strong>.`;
+    };
+    const planLine = st => {
+      const w = computeWarehouse(st);
+      return `Acercar ${st.nMove} ${st.nMove === 1 ? 'producto' : 'productos'} y llevar ${pedidos(w.batchOrders)} cuesta <strong>$${presupuesto(st).toLocaleString('en-US')}</strong> y da <strong>${lph(w)} productos por hora</strong>.`;
+    };
+
+    function mudanzasTable(st) {
+      const { trials, reveal } = st.cy;
+      const tried = new Set(trials.map(t => t.x));
+      const base = computeWarehouse({ ...st, mudar: null });
+      const rows = Object.keys(PRODUCTOS).map(id => {
+        const w = computeWarehouse({ ...st, mudar: id });
+        return { id, p: PRODUCTOS[id], n: SKU_BY_ID[id].picks, m: base.skuLocation[id].dist, save: w.baseKmDay - w.kmDay, open: reveal || tried.has(id) };
+      });
+      if (reveal) rows.sort((a, b) => b.save - a.save);
+      return `
+        <div class="cy-chart-head"><span class="cy-chart-title">Productos que se pueden acercar</span></div>
+        <table class="wh-table">
+          <thead><tr><th>Producto</th><th>Tamaño</th><th>Precio</th><th>Hoy (ida y vuelta)</th><th class="num">Salidas al día</th><th class="num">Ahorro</th></tr></thead>
+          <tbody>${rows.map(r => `<tr class="${r.open && r.id === st.mudar ? 'now' : ''}"><td>${r.p.name}</td><td>${r.p.size}</td><td>$${r.p.price}</td><td>${r.m.toFixed(0)} m</td><td class="num">${r.open ? r.n : '?'}</td><td class="num">${r.open ? `${Math.max(0, r.save).toFixed(1)} km` : '?'}</td></tr>`).join('')}</tbody>
+        </table>`;
+    }
+
+    function grupoChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = n => computeWarehouse({ ...st, batch_orders: n }).linesPerHour;
+      const seen = [...new Set([1, ...trials.map(t => t.x)])];
+      return LabCycle.chart({
+        title: 'Productos recogidos por hora según los pedidos por recorrido',
+        x: { min: 0.6, max: 6.4, ticks: [1, 2, 3, 4, 5, 6], label: 'pedidos por recorrido' },
+        y: { min: 60, max: 90, ticks: [60, 70, 80, 90] },
+        series: reveal ? [{ color: '#2c5899', points: [1, 2, 3, 4, 5, 6].map(n => [n, y(n)]) }] : [],
+        dots: (reveal ? [1, 2, 3, 4, 5, 6] : seen).map(n => ({ x: n, y: y(n), color: n === 1 && !reveal ? '#857d6e' : '#2c5899', text: n === 1 && !reveal ? `hoy: ${y(n).toFixed(1)}` : y(n).toFixed(1), strong: reveal ? n === st.batch_orders : n !== 1 && n === trials[trials.length - 1].x })),
+        hline: [{ at: 81, color: '#a84a10', text: 'meta: 81' }],
+      });
+    }
+
+    function tiempoBars(st) {
+      const { trials, reveal } = st.cy;
+      const keys = reveal ? Object.keys(MEJORAS) : [...new Set(trials.map(t => t.x))];
+      const rows = [null, ...keys].map(k => ({ k, w: computeWarehouse({ ...st, mejora: k }) }));
+      const W = LabCycle.narrow() ? 380 : 740, x0 = LabCycle.narrow() ? 92 : 150, x1 = W - 56, H = 34 + rows.length * 30;
+      const X = s => (s / 50) * (x1 - x0);
+      const names = { null: 'Hoy', pasillo: 'Pasillos', electrico: 'Carro', lector: 'Lector', luces: 'Luces' };
+      const lx = LabCycle.narrow() ? [14, 104, 244] : [150, 250, 400];
+      const T = 'font-family="ui-monospace,Menlo,monospace" font-size="11.5"';
+      const parts = [['Caminar', '#d6453a', w => w.walkSecLine], ['Buscar y tomar', '#24573e', w => w.pickSec], ['Separar', '#3b74b8', w => w.sortSecLine]];
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Segundos que toma cada producto</span></div>
+        <svg class="cy-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${rows.map(r => `${names[r.k]}: ${r.w.totalSecLine.toFixed(1)} segundos`).join('; ')}">
+          ${rows.map((r, i) => {
+            const yy = 12 + i * 30;
+            let x = x0;
+            return `<text x="${x0 - 10}" y="${yy + 14}" text-anchor="end" ${T} fill="#231e16">${names[r.k]}</text>${parts.map(([, col, fn]) => {
+              const v = fn(r.w), ww = X(v), sx = x;
+              x += ww;
+              return `<rect x="${sx.toFixed(1)}" y="${yy}" width="${ww.toFixed(1)}" height="20" fill="${col}"/>${ww > 22 ? `<text x="${(sx + ww / 2).toFixed(1)}" y="${yy + 14}" text-anchor="middle" ${T} font-weight="700" fill="#fff">${v.toFixed(0)}</text>` : ''}`;
+            }).join('')}<text x="${(x + 7).toFixed(1)}" y="${yy + 14}" ${T} font-weight="700" fill="#231e16">${r.w.totalSecLine.toFixed(1)} s</text>`;
+          }).join('')}
+          ${parts.map(([t, col], i) => `<circle cx="${lx[i] + 5}" cy="${H - 11}" r="4.5" fill="${col}"/><text x="${lx[i] + 14}" y="${H - 7}" ${T} fill="#231e16">${t}</text>`).join('')}
+        </svg>`;
+    }
+
+    function planChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = (m, n) => computeWarehouse({ ...st, nMove: m, batch_orders: n }).linesPerHour;
+      const cols = ['#857d6e', '#3b74b8', '#24573e', '#a84a10', '#7a4aa0'];
+      const afford = m => [1, 2, 3, 4, 5, 6].filter(n => presupuesto({ nMove: m, batch_orders: n }) <= 1000);
+      return LabCycle.chart({
+        title: reveal ? 'Todo lo que se puede hacer con $1,000' : 'Productos por hora de cada plan',
+        x: { min: 0.6, max: 6.4, ticks: [1, 2, 3, 4, 5, 6], label: LabCycle.narrow() ? '' : 'pedidos por recorrido' },
+        y: { min: 30, max: 72, ticks: [30, 40, 50, 60, 70] },
+        series: reveal ? [0, 1, 2, 3, 4].map(m => ({ color: cols[m], points: afford(m).map(n => [n, y(m, n)]) })) : [],
+        legend: reveal ? [0, 1, 2, 3, 4].map(m => ({ name: LabCycle.narrow() ? `${m}` : `${m} cerca`, color: cols[m] })) : [],
+        dots: reveal
+          ? [...[0, 1, 2, 3, 4].flatMap(m => afford(m).map(n => ({ x: n, y: y(m, n), color: cols[m] }))), { x: st.batch_orders, y: y(st.nMove, st.batch_orders), color: '#f4b829', strong: true }]
+          : [{ x: 1, y: y(0, 1), color: '#857d6e', text: 'hoy' }, ...trials.map((t, i) => ({ x: t.v.batch_orders, y: y(t.v.nMove, t.v.batch_orders), color: cols[t.v.nMove], text: `${t.v.nMove} cerca`, strong: i === trials.length - 1 }))],
+        hline: [{ at: 60, color: '#a84a10', text: 'meta: 60' }],
+      });
     }
 
     /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
@@ -1000,8 +1203,8 @@
       semester: 'Semestre 8 · Inventarios y Cadena',
       stepLabel: 'Pieza 3 de 3',
       title: 'Diseño de Almacén, Slotting ABC y Picking',
-      subtitle: 'Reordena ubicaciones según Pareto (Clase A en Zona Oro), agrupa pedidos en Batch Picking y reduce caminatas improductivas.',
-      intuition: 'En un almacén manual, más del 80% del turno se pierde caminando si los SKU de alta rotación están enterrados al fondo. Llevar la Clase A junto al muelle y recoger varios pedidos por ruta duplica las líneas/hora sin comprar robots.',
+      subtitle: 'Decide dónde guardar cada producto y cuántos pedidos recoger en cada recorrido.',
+      cycle: true,
       prev: { label: 'Pieza 17 · Efecto Látigo', href: '02-efecto-latigo.html' },
       next: { label: 'Pieza 19 · VPN, TIR y Equilibrio', href: '../semestre-09-10/01-vpn-tir-equilibrio.html' },
       getUI: () => ui,
@@ -1021,133 +1224,199 @@
         },
         {
           key: 'pick_s',
-          label: 'Tiempo de toma y escaneo por línea',
-          min: 6, max: 20, step: 1, unit: 's/línea',
+          label: 'Buscar, tomar y verificar cada línea',
+          min: 10, max: 60, step: 1, unit: 's/línea',
+          format: v => `${Math.round(v)} s/línea`
+        },
+        {
+          key: 'sort_s',
+          label: 'Separar por cada pedido adicional',
+          min: 0, max: 8, step: 1, unit: 's/línea',
           format: v => `${Math.round(v)} s/línea`
         }
       ],
 
+      freeSetup: st => caso(st, {}),
+
       lessons: [
         {
-          id: 'l1_slotting_abc',
-          title: 'El costo oculto de caminar',
-          summary: 'Un layout aleatorio entierra los ítems Clase A al fondo y desperdicia >80% del turno viajando.',
-          body: `
-            <p>De los <code>12 SKUs</code> del catálogo (<code>850 líneas/día</code>), apenas <code>3 SKUs</code> (<strong>Clase A</strong>: <code>A1, A2, A3</code>) concentran el <strong>75.3% de todos los picks</strong>.</p>
-            <p>Cuando se asignan ubicaciones al azar, <code>A1</code> y <code>A2</code> terminan en <strong>Zona Fondo</strong> (<code>70.4 m</code> ida y vuelta). Aplicar <strong>Slotting ABC</strong> los mueve a <strong>Zona Oro</strong> junto al muelle.</p>
-          `,
-          buttonLabel: 'Cargar Layout Aleatorio base (48.6 km/día)',
-          apply: (st, uiRef) => {
-            st.slotting = 'aleatorio';
-            st.batch_orders = 1;
-            st.aisle_len = 40;
-            st.pick_s = 10;
-            st.simActive = false;
-            if (uiRef) uiRef.flash('Layout aleatorio cargado: A1 y A2 están al fondo (48.6 km/día)');
+          id: 'c18_que_acercar',
+          title: '¿Qué producto conviene acercar?',
+          story: '<p>Una bodega recoge <strong>850 productos al día</strong>. Los trabajadores caminan 48.6 km entre todos, siempre desde el muelle y de regreso. Junto al muelle solo queda <strong>un puesto</strong> para acercar un producto. Nadie ha contado cuántas veces sale cada uno.</p>',
+          setup: st => caso(st, { mudar: 'B4' }),
+          data: [['Recorrido', '48.6 km al día'], ['Puesto cercano', '18 m ida y vuelta'], ['Mudanzas', 'solo una']],
+          control: { key: 'mudar', label: 'Producto que se acerca al muelle', choices: Object.entries(PRODUCTOS).map(([id, p]) => [id, p.name]) },
+          predict: {
+            q: '¿Qué producto conviene poner junto al muelle?',
+            options: ['El más grande', 'El más caro', 'El que está más lejos', 'El que más veces se busca'],
+            actual: 'Los guantes: son pequeños y baratos, pero se van a buscar 260 veces al día.',
           },
-          challengeTitle: 'Reto 1 · Lleva la Clase A a Zona Oro',
-          challengeText: 'Observa la curva de Pareto y aplica <strong>Slotting ABC</strong> para reubicar toda la Clase A junto al muelle y ahorrar al menos <strong><code>50%</code> de distancia</strong>.',
-          check: st => {
-            const w = computeWarehouse(st);
-            return w.slotting === 'abc' && w.savingPct >= 50 - 1e-6;
+          goal: 'Con una sola mudanza, recorta al menos 10 km del recorrido diario.',
+          trial: {
+            label: 'Contar un día de trabajo',
+            max: 4,
+            out: 'Compara cuántas veces sale cada producto que probaste.',
+            start: 'Elige un producto y cuenta: verás cuántas veces se busca y cuánto se camina.',
+            run: st => { const w = computeWarehouse(st); return { hit: w.baseKmDay - w.kmDay >= 10 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${mudanzaLine({ ...st, mudar: t.x })} No alcanza: busca otro que salga más veces.`,
+            live: st => mudanzaLine(st),
+            after: simular,
           },
-          feedback: st => {
-            const w = computeWarehouse(st);
-            return `Política: ${w.slotting === 'abc' ? 'Slotting ABC ✓' : 'Aleatorio'} · Ahorro distancia = ${w.savingPct.toFixed(1)}% (meta ≥ 50%)`;
-          }
+          explain: {
+            q: 'Las llantas y los guantes estaban igual de lejos. ¿Por qué acercar los guantes ahorró mucho más?',
+            options: [
+              { t: 'Porque los guantes pesan menos y se cargan rápido', why: 'El peso no cambia los metros. Compara la columna de salidas al día de los dos productos.' },
+              { t: 'Porque el ahorro se repite en cada salida', ok: true },
+              { t: 'Porque los guantes ocupan menos espacio en el puesto', why: 'Cada producto ocupa un solo puesto, sea grande o pequeño. Fíjate en cuántas veces se camina hasta él.' },
+            ],
+            concept: '<p>El ahorro de acercar un producto es:</p><p class="cy-formula">Ahorro = n · (d₁ − d₂)</p><p>n son las salidas al día, d₁ los metros de ida y vuelta de antes y d₂ los de ahora. En casi toda bodega, pocos productos reúnen la mayoría de las salidas: se llaman <strong>clase A</strong> (cajas rojas) y van cerca del muelle. Los intermedios son clase B y los que casi no salen, clase C.</p>',
+          },
+          apply: [
+            { q: 'En una farmacia, un jarabe se busca 90 veces al día en un estante a 30 m, ida y vuelta. Lo pasan a uno de 10 m. ¿Cuántos metros se ahorran al día?', unit: 'metros', answer: 1800, tol: 36, hint: 'Calcula los metros que se ahorran en cada viaje y multiplica por los viajes.', solution: '90 · (30 − 10) = 1,800 metros al día.' },
+            { q: 'En una biblioteca, un libro de consulta se busca 50 veces al día a 44 m, ida y vuelta. Lo pasan a 20 m. ¿Cuántos metros se ahorran al día?', unit: 'metros', answer: 1200, tol: 24, hint: 'Calcula los metros que se ahorran en cada viaje y multiplica por los viajes.', solution: '50 · (44 − 20) = 1,200 metros al día.' },
+            { q: 'En un taller, una llave se busca 80 veces al día a 35 m, ida y vuelta. La pasan a 15 m. ¿Cuántos metros se ahorran al día?', unit: 'metros', answer: 1600, tol: 32, hint: 'Calcula los metros que se ahorran en cada viaje y multiplica por los viajes.', solution: '80 · (35 − 15) = 1,600 metros al día.' },
+          ],
         },
         {
-          id: 'l2_batch_picking',
-          title: 'Multiplicar ritmo con Batch Picking',
-          summary: 'Un carro con múltiples compartimentos amortiza cada caminata entre varios pedidos.',
-          body: `
-            <p>Incluso con <strong>Slotting ABC</strong>, recoger un pedido por viaje (<code>batch = 1</code>) obliga a recorrer <code>23.7 m/línea</code> (<code>114 lín/h</code>).</p>
-            <p>Al agrupar órdenes en un mismo recorrido mediante <strong>Batch Picking</strong>, el factor de distancia cae según <code>(1 + 0.35·(n − 1)) / n</code>: con <code>4 pedidos</code> baja a <code>0.5125×</code> y supera <code>170 lín/h</code>.</p>
-          `,
-          buttonLabel: 'Cargar solo Slotting ABC (1 pedido/ruta)',
-          apply: (st, uiRef) => {
-            st.slotting = 'abc';
-            st.batch_orders = 1;
-            st.aisle_len = 40;
-            st.pick_s = 10;
-            st.simActive = false;
-            if (uiRef) uiRef.flash('Slotting ABC activo con 1 pedido/ruta (114 lín/h)');
+          id: 'c18_cuantos_pedidos',
+          title: '¿Cuántos pedidos por recorrido?',
+          story: '<p>En otra bodega, con pasillos de 60 m, lo que más sale ya está cerca. Cada recorrido trae <strong>un solo pedido</strong>. El carro admite hasta 6. Cada pedido adicional alarga el recorrido 35%, y obliga a poner cada producto en la cesta correcta: <strong>3 segundos más por producto</strong>.</p>',
+          setup: st => caso(st, { slotting: 'abc', aisle_len: 60, pick_s: 20 }),
+          data: [['Pedido adicional', '+35% de recorrido'], ['Separar', '+3 s por producto'], ['Buscar y tomar', '20 s']],
+          control: { key: 'batch_orders', label: 'Pedidos por recorrido', min: 1, max: 6, step: 1, format: v => pedidos(v) },
+          predict: {
+            q: '¿Con cuántos pedidos por recorrido se recogen más productos por hora?',
+            options: ['Con 1, para no mezclar pedidos', 'Con 2 o 3', 'Con 6, el carro lleno'],
+            actual: 'Con 3 pedidos se llega al máximo. Con 6 se recogen menos que con 2.',
           },
-          challengeTitle: 'Reto 2 · Agrupación multi-pedido',
-          challengeText: 'Con <strong>Slotting ABC</strong> activo y pasillo estándar (<code>aisle_len ≤ 45 m</code>), agrupa al menos <strong><code>4 pedidos/ruta</code></strong> para superar <strong><code>150 líneas/hora</code></strong>.',
-          check: st => {
-            const w = computeWarehouse(st);
-            return w.slotting === 'abc' && w.aisleLen <= 45 && w.batchOrders >= 4 && w.linesPerHour >= 150 - 1e-6;
+          goal: 'Llega a 81 productos por hora o más.',
+          trial: {
+            label: 'Hacer un recorrido',
+            max: 4,
+            out: 'Compara los segundos caminando y separando de tus pruebas.',
+            start: 'Hoy, con 1 pedido, se recogen 68.8 productos por hora.',
+            run: st => { const w = computeWarehouse(st); return { lph: w.linesPerHour, n: w.batchOrders, hit: w.linesPerHour >= 81 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${grupoLine({ ...st, batch_orders: t.x })} ${t.n < 3 ? 'Caminar todavía pesa demasiado.' : 'Separar ya cuesta más de lo que se ahorra caminando.'}`,
+            live: grupoLine,
+            after: simular,
           },
-          feedback: st => {
-            const w = computeWarehouse(st);
-            return `ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · Pasillo: ${w.aisleLen} m (≤45) · Batch: ${w.batchOrders} (≥4) · Ritmo: ${Math.round(w.linesPerHour)} lín/h (≥150)`;
-          }
+          explain: {
+            q: 'Al pasar de 3 a 6 pedidos se camina menos por producto. ¿Por qué se recogen menos por hora?',
+            options: [
+              { t: 'El carro lleno pesa más y avanza más despacio', why: 'En este caso la velocidad no cambia. Compara los segundos separando con 3 y con 6 pedidos.' },
+              { t: 'El recorrido completo se alarga con cada pedido', why: 'Se alarga, pero se reparte entre más productos y cada uno camina menos. Mira qué otro tiempo crece.' },
+              { t: 'Separar suma más de lo que se ahorra caminando', ok: true },
+            ],
+            concept: '<p>Recoger varios pedidos juntos se llama <strong>picking por lotes</strong>. El tiempo de cada producto es:</p><p class="cy-formula">T = c · (1 + 0.35 · (n − 1)) / n + t + s · (n − 1)</p><p>n son los pedidos por recorrido, c los segundos de caminata con un solo pedido, t los de buscar y tomar y s los de separar por cada pedido adicional. La caminata baja cada vez menos; separar sube siempre igual.</p>',
+          },
+          apply: [
+            { q: 'Un mensajero tarda 20 minutos en la ruta de una entrega. Cada entrega adicional alarga la ruta 10 minutos. Si lleva 4, ¿cuántos minutos de ruta le tocan a cada entrega?', unit: 'minutos', answer: 12.5, tol: 0.25, hint: 'Suma la ruta completa y repártela entre las 4 entregas.', solution: '(20 + 3 · 10) / 4 = 50 / 4 = 12.5 minutos.' },
+            { q: 'Una técnica tarda 60 minutos en viajar para una visita. Cada visita adicional suma 15 minutos de viaje. Si agrupa 5, ¿cuántos minutos de viaje le tocan a cada visita?', unit: 'minutos', answer: 24, tol: 0.5, hint: 'Suma el viaje completo y repártelo entre las 5 visitas.', solution: '(60 + 4 · 15) / 5 = 120 / 5 = 24 minutos.' },
+            { q: 'Un camión recorre 80 km para un cliente. Cada cliente adicional suma 20 km. Si atiende a 3, ¿cuántos kilómetros le tocan a cada cliente?', unit: 'km', answer: 40, tol: 0.8, hint: 'Suma el recorrido completo y repártelo entre los 3 clientes.', solution: '(80 + 2 · 20) / 3 = 120 / 3 = 40 km.' },
+          ],
         },
         {
-          id: 'l3_walk_share',
-          title: 'Bajar el porcentaje de viaje improductivo',
-          summary: 'Equilibra ubicación ABC, longitud de pasillo y batch para que la toma supere al viaje.',
-          body: `
-            <p>En diseño de almacenes, el tiempo de <strong>toma y verificación</strong> (<code>pick_s</code>) agrega valor directo al pedido, mientras que la <strong>caminata</strong> es desperdicio de transporte interno.</p>
-            <p>Reduce el largo de recorrido efectivo (combinando <code>batch_orders</code> alto y/o pasillo compacto) hasta que la fracción de caminata baje del <strong>45% del tiempo de ciclo</strong>.</p>
-          `,
-          buttonLabel: 'Cargar ABC + Batch 4x (52.5% caminando)',
-          apply: (st, uiRef) => {
-            st.slotting = 'abc';
-            st.batch_orders = 4;
-            st.aisle_len = 40;
-            st.pick_s = 10;
-            st.simActive = false;
-            if (uiRef) uiRef.flash('ABC + Batch 4x: 52.5% caminando. Baja de 45%');
+          id: 'c18_que_recortar',
+          title: '¿Qué tiempo conviene recortar?',
+          story: '<p>En esta bodega, lo que más sale ya está cerca y se recogen 3 pedidos por recorrido. Cada producto toma <strong>48 segundos</strong>: 12 caminando, 30 buscando y tomando, y 6 separando. Hay dinero para <strong>una sola mejora</strong>.</p>',
+          setup: st => caso(st, { slotting: 'abc', batch_orders: 3, mejora: 'pasillo' }),
+          data: [['Caminar', '12 s'], ['Buscar y tomar', '30 s'], ['Separar', '6 s']],
+          control: {
+            key: 'mejora', label: 'Mejora que se compra',
+            choices: [['pasillo', 'Pasillos cortos: caminar −38%'], ['electrico', 'Carro eléctrico: caminar −31%'], ['lector', 'Lector: buscar y tomar −27%'], ['luces', 'Luces: separar −67%']],
           },
-          challengeTitle: 'Reto 3 · Menos del 45% caminando (sin frenar toma)',
-          challengeText: 'Manteniendo <strong>Slotting ABC</strong> y una toma ágil (<strong><code>pick_s ≤ 10 s/lín</code></strong>), ajusta lote y pasillo para bajar la caminata a <strong><code>≤ 45%</code></strong> y alcanzar <strong><code>≥ 175 lín/h</code></strong>.',
-          check: st => {
-            const w = computeWarehouse(st);
-            return w.slotting === 'abc' && w.walkSharePct <= 45 + 1e-6 && w.pickSec <= 10 + 1e-6 && w.linesPerHour >= 175 - 1e-6;
+          predict: {
+            q: '¿Cuál mejora ahorrará más segundos por producto?',
+            options: ['Las luces, porque recortan 67%', 'Los pasillos cortos, porque caminar no produce nada', 'El lector, aunque solo recorte 27%'],
+            actual: 'El lector ahorra 8 segundos por producto. Las luces, 4.',
           },
-          feedback: st => {
-            const w = computeWarehouse(st);
-            return `ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · Caminata = ${w.walkSharePct.toFixed(1)}% (≤45%) · pick_s = ${w.pickSec} s (≤10) · Ritmo = ${Math.round(w.linesPerHour)} lín/h (≥175)`;
-          }
+          goal: 'Con una sola mejora, llega a 85 productos por hora o más. Hoy son 74.7.',
+          trial: {
+            label: 'Probar esta mejora',
+            max: 3,
+            out: 'Calcula cuántos segundos es cada porcentaje.',
+            start: 'Elige una mejora y pruébala un día.',
+            run: st => ({ hit: computeWarehouse(st).linesPerHour >= 85 }),
+            ok: t => t.hit,
+            text: (t, st) => `${mejoraLine({ ...st, mejora: t.x })} Hay otra mejora que ahorra más segundos.`,
+            live: mejoraLine,
+            after: simular,
+          },
+          explain: {
+            q: '¿Por qué la mejora con menor porcentaje fue la que más ahorró?',
+            options: [
+              { t: 'Porque recorta la parte más larga del tiempo', ok: true },
+              { t: 'Porque caminar y separar ya no se pueden mejorar', why: 'Sí se pueden: las otras mejoras también ahorraron segundos, pero menos. Compara el largo de las barras.' },
+              { t: 'Porque un lector acelera también la caminata', why: 'La barra roja quedó igual con el lector. Mira cuántos segundos medía la barra verde al empezar.' },
+            ],
+            concept: '<p>El ahorro es el porcentaje aplicado a la parte que se mejora, no al total:</p><p class="cy-formula">Ahorro = t · r</p><p>t son los segundos que toma esa parte y r la fracción que se recorta. 27% de 30 s son 8 s; 67% de 6 s son 4 s. En muchas bodegas manuales caminar ocupa cerca de la mitad del tiempo y conviene empezar por ahí. Cuando ya se redujo, el siguiente recorte está en otra parte.</p>',
+          },
+          apply: [
+            { q: 'En un café, cada cliente toma 40 s en el pedido y 80 s en la preparación. Una máquina recorta la preparación 25%. ¿Cuántos segundos toma ahora cada cliente?', unit: 'segundos', answer: 100, tol: 2, hint: 'El 25% se aplica solo a la preparación.', solution: 'La preparación baja 0.25 · 80 = 20 s. Quedan 120 − 20 = 100 s.' },
+            { q: 'En un lavadero, cada auto toma 10 min de lavado, 20 de secado y 5 de cobro. Un secador recorta el secado 40%. ¿Cuántos minutos toma ahora cada auto?', unit: 'minutos', answer: 27, tol: 0.5, hint: 'El 40% se aplica solo al secado.', solution: 'El secado baja 0.4 · 20 = 8 min. Quedan 35 − 8 = 27 min.' },
+            { q: 'En un laboratorio, cada muestra toma 30 min de registro y 50 de análisis. Un formulario digital recorta el registro 60%. ¿Cuántos minutos toma ahora cada muestra?', unit: 'minutos', answer: 62, tol: 1.2, hint: 'El 60% se aplica solo al registro.', solution: 'El registro baja 0.6 · 30 = 18 min. Quedan 80 − 18 = 62 min.' },
+          ],
         },
         {
-          id: 'l4_large_dc',
-          title: 'Almacén de gran escala (60 m)',
-          summary: 'En un centro de distribución largo, la combinación ABC + Batch es crítica.',
-          body: `
-            <p>Cuando un almacén crece hasta <code>60 m</code> de pasillo, el diseño aleatorio discreto se vuelve inviable: cada línea requiere <code>85.8 m</code> (<code>73.0 km/día</code>) y el ritmo cae a <code>41 lín/h</code>.</p>
-            <p>Activa <strong>Rayos X</strong> para ver el mapa de calor concentrarse en cabecera y optimiza el diseño a escala real.</p>
-          `,
-          buttonLabel: 'Cargar CD largo 60 m en Aleatorio',
-          apply: (st, uiRef) => {
-            st.slotting = 'aleatorio';
-            st.batch_orders = 1;
-            st.aisle_len = 60;
-            st.pick_s = 10;
-            st.simActive = false;
-            if (uiRef) uiRef.flash('Centro de distribución 60 m en Aleatorio: 73.0 km/día');
+          id: 'c18_almacen_largo',
+          title: 'Un almacén largo con presupuesto',
+          story: '<p>Esta bodega tiene pasillos de <strong>60 m</strong> y nada está ordenado: se recogen 33.3 productos por hora. Con <strong>$1,000</strong> puedes acercar productos, empezando por el que más sale, y comprar cestas para llevar más pedidos.</p>',
+          setup: st => caso(st, LARGO),
+          data: [['Acercar un producto', '$250'], ['Cada pedido adicional', '$150'], ['Presupuesto', '$1,000']],
+          control: [
+            { key: 'nMove', label: 'Productos que se acercan', min: 0, max: 4, step: 1, format: v => `${v}` },
+            { key: 'batch_orders', label: 'Pedidos por recorrido', min: 1, max: 6, step: 1, format: v => `${v}` },
+          ],
+          predict: {
+            q: '¿Cómo repartirías los $1,000?',
+            options: ['Todo en acercar productos', 'Todo en cestas para más pedidos', 'Una parte en cada cosa'],
+            actual: 'Repartir el dinero da más de 60 por hora. Gastarlo todo en una sola cosa no llega.',
           },
-          challengeTitle: 'Reto 4 · Alta productividad en 60 m',
-          challengeText: 'Con pasillo largo (<strong><code>aisle_len = 60 m</code></strong>), aplica <strong>Slotting ABC</strong> y <strong>Batch Picking</strong> para lograr <strong><code>≥ 120 lín/h</code></strong> y ahorrar <strong><code>≥ 70%</code></strong> frente al diseño aleatorio.',
-          check: st => {
-            const w = computeWarehouse(st);
-            return w.aisleLen >= 60 && w.slotting === 'abc' && w.linesPerHour >= 120 - 1e-6 && w.savingPct >= 70 - 1e-6;
+          goal: 'Llega a 60 productos por hora o más sin pasar de $1,000.',
+          trial: {
+            label: 'Probar este plan',
+            max: 5,
+            out: 'Compara cuánto sube el ritmo con cada $250 en tus pruebas.',
+            start: 'Elige las dos cantidades y prueba el plan.',
+            run: st => { const w = computeWarehouse(st), cost = presupuesto(st); return { lph: w.linesPerHour, cost, hit: cost <= 1000 && w.linesPerHour >= 60 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${planLine({ ...st, ...t.v })} ${t.cost > 1000 ? 'Se pasa del presupuesto.' : t.v.nMove < 2 ? 'Los productos que más salen siguen lejos.' : t.v.batch_orders < 2 ? 'Cada recorrido todavía sirve a un solo pedido.' : 'Todavía falta ritmo.'}`,
+            live: st => `${planLine(st)}${presupuesto(st) > 1000 ? ' Se pasa del presupuesto.' : ''}`,
+            after: simular,
           },
-          feedback: st => {
-            const w = computeWarehouse(st);
-            return `Pasillo: ${w.aisleLen} m (=60) · ABC: ${w.slotting === 'abc' ? 'Sí ✓' : 'No'} · ${Math.round(w.linesPerHour)} lín/h (≥120) · Ahorro: ${w.savingPct.toFixed(1)}% (≥70%)`;
-          }
-        }
+          explain: {
+            q: 'Mueve los controles y compara: ¿por qué no conviene gastar los $1,000 en acercar 4 productos?',
+            options: [
+              { t: 'Acercar productos casi no cambia el ritmo', why: 'Los dos primeros sí lo cambian mucho: de 33 a 51 por hora. Mira qué aporta el cuarto.' },
+              { t: 'Cada producto siguiente sale menos y ahorra menos', ok: true },
+              { t: 'Con 4 productos cerca ya no se pueden agrupar pedidos', why: 'Sí se puede: las dos mejoras se combinan. Lo que falta es dinero para las cestas. Mira qué aporta el cuarto producto.' },
+            ],
+            concept: '<p>Los primeros productos concentran las salidas, así que cada mudanza rinde menos que la anterior. Con las cestas pasa lo mismo. Por eso rinde más repartir el dinero. El ritmo sale del tiempo por producto:</p><p class="cy-formula">Productos por hora = 3,600 / T</p><p>T son los segundos que toma cada producto, sumando caminar, buscar y tomar, y separar. En una bodega, cada producto de un pedido se llama <strong>línea</strong>.</p>',
+          },
+          apply: [
+            { q: 'Una operaria toma por producto 20 s caminando, 34 s buscando y 6 s separando. ¿Cuántos productos recoge por hora?', unit: 'por hora', answer: 60, tol: 1, hint: 'Suma los segundos de un producto. Una hora tiene 3,600.', solution: '3,600 / (20 + 34 + 6) = 3,600 / 60 = 60 por hora.' },
+            { q: 'Una caja registradora toma por cliente 25 s leyendo artículos y 20 s cobrando. ¿Cuántos clientes atiende por hora?', unit: 'por hora', answer: 80, tol: 1.6, hint: 'Suma los segundos de un cliente. Una hora tiene 3,600.', solution: '3,600 / (25 + 20) = 3,600 / 45 = 80 por hora.' },
+            { q: 'Un empacador toma por caja 30 s armando, 32 s llenando y 10 s sellando. ¿Cuántas cajas hace por hora?', unit: 'por hora', answer: 50, tol: 1, hint: 'Suma los segundos de una caja. Una hora tiene 3,600.', solution: '3,600 / (30 + 32 + 10) = 3,600 / 72 = 50 por hora.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c18_que_acercar', name: 'Ahorro de una mudanza', formula: 'Ahorro = n · (d₁ − d₂)', note: 'Salidas al día por los metros que se ahorran en cada una.' },
+            { id: 'c18_cuantos_pedidos', name: 'Tiempo por producto', formula: 'T = c · (1 + 0.35 · (n − 1)) / n + t + s · (n − 1)', note: 'Agrupar pedidos reparte la caminata y agrega separación.' },
+            { id: 'c18_que_recortar', name: 'Ahorro de una mejora', formula: 'Ahorro = t · r', note: 'El porcentaje se aplica solo a la parte que se mejora.' },
+            { id: 'c18_almacen_largo', name: 'Ritmo de trabajo', formula: 'Productos por hora = 3,600 / T', note: 'T son los segundos que toma cada producto.' },
+          ]);
+        }
         const w = computeWarehouse(st);
         return `
           <div class="formula-box">
             <div class="formula-big">Slotting ABC (Pareto), Batch Picking y Ciclo de Surtido</div>
-            <div>Catálogo: <code>850 lín/día</code> en <code>12 SKUs</code> · Caminata <code>v = 1.1 m/s</code> · Toma <code>t_toma = ${w.pickSec} s/lín</code>.</div>
+            <div>Catálogo: <code>850 lín/día</code> en <code>12 SKUs</code> · Caminata <code>v = 1.1 m/s</code> · Buscar y tomar <code>${w.pickSec} s/lín</code> · Separar <code>${w.sortEach} s/lín</code> por pedido adicional.</div>
           </div>
           <div class="formula-vars">
             <div class="formula-var">
@@ -1167,7 +1436,7 @@
             </div>
             <div class="formula-var">
               <strong>4. Tiempo de ciclo y productividad:</strong><br>
-              <code>T_c = (${w.distPerLine.toFixed(1)} / 1.1) + ${w.pickSec} = ${w.walkSecLine.toFixed(1)} + ${w.pickSec} = ${w.totalSecLine.toFixed(1)} s/lín</code><br>
+              <code>T_c = ${w.distPerLine.toFixed(1)} / 1.1 + ${w.pickSec} + ${w.sortEach}·(${w.batchOrders} − 1) = ${w.walkSecLine.toFixed(1)} + ${w.pickSec} + ${w.sortSecLine} = ${w.totalSecLine.toFixed(1)} s/lín</code><br>
               <code>Prod = 3600 / ${w.totalSecLine.toFixed(1)}</code> = <strong>${Math.round(w.linesPerHour)} lín/h</strong> (Caminata ${w.walkSharePct.toFixed(1)}%)
             </div>
           </div>
@@ -1193,155 +1462,163 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return '';
         const w = computeWarehouse(st);
         if (w.slotting === 'aleatorio') {
-          return `<strong>Cuello de botella en desplazamiento (${w.walkSharePct.toFixed(0)}% del turno caminando):</strong> con layout aleatorio, <code>A1</code> (260 picks) y <code>A2</code> (210 picks) viven en <strong>Zona Fondo</strong> a <code>${w.dFon.toFixed(1)} m</code> ida y vuelta, generando <strong>${w.kmDay.toFixed(1)} km/día</strong> y apenas <strong>${Math.round(w.linesPerHour)} lín/h</strong>.`;
+          return `<strong>${w.walkSharePct.toFixed(0)}% del tiempo se va caminando.</strong> Con los productos ubicados al azar, <code>A1</code> (260 salidas) y <code>A2</code> (210 salidas) están en la zona del fondo, a <code>${w.dFon.toFixed(1)} m</code> de ida y vuelta. Resultado: <strong>${w.kmDay.toFixed(1)} km/día</strong> y <strong>${Math.round(w.linesPerHour)} lín/h</strong>.`;
         }
         if (w.batchOrders === 1) {
-          return `<strong>Slotting ABC aplicado (−${w.savingPct.toFixed(0)}% distancia):</strong> el <strong>81.8%</strong> de las extracciones (<code>A1–A3, B1</code>) ahora ocurre en <strong>Zona Oro</strong> a <code>${w.dOro.toFixed(1)} m</code> del muelle. Activa <strong>Batch Picking</strong> (<code>4 ped/ruta</code>) para amortizar los viajes entre múltiples órdenes.`;
+          return `<strong>Lo que más sale ya está cerca (−${w.savingPct.toFixed(0)}% de distancia).</strong> El 81.8% de las salidas (<code>A1, A2, A3, B1</code>) ocurre a <code>${w.dOro.toFixed(1)} m</code> del muelle. Prueba a llevar más pedidos por recorrido y mira si lo que se ahorra caminando supera lo que cuesta separar.`;
         }
-        return `<strong>Operación optimizada (ABC + Batch ${w.batchOrders}x):</strong> ahorras <strong>${w.savingPct.toFixed(0)}%</strong> de recorrido respecto al diseño aleatorio discreto (<code>${w.kmDay.toFixed(1)} km/día</code> vs. <code>${w.baseKmDay.toFixed(1)} km/día</code>) y alcanzas <strong>${Math.round(w.linesPerHour)} lín/h</strong>.`;
+        const best = [1, 2, 3, 4, 5, 6].map(n => [n, computeWarehouse({ ...st, batch_orders: n }).linesPerHour]).sort((a, b) => b[1] - a[1])[0];
+        return `<strong>${w.batchOrders} pedidos por recorrido:</strong> caminar baja a <code>${w.walkSecLine.toFixed(1)} s</code> por línea y separar suma <code>${w.sortSecLine} s</code>. Resultado: <strong>${Math.round(w.linesPerHour)} lín/h</strong>. Con estos datos, el mejor ritmo se logra con ${best[0]} ${best[0] === 1 ? 'pedido' : 'pedidos'} (${Math.round(best[1])} lín/h).`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (!isGuided(st) ? buildLiveDiagrams(st) : [mudanzasTable, grupoChart, tiempoBars, planChart][st.cy.step](st)),
 
       quiz: [
         {
-          id: 'q1_pareto',
-          q: 'En un almacén con curva ABC marcada (25% de los SKUs genera 75% de las líneas), ¿qué criterio físico optimiza la distancia total de picking?',
-          options: [
-            'Distribuir todos los SKUs al azar para equilibrar la carga entre todos los pasillos por igual.',
-            'Ubicar los SKUs de Clase A (alta frecuencia de picking bajo Pareto ABC) en la Zona Oro más cercana al muelle de despacho.',
-            'Colocar la Clase A al fondo del pasillo para evitar congestión en la entrada del muelle.'
-          ],
+          id: 'c18_q1_mover',
+          q: 'Un producto sale 40 veces al día y está a 60 m. Otro sale 100 veces y está a 20 m. Solo uno puede pasar al puesto de 10 m. ¿Cuál conviene mover?',
+          options: ['El que sale 100 veces', 'El que sale 40 veces', 'Da lo mismo cuál'],
           answer: 1,
-          explain: 'Ubicar la mayor frecuencia de líneas (Clase A) en la zona de menor distancia al muelle minimiza Σ(picks_i × distancia_i), recortando ~58% del recorrido diario.'
+          explain: 'El primero ahorra 40 · (60 − 10) = 2,000 m al día. El segundo, 100 · (20 − 10) = 1,000 m. Cuentan las salidas y también los metros que se ahorran en cada una.',
         },
         {
-          id: 'q2_batch',
-          q: '¿Por qué el Batch Picking (agrupar 4 pedidos por recorrido) eleva tan rápido las líneas/hora frente al picking discreto (1 pedido)?',
-          options: [
-            'Porque acelera la velocidad física de caminata del operario de 1.1 m/s a 4.4 m/s.',
-            'Porque amortiza un mismo viaje por los pasillos entre múltiples órdenes, reduciendo drásticamente los metros caminados por cada línea.',
-            'Porque elimina por completo el tiempo de toma y escaneo de cada producto.'
-          ],
-          answer: 1,
-          explain: 'El tiempo de caminata se reparte entre los n pedidos del carro: con n = 4, el factor de distancia baja a (1 + 0.35×3)/4 = 0.5125, mientras que el tiempo de toma por línea permanece constante.'
+          id: 'c18_q2_bodega_chica',
+          q: 'En una bodega muy pequeña se caminan solo 5 s por producto. Separar toma 4 s por producto por cada pedido adicional. ¿Conviene recoger 4 pedidos juntos?',
+          options: ['Sí, porque agrupar siempre ahorra caminata', 'Sí, si el carro tiene espacio para las cestas', 'No, porque separar cuesta más que toda la caminata'],
+          answer: 2,
+          explain: 'Lo máximo que se puede ahorrar son 5 s de caminata, y separar 4 pedidos agrega 4 · 3 = 12 s. Agrupar conviene cuando la caminata es larga.',
         },
         {
-          id: 'q3_cuello',
-          q: 'Si tras aplicar Slotting ABC y Batch Picking la fracción de caminata ya bajó del 40% del ciclo, ¿dónde está la mayor oportunidad de mejora siguiente?',
-          options: [
-            'En reducir el tiempo de toma/verificación (pick_s) mediante ergonomía, códigos de barras o pick-to-light.',
-            'En alargar los pasillos del almacén hasta 60 metros.',
-            'En mover los SKUs Clase C a la Zona Oro delante de la Clase A.'
-          ],
+          id: 'c18_q3_porcentaje',
+          q: 'En una bodega ya ordenada, caminar es 10% del tiempo. Una consultora ofrece recortar la caminata a la mitad. ¿Cuánto baja el tiempo total?',
+          options: ['Cerca de 5%', 'Cerca de 25%', 'Cerca de 50%'],
           answer: 0,
-          explain: 'Cuando el viaje deja de dominar el tiempo de ciclo (T_c = d_lín/v + t_toma), el tiempo de toma y escaneo (t_toma) pasa a ser el cuello principal.'
-        }
+          explain: 'La mitad de 10% es 5%. Conviene revisar primero qué parte ocupa el otro 90%.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Muelle de despacho y consolidación',
-          role: 'Origen y retorno (0 m) de las rutas; incluye rampa niveladora, mesa de escaneo y pallets consolidados.',
-          focus: (st, uiRef) => {
-            const w = computeWarehouse(st);
-            uiRef.camTo(28, 36);
-            uiRef.flash(`Muelle de despacho: ${Math.round(w.linesPerHour)} lín/h · ${w.kmDay.toFixed(1)} km/día`);
-          }
+          name: 'Muelle de despacho',
+          role: 'Todos los recorridos empiezan y terminan aquí.',
+          focus: (_st, uiRef) => { uiRef.camTo(28, 36); uiRef.flash('Muelle: inicio y fin de cada recorrido'); },
         },
         {
           badge: '02',
-          name: 'Zona Oro (cabecera junto al muelle)',
-          role: 'Franja delantera de mínima distancia (2×0.22×L); aloja A1, A2, A3 y B1 (81.8% de picks) en Slotting ABC.',
-          focus: (st, uiRef) => {
-            const w = computeWarehouse(st);
-            uiRef.camTo(45, 36);
-            uiRef.flash(`Zona Oro (${w.dOro.toFixed(1)} m i/v): ${((w.zonePicks.oro / TOTAL_PICKS) * 100).toFixed(1)}% de picks`);
-          }
+          name: 'Zona cercana (Oro)',
+          role: 'Los cuatro puestos con menos metros de ida y vuelta.',
+          focus: (st, uiRef) => { uiRef.camTo(45, 36); uiRef.flash(`Zona cercana: ${computeWarehouse(st).dOro.toFixed(0)} m de ida y vuelta`); },
         },
         {
           badge: '03',
-          name: 'Zona Media y Zona Fondo',
-          role: 'Posiciones profundas (hasta 2×0.88×L); en layout aleatorio entierran a A1 y A2 disparando las caminatas.',
-          focus: (st, uiRef) => {
-            const w = computeWarehouse(st);
-            uiRef.camTo(66, 35);
-            uiRef.flash(`Zona Fondo (${w.dFon.toFixed(1)} m i/v): ${((w.zonePicks.fondo / TOTAL_PICKS) * 100).toFixed(1)}% de picks`);
-          }
+          name: 'Zona media y zona del fondo',
+          role: 'Ocho puestos más lejanos. Los del fondo quedan a cuatro veces la distancia de los cercanos.',
+          focus: (st, uiRef) => { uiRef.camTo(66, 35); uiRef.flash(`Fondo: ${computeWarehouse(st).dFon.toFixed(0)} m de ida y vuelta`); },
         },
         {
           badge: '04',
-          name: 'Racks selectivos (12 SKUs A/B/C)',
-          role: '3 hileras en 2 pasillos con pallets terracota (A), cobalto (B) y gris piedra (C).',
-          focus: (_st, uiRef) => {
-            uiRef.camTo(52, 42);
-            uiRef.flash('Estanterías: Clase A (terracota/oro), Clase B (cobalto), Clase C (piedra)');
-          }
+          name: 'Estantes con 12 productos',
+          role: 'Cada estante guarda un producto distinto a la altura de la mano.',
+          focus: (_st, uiRef) => { uiRef.camTo(52, 42); uiRef.flash('12 productos en 4 hileras y 3 zonas'); },
         },
         {
           badge: '05',
-          name: 'Carro picker & Mapa de calor (Rayos X)',
-          role: 'Carro multi-cesta para Batch Picking; Rayos X ilumina densidad de tráfico y demanda interna por SKU.',
-          focus: (st, uiRef) => {
-            const w = computeWarehouse(st);
-            uiRef.camTo(45, 38);
-            uiRef.setXR(true);
-            uiRef.flash(`Rayos X: mapa de calor de tráfico (${w.slotting === 'abc' ? 'concentrado en Oro' : 'caliente hasta Fondo'})`);
-          }
-        }
-      ]
+          name: 'Carro de recolección',
+          role: 'Lleva una cesta por pedido. La línea punteada es su recorrido.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 38); uiRef.flash('Una cesta por cada pedido del recorrido'); },
+        },
+      ],
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
-    const sceneWithXR = xrWrap(makeWarehouseScene, {
-      inline: true,
-      getSt: () => (ui ? ui.st : initState),
-      B: WH_BOUNDS,
-      inside: st => {
-        const w = computeWarehouse(st);
-        const geo = getLayoutGeo(w.aisleLen);
-        const cartX = st.simActive
-          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).x
-          : (w.slotting === 'abc' ? geo.zones.oro.mid : geo.zones.fondo.mid);
-        const cartY = st.simActive
-          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).y
-          : 24.5;
-        return [
-          { at: [125, 43, 15], text: 'MUELLE DESPACHO', on: true },
-          { at: [geo.zones.oro.mid, 24.5, 11], text: 'ZONA ORO (A)', on: w.slotting === 'abc' },
-          { at: [geo.zones.media.mid, 58.5, 10], text: 'ZONA MEDIA (B)', on: false },
-          { at: [geo.zones.fondo.mid, 58.5, 10], text: 'ZONA FONDO (C)', on: w.slotting === 'aleatorio' },
-          { at: [cartX, cartY, 15], text: `CARRO BATCH ${w.batchOrders}X`, on: w.batchOrders > 1 },
-          { at: [w.slotting === 'abc' ? geo.zones.oro.mid : geo.zones.fondo.mid, 24.5, 5], text: 'MAPA DE CALOR', on: true },
-        ];
-      },
-      surface: st => {
-        const w = computeWarehouse(st);
-        const geo = getLayoutGeo(w.aisleLen);
-        const cartX = st.simActive
-          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).x
-          : (w.slotting === 'abc' ? geo.zones.oro.mid : geo.zones.fondo.mid);
-        const cartY = st.simActive
-          ? sampleRoute(buildRoutePoints(w, geo), st.simT || 0).y
-          : 24.5;
-        return [
-          { at: [125, 43, 14], text: 'MUELLE', on: true },
-          { at: [geo.zones.oro.mid, 70, 14], text: 'ZONA ORO', on: w.slotting === 'abc' },
-          { at: [geo.zones.media.mid, 38, 14], text: 'ZONA MEDIA', on: false },
-          { at: [geo.zones.fondo.mid, 12.5, 14], text: 'ZONA FONDO', on: w.slotting === 'aleatorio' },
-          { at: [cartX, cartY, 15], text: 'CARRO PICKER', on: st.simActive || w.batchOrders > 1 },
-        ];
-      },
-    });
+    /* Etiquetas laterales que esquivan el HUD y los botones de vista */
+    function labCallouts(items, boxB) {
+      const pts = [];
+      for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
+      const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : (LabCycle.narrow() ? 11 : 8.2) * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const colL = [], colR = [];
+      const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
+      const btn = document.getElementById('btns');
+      const vsetEl = document.querySelector('.cf-host .vset');
+      const wMax = u ? hgt * 1.3 + 12 * k : Math.max(...items.map(it => it.text.length)) * fs * 0.60 + fs * 1.4 + 8 * k;
+      const roomL = xmin - vb.x >= wMax * 0.72, roomR = vb.x + vb.width - xmax >= wMax * 0.72;
+      for (const it of items) {
+        const [px, py] = P(...it.at);
+        ((px < cx && roomL) || !roomR ? colL : colR).push({ ...it, X: px, Y: py });
+      }
+      const topLimit = { [-1]: fs, [1]: fs + 30 * k };
+      if (btn && svgEl.getScreenCTM()) {
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          const qPt = new DOMPoint(r.right, r.bottom + 44).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qPt.y > 0 && isFinite(qPt.y)) topLimit[-1] = qPt.y + hgt;
+        }
+      }
+      if (vsetEl && svgEl.getScreenCTM() && getComputedStyle(vsetEl).position === 'absolute') {
+        const rv = vsetEl.getBoundingClientRect();
+        if (rv.width > 0 && rv.height > 0) {
+          const qv = new DOMPoint(rv.left, rv.bottom + 18).matrixTransform(svgEl.getScreenCTM().inverse());
+          if (qv.y > 0 && qv.y < vb.y + vb.height * 0.75 && isFinite(qv.y)) topLimit[1] = Math.max(topLimit[1], qv.y + hgt * 0.6);
+        }
+      }
+      let out = '';
+      for (const [colArr, side] of [[colL, -1], [colR, 1]]) {
+        colArr.sort((a, b) => a.Y - b.Y);
+        let yy = -1e9;
+        for (const cIt of colArr) {
+          cIt.py = Math.max(cIt.Y, yy + gap, topLimit[side]);
+          yy = cIt.py;
+        }
+        const shift = colArr.length ? Math.max(0, colArr.reduce((acc, cIt) => acc + cIt.py - cIt.Y, 0) / colArr.length) : 0;
+        const room = colArr.length ? colArr[0].py - topLimit[side] : 0;
+        for (const cIt of colArr) cIt.py -= Math.min(shift, room);
+        for (const cIt of colArr) {
+          cIt.n = ((window.__ln || (window.__ln = {}))[cIt.text] || (__ln[cIt.text] = Object.keys(__ln).length + 1));
+          const wPill = u ? hgt * (cIt.n > 9 ? 1.3 : 1) : cIt.text.length * fs * 0.60 + fs * 1.4;
+          let px = side < 0 ? xmin - 10 * k - wPill / 2 : xmax + 10 * k + wPill / 2;
+          px = Math.max(vb.x + wPill / 2 + 2 * k, Math.min(vb.x + vb.width - wPill / 2 - 2 * k, px));
+          const ex = px - side * wPill / 2;
+          out += `<g class="tag${cIt.on ? ' on' : ''}" data-n="${cIt.n}" data-t="${cIt.text}"><path d="M${f(cIt.X)} ${f(cIt.Y)}L${f(ex + side * -4 * k)} ${f(cIt.py)}L${f(ex)} ${f(cIt.py)}" fill="none" stroke="${INK}" stroke-width="1"/>`
+            + `<circle cx="${f(cIt.X)}" cy="${f(cIt.Y)}" r="${f(1.4 * k)}" fill="${INK}"/>`
+            + `<rect x="${f(px - wPill / 2)}" y="${f(cIt.py - hgt / 2)}" width="${f(wPill)}" height="${f(hgt)}" rx="${f(hgt / 2)}" fill="${cIt.on ? 'var(--accent,#f4b829)' : '#fff4d6'}" stroke="${INK}" stroke-width="1.2"/>`
+            + `<text x="${f(px)}" y="${f(cIt.py + fs * 0.36)}" font-size="${f(fs)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-weight="800" letter-spacing=".04em" fill="${INK}">${u ? cIt.n : cIt.text}</text></g>`;
+        }
+      }
+      return out;
+    }
+
+    const sceneWithXR = (st, palMat) => {
+      const w = computeWarehouse(st);
+      const geo = getLayoutGeo(w.aisleLen);
+      const z = geo.zones;
+      const xr = ease(st.xr || 0) > 0.6;
+      const cart = st.simActive ? sampleRoute(buildRoutePoints(w, geo, st), st.simT || 0) : cartStop(st, w, geo);
+      const items = isGuided(st) ? [
+        { at: [125, 43, 14], text: 'MUELLE', on: false },
+        { at: [z.oro.mid, 70, 14], text: 'CERCA', on: false },
+        { at: [z.media.mid, 38, 14], text: 'EN MEDIO', on: false },
+        { at: [z.fondo.mid, 12.5, 14], text: 'AL FONDO', on: false },
+        { at: [cart.x, cart.y, 15], text: 'CARRO', on: true },
+      ] : [
+        { at: [125, 43, 14], text: 'MUELLE', on: true },
+        { at: [z.oro.mid, 70, 14], text: xr ? 'ZONA ORO (A)' : 'ZONA ORO', on: w.slotting === 'abc' },
+        { at: [z.media.mid, 38, 14], text: xr ? 'ZONA MEDIA (B)' : 'ZONA MEDIA', on: false },
+        { at: [z.fondo.mid, 12.5, 14], text: xr ? 'ZONA FONDO (C)' : 'ZONA FONDO', on: w.slotting === 'aleatorio' },
+        { at: [cart.x, cart.y, 15], text: xr ? `CARRO CON ${w.batchOrders}` : 'CARRO', on: st.simActive || w.batchOrders > 1 },
+      ];
+      return makeWarehouseScene(st, palMat) + labCallouts(items, WH_BOUNDS);
+    };
 
     ui = mountFigure({
       mountEl: '#cf-mount',
       fig: '18',
       turn: 'full',
-      title: 'Almacén Isométrico: Slotting ABC y Batch Picking',
+      title: 'Almacén con tres zonas y carro de recolección',
       credit: false,
       palette: 'mustard',
       size: [WH_W, WH_D, WH_H],
@@ -1350,11 +1627,27 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const w = computeWarehouse(st);
         return `Política=${w.slotting === 'abc' ? 'ABC' : 'Aleatorio'} · Batch=${w.batchOrders}x · Pasillo=${w.aisleLen}m · ${w.kmDay.toFixed(1)} km/d · ${Math.round(w.linesPerHour)} lín/h`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const v = seenSt(st), g = computeWarehouse(v), small = true;
+          const first = !st.cy.reveal && !st.cy.last;
+          if (st.cy.step === 0) {
+            return [
+              { label: first ? 'Recorrido hoy' : 'Recorrido al día', value: `${g.kmDay.toFixed(1)} km` },
+              { label: 'Ahorro', value: first ? '—' : `${Math.max(0, g.baseKmDay - g.kmDay).toFixed(1)} km`, small },
+            ];
+          }
+          return [
+            { label: first ? 'Productos por hora, hoy' : 'Productos por hora', value: lph(g) },
+            { label: 'Tiempo por producto', value: `${g.totalSecLine.toFixed(1)} s`, small },
+            ...(st.cy.step === 3 ? [{ label: 'Costo del plan', value: `$${presupuesto(v).toLocaleString('en-US')}`, small }] : []),
+          ];
+        }
         const w = computeWarehouse(st);
         return [
           { label: 'RECORRIDO / DÍA', value: `${w.kmDay.toFixed(1)} <span style='text-transform:none'>km/día</span>` },
@@ -1445,9 +1738,10 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
-      const w = computeWarehouse(st);
-      return `Rayos X activo: mapa de calor de tráfico (${w.slotting === 'abc' ? '81.8% concentrado en Zona Oro' : 'flujo intenso hasta Zona Fondo'}), demanda diaria por SKU y carro Batch ${w.batchOrders}x.`;
+      return isVeiled(st) ? 'Rayos X: por dentro de las cajas.' : 'Rayos X: salidas de cada producto y tráfico por pasillo.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.78 });
 
     if (window.__lab) window.__lab.sync();
   })();

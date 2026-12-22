@@ -101,7 +101,9 @@ Pregunta guía: *¿Es financieramente rentable, operacionalmente confiable y seg
 ├── shared/
 │   ├── iso-core.js                      # Motor SVG isométrico 3D, zoom, Rayos X y render 60 FPS
 │   ├── lab-shell.css                    # Sistema visual IND·LAB (Marfil/Grafito/Esmeralda + Dark)
-│   └── lab-shell.js                     # Temario lateral con buscador, stepper paso a paso y quiz
+│   ├── lab-shell.js                     # Temario lateral con buscador, stepper paso a paso y quiz
+│   ├── lab-cycle.css                    # Estilos del ciclo guiado
+│   └── lab-cycle.js                     # Ciclo predice → experimenta → explica → aplica (las 21 láminas)
 ├── semestre-01-02/
 │   ├── 01-dop-cursograma.html
 │   ├── 02-metrologia-tolerancias.html

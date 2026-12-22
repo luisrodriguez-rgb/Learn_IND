@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Control Estadístico de Procesos (SPC, Cp y Cpk) — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .spc-extra-head {
       display: flex;
@@ -102,6 +103,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -239,7 +241,7 @@
       const partBad = partDiams.map(d => d > USL + 1e-9 || d < LSL - 1e-9);
 
       const oocCount = subgroups.filter(g => g.outOfControl).length;
-      const rejectMode = specialOn || partBad.some(Boolean);
+      const rejectMode = specialOn || ppm > 2000; // el umbral que anuncian los textos
       const capable = !specialOn && Cpk >= 1.33 - 1e-6;
 
       let statusText = 'CONTROL';
@@ -287,7 +289,51 @@
     }
 
     function formatPpm(n) {
-      return n >= 1000 ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : String(n);
+      return n >= 1000 ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : String(n);
+    }
+
+    /* ---------- Ciclo guiado (shared/lab-cycle.js) ----------
+       Mientras no se resuelve el experimento, las piezas, el semáforo y las cifras muestran la última
+       prueba. Solo la pantalla del arco (o los límites de la carta) sigue al control. */
+    const { guided: isGuided, veiled: isVeiled } = LabCycle;
+    const CASES = [
+      { shift: 0.16, proc_sig: 0.07, tol: 0.30, special_on: false, adj: 0 },
+      { shift: 0, proc_sig: 0.07, tol: 0.30, special_on: false, lim: 1.5 },
+      { shift: 0.12, proc_sig: 0.11, tol: 0.30, special_on: false },
+      { shift: 0, proc_sig: 0.09, tol: 0.20, special_on: false },
+    ];
+    const caseSPC = st => computeSPC(st.cy.step === 0 ? { ...st, shift: CASES[0].shift + st.adj } : st);
+    const seenSt = st => (isVeiled(st) ? { ...st, ...CASES[st.cy.step], ...(st.cy.last ? st.cy.last.v : {}) } : st);
+    // El paso 4 pregunta por las piezas malas de hoy: no se muestran antes de predecir
+    const unseen = st => st.cy.step === 3 && st.cy.stage === 0;
+
+    // Paso 2: carta con el torno sano y con el promedio corrido 0.06 mm
+    const FAULT = 0.06, HOURS = 200, SE0 = 0.07 / Math.sqrt(SUBGROUP_N);
+    const falseAlarms = k => HOURS * 2 * (1 - normCdf(k));
+    const hoursToSee = k => 1 / (1 - normCdf(k - FAULT / SE0) + normCdf(-k - FAULT / SE0));
+
+    const spend = st => (st.cy.step === 2
+      ? Math.round((0.12 - st.shift) * 100) * 50 + Math.round((0.11 - st.proc_sig) * 100) * 300
+      : Math.round((0.09 - st.proc_sig) * 100) * 300);
+    const isHit = st => {
+      const s = st.cy.step;
+      if (s === 1) return falseAlarms(st.lim) <= 1 && hoursToSee(st.lim) <= 10;
+      const { ppm } = caseSPC(st);
+      return s === 0 ? ppm <= 100 : s === 2 ? ppm <= 1500 && spend(st) <= 1200 : ppm <= 100 && spend(st) <= 1200;
+    };
+    function sceneSPC(st) {
+      if (!isGuided(st)) return computeSPC(st);
+      const { step } = st.cy;
+      const seen = seenSt(st);
+      const spc = caseSPC(seen);
+      const mean = T_NOM + st.shift;
+      return {
+        ...spc,
+        statusTone: unseen(st) ? 'off' : isHit(seen) ? 'ok' : 'bad',
+        rejectMode: step !== 1 && !unseen(st) && spc.ppm > 2000,
+        sign: [['AJUSTE', st.adj ? st.adj.toFixed(2) : '0.00'], ['PROM', '50.00'], ['PROM', mean.toFixed(2)], ['VARÍA', st.proc_sig.toFixed(2)]][step],
+        screen: { step, lim: st.lim, value: unseen(st) ? '?' : formatPpm(spc.ppm), mean: spc.mu.toFixed(2) },
+      };
     }
 
     /* ---------- Animación breve de inspección (~600 ms, sin bucle al cargar) ---------- */
@@ -526,8 +572,8 @@
       // Cara frontal (+y = 45): mini visor de cota medida y LED de tolerancia
       if (vis([0, 1, 0])) {
         outerDet += shape([[41.8, y1 + 0.14, 18], [52.2, y1 + 0.14, 18], [52.2, y1 + 0.14, 29], [41.8, y1 + 0.14, 29]], '#1d2a26', 0.9);
-        outerDet += txY(47, y1 + 0.28, 25.0, 'Ø MED', 2.0, '#cfe9f0', 700);
-        outerDet += txY(47, y1 + 0.28, 20.6, spc.mu.toFixed(2), 2.5, inSpec ? '#8af0ae' : '#ff9f8e', 800);
+        outerDet += txY(47, y1 + 0.28, 25.0, spc.sign ? spc.sign[0] : 'Ø MED', 2.0, '#cfe9f0', 700);
+        outerDet += txY(47, y1 + 0.28, 20.6, spc.sign ? spc.sign[1] : spc.mu.toFixed(2), 2.5, spc.sign ? '#cfe9f0' : inSpec ? '#8af0ae' : '#ff9f8e', 800);
         const led = on(PY(y1 + 0.18), ellUV(47, 32.5, 1.35, 1.35, 14));
         outerDet += fill(pd(led), inSpec ? '#43c25c' : '#e2483d') + ink(pd(led), 0.7);
       }
@@ -670,6 +716,20 @@
       return s;
     }
 
+    // Pantalla del terminal en los pasos: piezas malas, o la carta con los límites elegidos
+    function guidedScreen(sc, y) {
+      if (sc.step !== 1) {
+        return txY(97, y, 41.0, 'MALOS', 2.4, '#cfe9f0', 700) + txY(97, y, 35.4, sc.value, 3.0, '#f4b829', 800)
+          + txY(97, y, 31.0, 'POR MILLÓN', 1.9, '#cfe9f0', 700) + txY(97, y, 25.6, `PROM ${sc.mean}`, 1.9, '#cfe9f0', 700);
+      }
+      const z = v => 36.4 + v * 1.5;
+      const path = (pts, col, w, dash = '') => `<path d="${pd(pts, false)}" fill="none" stroke="${col}" stroke-width="${w}" ${dash}/>`;
+      return path([[90.5, y, z(0)], [103.5, y, z(0)]], '#6f8a86', 0.8)
+        + [-1, 1].map(s => path([[90.5, y, z(s * sc.lim)], [103.5, y, z(s * sc.lim)]], '#f4b829', 1.5, 'stroke-dasharray="3 2"')).join('')
+        + path(Z_SUBGROUPS.slice(0, 10).map((v, i) => [91.2 + i * 1.3, y, z(v)]), '#cfe9f0', 1.1)
+        + txY(97, y, 25.2, `LÍM ${sc.lim.toFixed(1)}`, 2.0, '#f4b829', 700);
+    }
+
     function renderTerminalSPC(spc, palMat, k) {
       const x0 = 88, x1 = 106, y0 = 10, y1 = 21, z0 = 4, z1 = 48;
       const inner = (() => {
@@ -688,11 +748,14 @@
       // Pantalla OLED en cara frontal (+y = 21)
       if (vis([0, 1, 0])) {
         outerDet += shape([[89.5, y1 + 0.15, 23], [104.5, y1 + 0.15, 23], [104.5, y1 + 0.15, 45.5], [89.5, y1 + 0.15, 45.5]], '#1d2a26', 1.1);
+        if (spc.screen) outerDet += guidedScreen(spc.screen, y1 + 0.3);
+        else {
         const stCol = spc.statusTone === 'bad' ? '#ff9f8e' : (spc.statusTone === 'warn' ? '#f4ca5c' : '#8af0ae');
         outerDet += txY(97, y1 + 0.3, 41.2, spc.statusText, 2.25, stCol, 800);
         outerDet += txY(97, y1 + 0.3, 35.8, `Cp  ${spc.Cp.toFixed(2)}`, 2.25, '#cfe9f0', 700);
         outerDet += txY(97, y1 + 0.3, 30.6, `Cpk ${spc.Cpk.toFixed(2)}`, 2.35, '#8af0ae', 800);
         outerDet += txY(97, y1 + 0.3, 25.4, `PPM ${formatPpm(spc.ppm)}`, 1.95, '#f4b829', 700);
+        }
 
         // Panel inferior con 2 botones físicos
         outerDet += shape([[90, y1 + 0.15, 11], [104, y1 + 0.15, 11], [104, y1 + 0.15, 20.5], [90, y1 + 0.15, 20.5]], M_STEEL.m, 0.85);
@@ -736,10 +799,33 @@
       return act('terminal', s);
     }
 
+    /* Orden de dibujo: byDepth compara de a dos y con tantas cajas dejaba la banda encima del arco y de las
+       piezas. Aquí cada caja espera a todas las que quedan detrás de ella. */
+    function drawOrder(parts) {
+      const behind = (p, q) => { // true si p debe dibujarse antes que q
+        let yes = false;
+        for (let k = 0; k < 3; k++) {
+          const pLow = p.box[1][k] <= q.box[0][k] + 1e-6, qLow = q.box[1][k] <= p.box[0][k] + 1e-6;
+          if (!pLow && !qLow) continue;
+          if ((pLow && CAM_V[k] >= 0) || (qLow && CAM_V[k] < 0)) yes = true;
+          else return false; // los ejes no coinciden: ninguna tapa a la otra
+        }
+        return yes;
+      };
+      const depth = p => depthOf(boxMid(p.box));
+      const left = parts.slice().sort((a, b) => depth(a) - depth(b));
+      let out = '';
+      while (left.length) {
+        const i = left.findIndex(p => !left.some(q => q !== p && behind(q, p)));
+        out += left.splice(Math.max(0, i), 1)[0].svg;
+      }
+      return out;
+    }
+
     /* ---------- Escena 3D Completa ---------- */
     function makeSpcScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const spc = computeSPC(st);
+      const spc = sceneSPC(st);
       const pt = st.pulseT || 0;
       const slideX = pt > 0 ? ease(pt) * 2.6 : 0;
 
@@ -925,7 +1011,7 @@
         svg: renderTrafficLight(spc)
       });
 
-      s += byDepth(parts);
+      s += drawOrder(parts);
       return s;
     }
 
@@ -1118,6 +1204,87 @@
       `;
     }
 
+    /* ---------- Gráficas y frases de los pasos guiados ---------- */
+    const mm = v => `${v.toFixed(2)} mm`;
+    const n0 = v => formatPpm(Math.round(v));
+
+    // Pasos 1, 3 y 4: cómo se reparten las medidas de las piezas frente a lo que acepta el cliente
+    function buildBell(st) {
+      const { step, trials, reveal } = st.cy;
+      const base = { ...st, ...CASES[step] };
+      const cur = seenSt(st);
+      const old = reveal ? [base] : [base, ...trials.map(t => ({ ...base, ...t.v }))].slice(0, -1);
+      const c = caseSPC(cur);
+      const xMin = 49.5, xMax = 50.5, color = '#3b74b8', red = '#d6453a';
+      const pts = (s, a = xMin, b = xMax) => Array.from({ length: 161 }, (_, i) => a + (b - a) * i / 160).map(x => [x, normPdf(x, s.mu, s.procSig)]);
+      const floor = normPdf(c.mu, c.mu, c.procSig) * 0.004;
+      const tail = (a, b) => pts(c, a, b).filter(p => p[1] > floor);
+      const hidden = unseen(st);
+      return LabCycle.chart({
+        title: step === 3 ? 'Medidas de los ejes sueltos' : 'Medidas de los ejes',
+        label: hidden ? 'Lo que acepta el cliente, de 49.80 a 50.20 mm, y los límites de la carta' : `Promedio ${mm(c.mu)}, variación ${mm(c.procSig)}, ${n0(c.ppm)} ejes malos por millón`,
+        x: { min: xMin, max: xMax, ticks: [49.6, 49.8, 50, 50.2, 50.4], label: 'mm' },
+        y: { min: 0, max: step === 0 ? 7.6 : step === 2 ? 9 : 13, ticks: [0], fmt: () => '' },
+        series: hidden ? [] : [
+          ...old.map(s => ({ color: '#b9b2a2', width: 1.6, points: pts(caseSPC(s)) })),
+          { color, width: 2.6, points: pts(c) },
+          { color: red, width: 4.5, points: tail(xMin, c.LSL) },
+          { color: red, width: 4.5, points: tail(c.USL, xMax) },
+        ],
+        vline: [
+          { at: c.LSL, color: '#231e16', text: 'mínimo' }, { at: c.USL, color: '#231e16', text: 'máximo' },
+          ...(step === 3 ? [{ at: c.LCL, color: '#c07a1c' }, { at: c.UCL, color: '#c07a1c' }] : []),
+        ],
+        legend: [
+          ...(hidden ? [] : [{ name: reveal ? 'Ahora' : 'Prueba', color }, { name: 'Antes', color: '#b9b2a2' }, { name: 'Malos', color: red }]),
+          ...(step === 3 ? [{ name: 'Carta', color: '#c07a1c' }] : []),
+        ],
+      });
+    }
+
+    // Paso 2: carta de promedios. A partir de la hora 13 el torno tiene la falla
+    function buildControl(st) {
+      const { stage, trials, reveal } = st.cy;
+      const k = seenSt(st).lim;
+      const before = stage === 0;
+      const vals = Z_SUBGROUPS.slice(0, before ? 12 : 20).map((z, i) => ({ x: i + 1, z: i >= 12 ? z + FAULT / SE0 : z }));
+      const out = p => Math.abs(p.z) > k;
+      const lim = k * SE0;
+      const chart = LabCycle.chart({
+        title: before ? 'Promedio de cada hora' : `Carta con límites a ${k.toFixed(1)} veces`,
+        label: before ? 'Promedios de las primeras 12 horas con los límites de hoy' : `Fuera de los límites: ${vals.filter(out).map(p => `hora ${p.x}`).join(', ') || 'ninguna hora'}`,
+        x: { min: 0.4, max: 20.6, ticks: [1, 4, 8, 12, 16, 20], label: 'hora' },
+        y: { min: 49.83, max: 50.17, ticks: [49.9, 50, 50.1], fmt: v => v.toFixed(1) },
+        series: [{ color: '#b9b2a2', width: 1.4, points: vals.map(p => [p.x, T_NOM + p.z * SE0]) }],
+        hline: [{ at: T_NOM + lim, color: '#c07a1c' }, { at: T_NOM - lim, color: '#c07a1c' }],
+        vline: before ? [] : [{ at: 12.5, color: '#5d6672', text: isNarrowNow() ? 'falla' : 'aquí empieza la falla' }],
+        dots: vals.map(p => ({ x: p.x, y: T_NOM + p.z * SE0, color: !before && out(p) ? '#d6453a' : '#3b74b8', strong: !before && out(p) })),
+        legend: before ? [{ name: 'Límites', color: '#c07a1c' }] : [{ name: 'Límites', color: '#c07a1c' }, { name: 'Suena la alarma', color: '#d6453a' }],
+      });
+      const rows = reveal ? [] : trials;
+      return chart + (rows.length ? `<p class="cy-hint">Pruebas: ${rows.map(t => `${t.v.lim.toFixed(1)} veces, ${alarmTxt(t.v.lim)} y ${hoursTxt(t.v.lim)}`).join('. ')}.</p>` : '');
+    }
+    const isNarrowNow = LabCycle.narrow;
+    const alarmTxt = k => { const a = falseAlarms(k); return a < 0.05 ? 'casi ninguna alarma falsa al mes' : `${a >= 10 ? Math.round(a) : a.toFixed(1)} alarmas falsas al mes`; };
+    const hoursTxt = k => { const h = hoursToSee(k); return `${h >= 10 ? n0(h) : h.toFixed(1)} horas para notar la falla`; };
+
+    const badTxt = v => `${n0(v)} ${v === 1 ? 'malo' : 'malos'} por millón`;
+    const adjLine = st => {
+      const c = caseSPC(st);
+      return `Con el ajuste ${st.adj ? `en ${st.adj.toFixed(2).replace('-', '−')} mm` : 'sin mover'}, el promedio queda en ${mm(c.mu)}: <strong>${badTxt(c.ppm)}</strong>.`;
+    };
+    const limLine = st => `Límites a ${st.lim.toFixed(1)} veces: <strong>${alarmTxt(st.lim)}</strong> y <strong>${hoursTxt(st.lim)}</strong>.`;
+    const planLine = st => {
+      const c = caseSPC(st);
+      return `Promedio ${mm(c.mu)} y variación ${mm(c.procSig)}: <strong>${badTxt(c.ppm)}</strong> por <strong>$${n0(spend(st))}</strong>.`;
+    };
+    const varLine = st => {
+      const c = caseSPC(st);
+      return `Con variación de ${mm(c.procSig)}: <strong>${badTxt(c.ppm)}</strong> por <strong>$${n0(spend(st))}</strong>. La carta va de ${c.LCL.toFixed(2)} a ${c.UCL.toFixed(2)}.`;
+    };
+    const loadCase = (st, i) => { pulseAnimId++; Object.assign(st, CASES[i], { pulseT: 0 }); };
+    const inspect = (st, uiRef) => triggerInspectPulse(st, uiRef);
+
     /* ---------- Estado inicial ---------- */
     const initState = {
       pal: 'mint',
@@ -1140,8 +1307,9 @@
       semester: 'Semestre 6 · IO II y Control de Calidad',
       stepLabel: 'Pieza 2 de 3',
       title: 'Control Estadístico de Procesos (SPC, Cp y Cpk)',
-      subtitle: 'Distingue límites de control vs. límites de especificación, detecta causas especiales y entiende por qué centrar el proceso eleva Cpk.',
-      intuition: 'Los límites de control (UCL/LCL) los dicta la voz del proceso; las especificaciones (USL/LSL) las dicta el cliente. Una máquina con buen Cp puede fabricar chatarra si su media está descentrada (Cpk bajo).',
+      subtitle: 'Decide cuándo ajustar una máquina, cuándo dejarla quieta y cuánto puede variar para que el cliente reciba piezas buenas.',
+      cycle: true,
+      freeSetup: st => { pulseAnimId++; Object.assign(st, { shift: 0.08, proc_sig: 0.07, tol: 0.30, special_on: false, pulseT: 0 }); },
       prev: { label: 'Pieza 10 · Teoría de Colas', href: '01-teoria-colas.html' },
       next: { label: 'Pieza 12 · Muestreo y Curva OC', href: '03-muestreo-curva-oc.html' },
       getUI: () => ui,
@@ -1172,115 +1340,175 @@
 
       lessons: [
         {
-          id: 'l1_descentrado',
-          title: 'Descentrado (Cp alto, Cpk bajo)',
-          summary: 'Con Cp = 1.43 el torno tiene precisión suficiente, pero el desfase +0.08 mm hunde Cpk a 1.05.',
-          body: `
-            <p>El índice potencial <code>Cp = (USL − LSL)/(6σ)</code> solo compara el ancho de la tolerancia contra la dispersión natural de la máquina: ignora dónde está centrada la media <code>μ</code>.</p>
-            <p>En el escenario inicial (<code>μ = 50.08 mm</code>, <code>σ = 0.07 mm</code>, <code>±0.30 mm</code>), la capacidad potencial es buena (<code>Cp = 1.43</code>), pero la cola derecha se acerca a <code>USL = 50.30 mm</code> y deja <code>Cpk = 1.05</code> (<strong>837 PPM</strong> de rechazo). Basta ajustar el offset de herramienta sin cambiar la máquina.</p>
-          `,
-          buttonLabel: 'Cargar caso base descentrado (Cp = 1.43, Cpk = 1.05)',
-          apply: (st, uiRef) => {
-            st.shift = 0.08;
-            st.proc_sig = 0.07;
-            st.tol = 0.30;
-            st.special_on = false;
-            triggerInspectPulse(st, uiRef);
+          id: 'c11_centrar',
+          title: '¿Una máquina pareja hace piezas buenas?',
+          story: '<p>Un torno hace ejes de <strong>50.00 mm</strong>. El cliente acepta hasta 0.30 mm más o menos. El torno es parejo: su <strong>variación</strong>, que es la distancia típica entre un eje y el promedio, es de solo 0.07 mm. Aun así, hoy el promedio salió en 50.16 mm y se rechazan 23 ejes de cada 1,000.</p>',
+          setup: st => loadCase(st, 0),
+          data: [['Cliente acepta', '49.70 a 50.30 mm'], ['Variación', '0.07 mm'], ['Promedio hoy', '50.16 mm']],
+          control: { key: 'adj', label: 'Mover la herramienta', min: -0.30, max: 0, step: 0.02, format: v => (Math.abs(v) < 0.001 ? 'sin mover' : `${v.toFixed(2).replace('-', '−')} mm`), onChange: (st, _u, v) => { st.adj = round2(v); } },
+          predict: {
+            q: '¿Qué hace falta para que casi no salgan ejes malos?',
+            options: ['Comprar un torno con menos variación', 'Mover la herramienta del mismo torno', 'Nada, 23 de cada 1,000 es lo normal'],
+            actual: 'Bastó mover la herramienta. El torno siguió variando 0.07 mm y los ejes malos casi desaparecieron.',
           },
-          challengeTitle: 'Reto 1 · Centra el proceso',
-          challengeText: 'Elimina el descentrado llevando el deslizador <strong>Desplazamiento de la media</strong> a <code>|μ − 50| ≤ 0.02 mm</code> hasta alcanzar <strong><code>Cpk ≥ 1.33</code></strong>.',
-          check: st => {
-            const spc = computeSPC(st);
-            return Math.abs(spc.shift) <= 0.0205 && spc.Cpk >= 1.33 - 1e-6;
+          goal: 'Mueve la herramienta hasta que salgan como máximo 100 ejes malos por millón.',
+          trial: {
+            label: 'Tornear y medir',
+            max: 4,
+            out: 'Mira hacia qué lado se sale la curva y mueve la herramienta hacia el lado contrario.',
+            start: 'Hoy: promedio 50.16 mm y 22,750 ejes malos por millón.',
+            run: st => { const c = caseSPC(st); return { ppm: c.ppm, shift: c.shift, hit: isHit(st) }; },
+            ok: t => t.hit,
+            text: (t, st) => `${adjLine({ ...st, ...t.v })} ${t.shift > 0 ? 'Los malos salen gruesos: falta mover más.' : 'Ahora los malos salen delgados: se movió de más.'}`,
+            live: adjLine,
+            after: inspect,
           },
-          feedback: st => {
-            const spc = computeSPC(st);
-            return `Desfase = ${spc.shift >= 0 ? '+' : ''}${spc.shift.toFixed(2)} mm (req. ≤ ±0.02) · Cp = ${spc.Cp.toFixed(2)} · Cpk = ${spc.Cpk.toFixed(2)} (meta ≥ 1.33)`;
-          }
+          explain: {
+            q: '¿Por qué se rechazaban ejes si el torno es parejo?',
+            options: [
+              { t: 'La variación del torno no cabía entre los dos límites', why: 'La curva tuvo el mismo ancho en todas tus pruebas, y centrada sí cupo entre los límites.' },
+              { t: 'El promedio estaba demasiado cerca de un límite', ok: true },
+              { t: 'Salían ejes malos por los dos lados a la vez', why: 'Mira la primera curva: la parte roja estaba solo del lado del máximo.' },
+            ],
+            concept: '<p>Ser parejo no basta: también hay que apuntar al centro. Dos medidas lo separan:</p><p class="cy-formula">Cp = margen total / (6σ)</p><p class="cy-formula">Cpk = distancia al límite más cercano / (3σ)</p><p>σ es la variación. Cp dice si la curva cabría estando centrada. Cpk dice si cabe donde está. Aquí Cp siempre fue 1.43, pero Cpk empezó en 0.67.</p>',
+          },
+          apply: [
+            { q: 'Una llenadora echa 506 ml en promedio y varía 2 ml. El máximo permitido es 512 ml y el mínimo está más lejos. ¿Cuánto vale su Cpk?', unit: '(sin unidad)', answer: 1, tol: 0.02, hint: 'Resta el promedio al límite más cercano y divide entre tres veces la variación.', solution: '(512 − 506) / (3 × 2) = 6 / 6 = 1.' },
+            { q: 'Una cortadora hace tablas de 97 cm en promedio y varía 0.5 cm. El mínimo permitido es 94 cm y el máximo está más lejos. ¿Cuánto vale su Cpk?', unit: '(sin unidad)', answer: 2, tol: 0.04, hint: 'Resta el mínimo al promedio y divide entre tres veces la variación.', solution: '(97 − 94) / (3 × 0.5) = 3 / 1.5 = 2.' },
+            { q: 'Una empacadora llena bolsas de 1,015 g en promedio y varía 4 g. El máximo permitido es 1,030 g y el mínimo está más lejos. ¿Cuánto vale su Cpk?', unit: '(sin unidad)', answer: 1.25, tol: 0.025, hint: 'Resta el promedio al límite más cercano y divide entre tres veces la variación.', solution: '(1,030 − 1,015) / (3 × 4) = 15 / 12 = 1.25.' },
+          ],
         },
         {
-          id: 'l2_causa_especial',
-          title: 'Detectar causa especial en Carta X̄',
-          summary: 'Cuando un factor externo irrumpe, la carta X̄ rompe UCL antes de inundar de chatarra el lote.',
-          body: `
-            <p>Las <strong>causas comunes</strong> forman el ruido aleatorio estable dentro de <code>[LCL, UCL]</code>, donde <code>SE = σ / √n</code> es el error estándar de cada subgrupo de tamaño <code>n = 5</code> (<code>SE = σ / √5</code>). Una <strong>causa especial</strong> (desgaste súbito, lote de material distinto, desajuste térmico) desplaza los promedios de subgrupo fuera de los límites de control.</p>
-            <p>Al activarse una causa especial, los subgrupos <code>#17..#20</code> escalan hasta <code>+4.3·SE</code> rompiendo <code>UCL</code>, el semáforo vira a rojo y el desviador neumático separa las piezas sospechosas.</p>
-          `,
-          buttonLabel: 'Restaurar carta limpia antes de inyectar falla',
-          apply: (st, uiRef) => {
-            st.shift = 0.00;
-            st.proc_sig = 0.07;
-            st.tol = 0.30;
-            st.special_on = false;
-            if (uiRef && uiRef.setXR) uiRef.setXR(false, true);
-            triggerInspectPulse(st, uiRef);
+          id: 'c11_alarma',
+          title: '¿Cada punto distinto es una falla?',
+          story: '<p>Cada hora se miden 5 ejes y se anota su promedio. Si el promedio se sale de unos límites, suena una alarma y se detiene el torno. El mes pasado sonó <strong>27 veces en 200 horas</strong>.</p><p>Aunque el torno esté sano, esos promedios varían unos 0.031 mm de una hora a otra. Una falla real corre el promedio 0.06 mm.</p>',
+          setup: st => loadCase(st, 1),
+          data: [['Variación normal del promedio', '0.031 mm'], ['Falla real', '0.06 mm'], ['Mes', '200 horas']],
+          control: { key: 'lim', label: 'Distancia del centro a cada límite', min: 1, max: 5, step: 0.5, format: v => `${v.toFixed(1)} veces (${(v * SE0).toFixed(3)} mm)` },
+          predict: {
+            q: 'Los límites están a 1.5 veces la variación normal. De las 27 alarmas del mes, ¿cuántas eran fallas reales?',
+            options: ['Casi todas', 'Más o menos la mitad', 'Tal vez ninguna'],
+            actual: 'Tal vez ninguna. Con esos límites, un torno sano da unas 27 alarmas al mes solo por su variación normal.',
           },
-          challengeTitle: 'Reto 2 · Inyecta la causa especial e inspecciona por Rayos X',
-          challengeText: 'Pulsa <strong>Inyectar / Quitar causa especial</strong> para ver los subgrupos <code>#17..#20</code> romper <code>UCL</code> y activa <strong>Rayos X</strong> para inspeccionar el doble haz láser, el solenoide del desviador y el sensor <code>n=5</code>.',
-          check: st => !!st.special_on && ((st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5),
-          feedback: st => {
-            const spc = computeSPC(st);
-            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
-            return `Causa especial: ${spc.specialOn ? `Activa (${spc.oocCount} pts > UCL)` : 'Inactiva'} · Rayos X: ${xrOn ? 'activo ✓' : 'apagado'}`;
-          }
+          goal: 'Coloca los límites para tener como máximo 1 alarma falsa al mes y notar una falla real en 10 horas o menos.',
+          trial: {
+            label: 'Probar los límites',
+            max: 4,
+            out: 'Compara tus pruebas: al separar los límites una cifra baja y la otra sube.',
+            start: 'Hoy, con límites a 1.5 veces: 27 alarmas falsas al mes y 1.5 horas para notar la falla.',
+            run: st => ({ fa: falseAlarms(st.lim), h: hoursToSee(st.lim), hit: isHit(st) }),
+            ok: t => t.hit,
+            text: (t, st) => `${limLine({ ...st, ...t.v })} ${t.fa > 1 ? 'El torno sano se detiene demasiadas veces.' : 'La falla tarda demasiado en notarse.'}`,
+            live: limLine,
+            after: inspect,
+          },
+          explain: {
+            q: '¿Por qué no conviene poner los límites muy cerca del centro?',
+            options: [
+              { t: 'Porque el torno sano empezaría a fallar más', why: 'Los límites solo deciden cuándo suena la alarma. No cambian nada en el torno.' },
+              { t: 'Porque una falla real tardaría más en notarse', why: 'Compara las horas de tus pruebas: con límites más cercanos la falla se nota antes.' },
+              { t: 'Porque la variación normal los cruzaría a menudo', ok: true },
+            ],
+            concept: '<p>La variación de siempre se llama <strong>causa común</strong>. Una falla que mueve el proceso es una <strong>causa especial</strong>. La carta de control separa las dos con límites a tres veces la variación del promedio:</p><p class="cy-formula">límites = μ ± 3 · σ / √n</p><p>μ es el promedio del proceso, σ la variación de una pieza y n las piezas de cada muestra. Salen del proceso, no de lo que pide el cliente.</p>',
+          },
+          apply: [
+            { q: 'Una máquina llena bolsas de 500 g en promedio y cada bolsa varía 6 g. Se pesan 9 bolsas cada hora. ¿Dónde va el límite superior del promedio?', unit: 'g', answer: 506, tol: 0.12, hint: 'Divide la variación entre la raíz de 9, multiplica por 3 y suma al promedio.', solution: '6 / √9 = 2. Luego 500 + 3 × 2 = 506 g.' },
+            { q: 'Un horno trabaja a 80 °C en promedio y cada lectura varía 4 °C. Se promedian 4 lecturas. ¿Dónde va el límite superior del promedio?', unit: '°C', answer: 86, tol: 0.12, hint: 'Divide la variación entre la raíz de 4, multiplica por 3 y suma al promedio.', solution: '4 / √4 = 2. Luego 80 + 3 × 2 = 86 °C.' },
+            { q: 'Un pedido se prepara en 30 minutos en promedio y cada uno varía 5 minutos. Se promedian 25 pedidos al día. ¿Dónde va el límite superior del promedio?', unit: 'minutos', answer: 33, tol: 0.06, hint: 'Divide la variación entre la raíz de 25, multiplica por 3 y suma al promedio.', solution: '5 / √25 = 1. Luego 30 + 3 × 1 = 33 minutos.' },
+          ],
         },
         {
-          id: 'l3_dispersion',
-          title: 'Reducir dispersión del proceso (σ)',
-          summary: 'Cuando la variabilidad σ crece por desgaste, ni siquiera centrando la media se logra capacidad.',
-          body: `
-            <p>Si el desgaste mecánico sube la desviación a <code>σ = 0.12 mm</code>, la dispersión total <code>6σ = 0.72 mm</code> supera toda la tolerancia de <code>0.60 mm</code> (<code>Cp = 0.83</code>). En ese caso el proceso fabricará defectos en ambos extremos aunque esté perfectamente centrado.</p>
-            <p>Primero hay que estabilizar (quitar causas especiales), luego centrar la media y finalmente <strong>reducir σ</strong> mediante mantenimiento o mejora de utillaje.</p>
-          `,
-          buttonLabel: 'Cargar máquina desgastada (σ = 0.12, falla activa)',
-          apply: (st, uiRef) => {
-            st.proc_sig = 0.12;
-            st.shift = 0.06;
-            st.tol = 0.30;
-            st.special_on = true;
-            triggerInspectPulse(st, uiRef);
+          id: 'c11_centrar_o_reducir',
+          title: '¿Centrar la máquina o hacerla más pareja?',
+          story: '<p>Otro torno tiene los dos problemas: su promedio está en 50.12 mm y varía 0.11 mm. Hoy salen <strong>51 ejes malos de cada 1,000</strong>. Hay <strong>$1,200</strong> para arreglarlo. Centrar es cuestión de ajuste y sale barato. Reducir la variación exige cambiar rodamientos.</p>',
+          setup: st => loadCase(st, 2),
+          data: [['Cliente acepta', '49.70 a 50.30 mm'], ['Centrar', '$50 cada 0.01 mm'], ['Reducir variación', '$300 cada 0.01 mm']],
+          control: [
+            { key: 'shift', label: 'Promedio del torno', min: 0, max: 0.12, step: 0.02, format: v => mm(T_NOM + v), onChange: (st, _u, v) => { st.shift = round2(v); } },
+            { key: 'proc_sig', label: 'Variación', min: 0.06, max: 0.11, step: 0.01, format: mm, onChange: (st, _u, v) => { st.proc_sig = round2(v); } },
+          ],
+          predict: {
+            q: '¿En qué conviene gastar los $1,200?',
+            options: ['Todo lo posible en centrar', 'Todo en reducir la variación', 'Una parte en cada cosa'],
+            actual: 'Una parte en cada cosa. Solo centrar deja unos 6,400 malos por millón, y solo reducir la variación deja unos 5,100.',
           },
-          challengeTitle: 'Reto 3 · Recupera control y capacidad',
-          challengeText: 'Elimina la causa especial, centra la media (<code>|μ − 50| ≤ 0.02 mm</code>) y reduce la desviación a <strong><code>σ ≤ 0.07 mm</code></strong> hasta restaurar <strong><code>Cp ≥ 1.33</code></strong> y <strong><code>Cpk ≥ 1.33</code></strong>.',
-          check: st => {
-            const spc = computeSPC(st);
-            return !spc.specialOn && Math.abs(spc.shift) <= 0.0205 && spc.procSig <= 0.0705 && spc.Cp >= 1.33 - 1e-6 && spc.Cpk >= 1.33 - 1e-6;
+          goal: 'Logra como máximo 1,500 ejes malos por millón sin gastar más de $1,200.',
+          trial: {
+            label: 'Probar el arreglo',
+            max: 5,
+            out: 'Empieza por lo que cuesta menos por centésima y usa el resto del dinero en lo otro.',
+            start: 'Hoy: promedio 50.12 mm, variación 0.11 mm y 50,949 malos por millón.',
+            run: st => ({ ppm: caseSPC(st).ppm, cost: spend(st), hit: isHit(st) }),
+            ok: t => t.hit,
+            text: (t, st) => `${planLine({ ...st, ...t.v })} ${t.ppm > 1500 && t.cost > 1200 ? 'Salen demasiados malos y se pasa del dinero.' : t.ppm > 1500 ? 'Todavía salen demasiados malos.' : 'Cumple con las piezas, pero se pasa del dinero.'}`,
+            live: planLine,
+            after: inspect,
           },
-          feedback: st => {
-            const spc = computeSPC(st);
-            return `Causa esp.: ${spc.specialOn ? 'Activa (quitar)' : 'OK'} · σ = ${spc.procSig.toFixed(2)} (req. ≤ 0.07) · Cp = ${spc.Cp.toFixed(2)} · Cpk = ${spc.Cpk.toFixed(2)} (meta ≥ 1.33)`;
-          }
+          explain: {
+            q: '¿Por qué conviene centrar casi del todo antes de pagar por menos variación?',
+            options: [
+              { t: 'Porque aleja la curva del límite que toca y cuesta menos', ok: true },
+              { t: 'Porque al centrar el torno también se vuelve más parejo', why: 'Mueve solo el promedio: la curva se desplaza, pero conserva su ancho.' },
+              { t: 'Porque la variación deja de importar al estar centrado', why: 'Centra del todo y deja la variación en 0.11 mm: siguen saliendo malos por los dos lados.' },
+            ],
+            concept: '<p>Los dos arreglos suben la misma medida:</p><p class="cy-formula">Cpk = (T − d) / (3σ)</p><p>T es el margen que da el cliente a cada lado, d lo que el promedio está corrido y σ la variación. Centrar reduce d y agranda la parte de arriba. Hacer el torno más parejo achica la de abajo. Compara cuánto sube Cpk por cada peso.</p>',
+          },
+          apply: [
+            { q: 'Una llenadora tiene margen de 12 g a cada lado, está corrida 6 g y varía 2 g. Por el mismo precio puedes centrarla del todo o bajar la variación a 1.5 g. ¿Qué sube más el Cpk?', options: ['Centrarla', 'Bajar la variación', 'Suben lo mismo'], answer: 0, hint: 'Calcula (margen − corrimiento) / (3 × variación) con cada arreglo.', solution: 'Centrada: 12 / 6 = 2. Con menos variación: 6 / 4.5 = 1.33.' },
+            { q: 'Una cortadora tiene margen de 12 mm a cada lado, está corrida 1 mm y varía 4 mm. Por el mismo precio puedes centrarla del todo o bajar la variación a 2 mm. ¿Qué sube más el Cpk?', options: ['Centrarla', 'Bajar la variación', 'Suben lo mismo'], answer: 1, hint: 'Calcula (margen − corrimiento) / (3 × variación) con cada arreglo.', solution: 'Centrada: 12 / 12 = 1. Con menos variación: 11 / 6 = 1.83.' },
+            { q: 'Un horno tiene margen de 12 °C a cada lado, está corrido 3 °C y varía 2 °C. Por el mismo precio puedes centrarlo del todo o bajar la variación a 1.5 °C. ¿Qué sube más el Cpk?', options: ['Centrarlo', 'Bajar la variación', 'Suben lo mismo'], answer: 2, hint: 'Calcula (margen − corrimiento) / (3 × variación) con cada arreglo.', solution: 'Centrado: 12 / 6 = 2. Con menos variación: 9 / 4.5 = 2. Dan lo mismo.' },
+          ],
         },
         {
-          id: 'l4_seis_sigma',
-          title: 'Reto Seis Sigma / Cliente exigente',
-          summary: 'Un cliente aeroespacial cierra la tolerancia a ±0.25 mm o menos y exige Cpk ≥ 1.50.',
-          body: `
-            <p>Los límites <code>USL / LSL</code> no los elige producción sino las exigencias funcionales del cliente. Si el cliente reduce la banda de tolerancia a <code>±0.25 mm</code> (o menos), el proceso anterior (<code>σ = 0.07 mm</code>) solo alcanza <code>Cp = 1.19</code>.</p>
-            <p>Combina centrado estricto y reducción de variabilidad para cumplir sin causas especiales.</p>
-          `,
-          buttonLabel: 'Cargar especificación estricta (±0.25 mm)',
-          apply: (st, uiRef) => {
-            st.tol = 0.25;
-            st.shift = 0.08;
-            st.proc_sig = 0.09;
-            st.special_on = false;
-            triggerInspectPulse(st, uiRef);
+          id: 'c11_cliente_exigente',
+          title: '¿La carta dice si el cliente queda contento?',
+          story: '<p>Un cliente nuevo acepta solo <strong>de 49.80 a 50.20 mm</strong>. El torno está centrado y varía 0.09 mm. Su carta de control, hecha con promedios de 5 ejes, tiene límites de 49.88 a 50.12 mm y ningún punto se sale.</p>',
+          setup: st => loadCase(st, 3),
+          data: [['Cliente acepta', '49.80 a 50.20 mm'], ['Promedio', '50.00 mm'], ['Reducir variación', '$300 cada 0.01 mm']],
+          control: { key: 'proc_sig', label: 'Variación del torno', min: 0.04, max: 0.09, step: 0.01, format: mm, onChange: (st, _u, v) => { st.proc_sig = round2(v); } },
+          predict: {
+            q: 'Los límites de la carta caben dentro de lo que acepta el cliente. ¿Cuántos ejes le llegarán malos?',
+            options: ['Ninguno, porque la carta está en orden', 'Unos 26 de cada 1,000', 'Más de la mitad'],
+            actual: 'Unos 26 de cada 1,000, aunque la carta no mostraba ningún problema.',
           },
-          challengeTitle: 'Reto 4 · Cliente exigente (Cpk ≥ 1.50)',
-          challengeText: 'Manteniendo una tolerancia estricta (<strong><code>tol ≤ ±0.25 mm</code></strong>) y sin causas especiales, optimiza centrado y dispersión <code>σ</code> hasta lograr <strong><code>Cpk ≥ 1.50</code></strong>.',
-          check: st => {
-            const spc = computeSPC(st);
-            return !spc.specialOn && spc.tol <= 0.2505 && spc.Cpk >= 1.50 - 1e-6;
+          goal: 'Logra como máximo 100 ejes malos por millón sin gastar más de $1,200.',
+          trial: {
+            label: 'Tornear para el cliente',
+            max: 3,
+            out: 'Mira cuánto cambian los malos con cada centésima y no pagues más de lo necesario.',
+            start: 'Hoy: variación 0.09 mm y 26,268 ejes malos por millón.',
+            run: st => ({ ppm: caseSPC(st).ppm, cost: spend(st), hit: isHit(st) }),
+            ok: t => t.hit,
+            text: (t, st) => `${varLine({ ...st, ...t.v })} ${t.ppm > 100 ? 'El torno todavía varía demasiado para este cliente.' : 'Cumple, pero se pasa del dinero.'}`,
+            live: varLine,
+            after: inspect,
           },
-          feedback: st => {
-            const spc = computeSPC(st);
-            return `Tol = ±${spc.tol.toFixed(2)} mm (req. ≤ ±0.25) · Causa esp.: ${spc.specialOn ? 'Activa' : 'No'} · Cpk = ${spc.Cpk.toFixed(2)} (meta ≥ 1.50)`;
-          }
-        }
+          explain: {
+            q: '¿Por qué salían ejes malos con la carta en orden?',
+            options: [
+              { t: 'La carta tenía mal calculados sus límites', why: 'Estaban bien: el promedio de 5 ejes varía 0.09 / √5 = 0.04 mm, y tres veces eso es 0.12 mm.' },
+              { t: 'La carta sigue promedios y el cliente recibe ejes sueltos', ok: true },
+              { t: 'El promedio del torno estaba lejos de los 50.00 mm', why: 'El promedio fue 50.00 mm en todas las pruebas. Mira el centro de las curvas.' },
+            ],
+            concept: '<p>Los límites de control salen del proceso y dicen si está <strong>estable</strong>. Las especificaciones salen del cliente y dicen si la pieza <strong>sirve</strong>. Un promedio varía menos que una pieza, así que no se comparan entre sí. Para un proceso centrado:</p><p class="cy-formula">σ máxima = T / (3 · Cpk)</p><p>T es el margen a cada lado y Cpk el nivel que exige el cliente. Con T = 0.20 mm y Cpk = 1.33, σ debe ser 0.05 mm.</p>',
+          },
+          apply: [
+            { q: 'Un cliente acepta bolsas con 30 g más o menos y exige Cpk de 1.25. La empacadora está centrada. ¿Cuánto puede variar como máximo?', unit: 'g', answer: 8, tol: 0.16, hint: 'Divide el margen de un lado entre tres veces el Cpk.', solution: '30 / (3 × 1.25) = 30 / 3.75 = 8 g.' },
+            { q: 'Un cliente acepta botellas con 12 ml más o menos y exige Cpk de 2. La llenadora está centrada. ¿Cuánto puede variar como máximo?', unit: 'ml', answer: 2, tol: 0.04, hint: 'Divide el margen de un lado entre tres veces el Cpk.', solution: '12 / (3 × 2) = 12 / 6 = 2 ml.' },
+            { q: 'Un hospital acepta entregas con 45 minutos más o menos y exige Cpk de 1.5. El reparto llega centrado. ¿Cuánto puede variar como máximo?', unit: 'minutos', answer: 10, tol: 0.2, hint: 'Divide el margen de un lado entre tres veces el Cpk.', solution: '45 / (3 × 1.5) = 45 / 4.5 = 10 minutos.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c11_centrar', name: 'Capacidad', formula: 'Cp = 2T / (6σ) · Cpk = (T − d) / (3σ)', note: 'T es el margen a cada lado, d el corrimiento del promedio y σ la variación.' },
+            { id: 'c11_alarma', name: 'Límites de control', formula: 'μ ± 3 · σ / √n', note: 'Separan la variación normal de una falla. Salen del proceso.' },
+            { id: 'c11_centrar_o_reducir', name: 'Qué mejorar', formula: 'Cpk = (T − d) / (3σ)', note: 'Centrar reduce d. Hacer la máquina más pareja reduce σ.' },
+            { id: 'c11_cliente_exigente', name: 'Variación máxima', formula: 'σ = T / (3 · Cpk)', note: 'Para un proceso centrado y el Cpk que exige el cliente.' },
+          ]);
+        }
         const spc = computeSPC(st);
         return `
           <div class="formula-box">
@@ -1329,6 +1557,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const spc = computeSPC(st);
         if (spc.specialOn) {
           return `<strong>Alerta de causa especial (${spc.oocCount} subgrupos rompen UCL):</strong> los promedios <code>#17..#20</code> derivan hasta <code>+4.3·SE</code> por encima de <code>UCL = ${spc.UCL.toFixed(2)} mm</code>. El semáforo marca rojo y el desviador neumático envía el flujo a rechazo; antes de interpretar <code>Cp/Cpk</code> hay que eliminar la causa asignable.`;
@@ -1345,104 +1574,83 @@
         return `<strong>Proceso en control y capaz (<code>Cp = ${spc.Cp.toFixed(2)}</code> · <code>Cpk = ${spc.Cpk.toFixed(2)}</code>):</strong> los 20 subgrupos permanecen dentro de <code>[LCL, UCL]</code>, la campana centrada cabe holgada dentro de <code>[${spc.LSL.toFixed(2)}, ${spc.USL.toFixed(2)}] mm</code> (apenas <strong>${formatPpm(spc.ppm)} PPM</strong>) y las piezas pasan al lote aprobado.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (!isGuided(st) ? buildLiveDiagrams(st) : st.cy.step === 1 ? buildControl(st) : buildBell(st)),
 
       quiz: [
         {
-          id: 'q1_cp_cpk',
-          q: 'Un proceso de rectificado está en control estadístico y presenta Cp = 1.60 y Cpk = 0.75. ¿Qué diagnóstico es el correcto?',
-          options: [
-            'La máquina tiene muy poca variabilidad (dispersión sobrada frente a la tolerancia), pero su media está fuertemente descentrada hacia un límite de especificación.',
-            'La media está perfectamente centrada en el valor nominal, pero la variabilidad σ es demasiado grande.',
-            'La carta de control X̄ tiene múltiples puntos por encima de UCL y por debajo de LCL.'
-          ],
+          id: 'c11_q1_diagnostico',
+          q: 'Una máquina tiene Cp de 1.60 y Cpk de 0.75. ¿Qué harías primero?',
+          options: ['Cambiarla por una más pareja', 'Ajustarla para centrarla', 'Pedir más margen al cliente'],
+          answer: 1,
+          explain: 'Cp alto dice que la variación cabe de sobra. Cpk bajo dice que el promedio está cerca de un límite. Centrar lo arregla.',
+        },
+        {
+          id: 'c11_q2_reaccion',
+          q: 'Las ventas de un kiosco varían unos 20 pedidos de un día a otro. Hoy bajaron 15. ¿Qué conviene?',
+          options: ['Esperar, puede ser variación normal', 'Buscar hoy mismo qué salió mal', 'Cambiar los precios desde mañana'],
           answer: 0,
-          explain: 'Cp = 1.60 confirma que 6σ es mucho menor que (USL − LSL), mientras Cpk = 0.75 << Cp delata que la media μ está desplazada hacia LSL o USL; basta re-centrar la herramienta.'
+          explain: 'La baja es menor que lo que varía un día cualquiera. Buscar una causa cada vez gasta tiempo y lleva a cambios sin motivo.',
         },
         {
-          id: 'q2_ucl_vs_usl',
-          q: '¿Cuál es la diferencia fundamental entre los límites de control (UCL/LCL) y los límites de especificación (USL/LSL)?',
-          options: [
-            'UCL/LCL los fija el cliente en el plano de ingeniería; USL/LSL se calculan con la desviación de los subgrupos.',
-            'UCL/LCL reflejan la voz del proceso (μ ± 3·σ/√n para detectar causas especiales); USL/LSL reflejan la voz del cliente (tolerancia admisible de cada pieza).',
-            'Deben coincidir exactamente en todo proceso para garantizar cero defectos.'
-          ],
-          answer: 1,
-          explain: 'Los límites de control provienen de la variabilidad natural del proceso (voz del proceso) y evalúan estabilidad de subgrupos; las especificaciones provienen del cliente (voz del cliente) y evalúan piezas individuales.'
+          id: 'c11_q3_dos_limites',
+          q: 'Todos los puntos de una carta están dentro de sus límites, pero el cliente devuelve piezas. ¿Cómo se explica?',
+          options: ['La carta está mal calculada', 'El cliente midió mal las piezas', 'Es estable, pero varía demasiado'],
+          answer: 2,
+          explain: 'La carta solo dice que el proceso se comporta como siempre. Si lo de siempre varía más que el margen del cliente, habrá devoluciones estables.',
         },
-        {
-          id: 'q3_causas',
-          q: 'Un eje tiene especificación T = 50.00 ± 0.25 mm. Tras centrar la media en μ = 50.00 mm y calibrar la máquina a σ = 0.05 mm (sin causas especiales), ¿cuál es su índice real Cpk?',
-          options: [
-            'Cpk = 0.83: el proceso es incapaz y generará ~1.2% de chatarra.',
-            'Cpk = 1.67: supera la exigencia estricta Cpk ≥ 1.50 sin requerir ajustes adicionales.',
-            'Cpk = 1.00: la banda 6σ coincide exactamente con la mitad de la tolerancia.'
-          ],
-          answer: 1,
-          explain: 'Cuando la media coincide con el nominal (μ = T = 50.00 mm), Cpk = Cp = 0.25 / (3 × 0.05) = 0.25 / 0.15 = 1.67 ≥ 1.50.'
-        }
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Arco Micrómetro Láser',
-          role: 'Puente óptico con doble haz láser que mide en línea el diámetro 50 + shift mm de cada cilindro.',
-          focus: (st, uiRef) => {
-            const spc = computeSPC(st);
-            uiRef.camTo(42, 34);
-            uiRef.flash(`Arco Láser: cota medida μ = ${spc.mu.toFixed(2)} mm (LSL ${spc.LSL.toFixed(2)} .. USL ${spc.USL.toFixed(2)})`);
-          }
+          name: 'Arco de medición láser',
+          role: 'Mide el diámetro de cada eje sin tocarlo mientras pasa por la banda.',
+          focus: (_st, uiRef) => { uiRef.camTo(42, 34); uiRef.flash('El láser mide cada eje al pasar'); },
         },
         {
           badge: '02',
-          name: 'Regla LSL / μ / USL y Sensor n=5 (Rayos X)',
-          role: 'Comparador interno en el puente del arco y matriz óptica n=5 bajo la banda transportadora.',
+          name: 'Regla interna',
+          role: 'Dentro del puente: los topes rojos son lo que acepta el cliente y la barra, lo que varía el proceso.',
           focus: (_st, uiRef) => {
             uiRef.camTo(48, 36);
             if (uiRef.setXR) uiRef.setXR(true);
-            uiRef.flash('Rayos X: doble haz láser, regla comparadora LSL/μ/USL y sensor n=5');
-          }
+            uiRef.flash('Rayos X: regla con los límites del cliente y la variación del proceso');
+          },
         },
         {
           badge: '03',
-          name: 'Desviador neumático y solenoide',
-          role: 'Brazo empujador accionado por solenoide que desvía piezas cuando PPM > 2000 o existe causa especial.',
-          focus: (st, uiRef) => {
-            const spc = computeSPC(st);
-            uiRef.camTo(30, 32);
-            uiRef.flash(spc.rejectMode ? 'Desviador ACTIVO: enviando piezas a rechazo' : 'Desviador retraído: paso libre a lote aprobado');
-          }
+          name: 'Desviador',
+          role: 'Brazo que saca ejes de la banda. Actúa si salen más de 2,000 malos por millón o si hay una falla.',
+          focus: (st, uiRef) => { uiRef.camTo(30, 32); uiRef.flash(sceneSPC(st).rejectMode ? 'El brazo está sacando ejes de la banda' : 'El brazo está recogido: los ejes siguen'); },
         },
         {
           badge: '04',
-          name: 'Caneca de rechazo y lote aprobado',
-          role: 'Contenedor rojo frontal para piezas no conformes/sospechosas y caja verde de lote aprobado.',
-          focus: (st, uiRef) => {
-            const spc = computeSPC(st);
-            uiRef.camTo(58, 35);
-            uiRef.flash(`Flujo hacia ${spc.rejectMode ? 'caneca roja de RECHAZO' : 'caja verde LOTE OK'} (${formatPpm(spc.ppm)} PPM)`);
-          }
+          name: 'Cajas de salida',
+          role: 'La roja recibe los ejes rechazados. La verde, los que van al cliente.',
+          focus: (_st, uiRef) => { uiRef.camTo(58, 35); uiRef.flash('Roja: rechazados. Verde: aprobados'); },
         },
         {
           badge: '05',
-          name: 'Terminal SPC y semáforo tricolor',
-          role: 'Consola OLED con Cp, Cpk, PPM y baliza luminosa verde (capaz), ámbar (marginal) o roja (fuera de control).',
-          focus: (st, uiRef) => {
-            const spc = computeSPC(st);
-            uiRef.camTo(20, 35);
-            uiRef.flash(`Terminal SPC: ${spc.statusText} · Cp=${spc.Cp.toFixed(2)} · Cpk=${spc.Cpk.toFixed(2)}`);
-          }
-        }
+          name: 'Terminal y semáforo',
+          role: 'La pantalla resume las mediciones. La luz indica si el proceso cumple.',
+          focus: (_st, uiRef) => { uiRef.camTo(20, 35); uiRef.flash('Verde: cumple. Rojo: no cumple'); },
+        },
       ]
     });
 
     /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    // En los pasos se resalta dónde se ve la decisión, no el resultado
+    const guidedLabels = st => [
+      { at: [47, 32, 43], text: 'ARCO LÁSER', on: st.cy.step !== 1 },
+      { at: [71, 56, 18], text: 'RECHAZADOS', on: false },
+      { at: [97, 15, 40], text: st.cy.step === 1 ? 'CARTA' : 'TERMINAL', on: st.cy.step === 1 },
+    ];
     const sceneWithXR = xrWrap(makeSpcScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: SPC_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const spc = computeSPC(st);
         return [
           { at: [47, 32, 39],   text: 'LSL / μ / USL',   on: Math.abs(spc.shift) > 0.02 },
@@ -1454,11 +1662,12 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const spc = computeSPC(st);
         return [
           { at: [47, 32, 43], text: 'ARCO LÁSER',   on: true },
           { at: [65, 30, 18], text: 'DESVIADOR',    on: spc.rejectMode },
-          { at: [97, 15, 48], text: 'TERMINAL SPC', on: spc.specialOn || spc.oocCount > 0 },
+          { at: [106, 15, 22], text: 'TERMINAL SPC', on: spc.specialOn || spc.oocCount > 0 },
           { at: [71, 56, 18], text: 'RECHAZO',      on: spc.rejectMode }
         ];
       }
@@ -1468,7 +1677,7 @@
       mountEl: '#cf-mount',
       fig: '11',
       turn: 'full',
-      title: 'Estación SPC · Micrómetro Láser y Desviador',
+      title: 'Estación de medición con láser',
       credit: false,
       palette: 'mint',
       size: [SPC_W, SPC_D, SPC_H],
@@ -1482,6 +1691,18 @@
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const seen = seenSt(st), c = caseSPC(seen), small = true, { step, stage } = st.cy;
+          const bad = { label: 'Malos por millón', value: unseen(st) ? '?' : n0(c.ppm) };
+          if (step === 0) return [bad, { label: 'Promedio medido', value: mm(c.mu), small }];
+          if (step > 1) return [bad, { label: 'Gasto', value: `$${n0(spend(seen))}`, small }];
+          if (stage === 0) return [{ label: 'Alarmas del mes', value: '27' }];
+          const a = falseAlarms(seen.lim), h = hoursToSee(seen.lim);
+          return [
+            { label: 'Alarmas falsas al mes', value: a < 0.05 ? 'Casi 0' : a >= 10 ? String(Math.round(a)) : a.toFixed(1) },
+            { label: 'Horas para notar la falla', value: h >= 10 ? n0(h) : h.toFixed(1), small },
+          ];
+        }
         const spc = computeSPC(st);
         return [
           { label: "CAPACIDAD REAL <span style='text-transform:none'>Cpk</span>", value: spc.Cpk.toFixed(2) },
@@ -1577,9 +1798,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: regla con los límites del cliente dentro del puente y sensor de 5 piezas bajo la banda.';
       const spc = computeSPC(st);
       return `Rayos X activo: doble haz láser dentro del arco, regla comparadora LSL/μ/USL (${spc.LSL.toFixed(2)} / ${spc.mu.toFixed(2)} / ${spc.USL.toFixed(2)}), sensor óptico n=5 bajo la banda, solenoide del desviador (${spc.rejectMode ? 'activo' : 'reposo'}) y controlador del terminal SPC.`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.13, height: 0.74 });
 
     if (window.__lab) window.__lab.sync();
   })();

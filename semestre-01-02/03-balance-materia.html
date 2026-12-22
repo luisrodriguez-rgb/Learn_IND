@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Balance de Materia, Mermas y Reciclaje — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .bm-extra-head {
       display: flex;
@@ -121,6 +122,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -175,11 +177,37 @@
       return { m_fresh, r, f_rec, m_unit, m_rec, m_rej, m_prod, m_merma, eta };
     }
 
-    function updateRecycleTracking(st) {
-      if (st.r_pct >= 25 && !st.recOn) st.sawOffHighR = true;
-      if (st.r_pct >= 25 && st.recOn && st.f_rec_pct > 0 && st.sawOffHighR) {
-        st.sawRecycleToggle = true;
-      }
+    /* ---------- Casos de los pasos guiados (shared/lab-cycle.js) ---------- */
+    const { guided: isGuided } = LabCycle;
+    const CASES = [
+      { r_pct: 20, recOn: false, f_rec_pct: 0 },
+      { r_pct: 40, recOn: true, f_rec_pct: 75 },
+      { m_fresh: 100, r_pct: 40, recOn: true },
+      { m_fresh: 100, recOn: true },
+    ];
+    // Caso completo de un paso con la decisión del estudiante (v = { feed, rec, rej })
+    function caseOf(step, v) {
+      const c = { ...CASES[step] };
+      if (step < 2) c.m_fresh = v.feed;
+      else c.f_rec_pct = v.rec;
+      if (step === 3) c.r_pct = v.rej;
+      return c;
+    }
+    // Paso 3: merma a $3 por kg; sobre 120 kg/h el reactor cuesta $8 más por kg
+    const lossCost = m => 3 * m.m_merma;
+    const overCost = m => 8 * Math.max(0, m.m_unit - 120);
+    const hourCost = m => Math.round(lossCost(m) + overCost(m));
+    // Paso 4: $300 por cada punto menos de rechazo y $40 por cada punto de reciclaje
+    const planCost = v => (40 - v.rej) * 300 + v.rec * 40;
+
+    /* La planta dibujada: en los pasos muestra la última prueba, no lo que se mueve en el control. */
+    function plantView(st) {
+      if (!isGuided(st)) return st;
+      const { step, reveal, last } = st.cy;
+      const c = Object.create(st);
+      Object.assign(c, caseOf(step, reveal || !last ? st : last.v), { untested: !reveal && !last });
+      c.valvePos = c.recOn ? 1 : 0;
+      return c;
     }
 
     /* ---------- Utilidades geométricas ---------- */
@@ -673,6 +701,7 @@
 
     // 7. Contenedor de Producto Conforme (x = 143..163, y = 54..78, z = 4..20)
     function renderProdBin(st, mass) {
+      const show = txt => (st.untested ? '?' : txt); // sin prueba no se adelanta el resultado
       const x0 = 143, x1 = 163, y0 = 54, y1 = 78, z0 = 4, z1 = 20;
       const fillFrac = clamp(mass.m_prod / 170, 0.08, 1);
       const zFill = 5.5 + 12.5 * fillFrac;
@@ -702,12 +731,12 @@
       if (vis([1, 0, 0])) {
         s += shape([[x1 + 0.15, 58, 8], [x1 + 0.15, 74, 8], [x1 + 0.15, 74, 16], [x1 + 0.15, 58, 16]], '#fff4d6', 0.8);
         s += tx(x1 + 0.3, 66, 12.6, 'PROD', 4.0, '#175234', 800);
-        s += tx(x1 + 0.3, 66, 9.2, `${mass.m_prod.toFixed(0)}k`, 2.9, INK, 700);
+        s += tx(x1 + 0.3, 66, 9.2, show(`${mass.m_prod.toFixed(0)}k`), 2.9, INK, 700);
       }
       if (vis([0, 1, 0])) {
         s += shape([[146, y1 + 0.15, 8], [160, y1 + 0.15, 8], [160, y1 + 0.15, 16], [146, y1 + 0.15, 16]], '#fff4d6', 0.8);
         s += txY(153, y1 + 0.3, 12.6, 'OK', 4.0, '#175234', 800);
-        s += txY(153, y1 + 0.3, 9.2, `${mass.eta.toFixed(0)}%`, 2.9, INK, 700);
+        s += txY(153, y1 + 0.3, 9.2, show(`${mass.eta.toFixed(0)}%`), 2.9, INK, 700);
       }
       // Borde superior grueso
       const rimOut = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
@@ -768,7 +797,8 @@
     }
 
     /* ---------- Escena completa ---------- */
-    function makeScene(st, m) {
+    function makeScene(rawSt, m) {
+      const st = plantView(rawSt);
       const k = ease(st.xr || 0);
       const mass = computeMass(st);
 
@@ -956,10 +986,9 @@
       valvePos: 1,
       flowRunning: (typeof navigator !== 'undefined' && navigator.webdriver) ? false : true,
       flowPhase: 0.25,
-      changedFresh: false,
-      sawOffHighR: false,
-      sawRecycleToggle: false,
-      userInteracted: false,
+      feed: 120,
+      rec: 0,
+      rej: 40,
     };
 
     let ui = null;
@@ -974,7 +1003,7 @@
         if (!ui || !ui.st.flowRunning || id !== flowAnimId) return false;
         if (document.hidden) return true;
         const st = ui.st;
-        const mass = computeMass(st);
+        const mass = computeMass(plantView(st));
         const rate = clamp(0.28 + mass.m_unit / 260, 0.25, 1.15);
         st.flowPhase = (st.flowPhase + dt * rate) % 1;
         return true;
@@ -988,7 +1017,7 @@
       uiRef.animate(dt => {
         if (id !== flowBurstId || st.flowRunning) return false;
         t += dt;
-        const mass = computeMass(st);
+        const mass = computeMass(plantView(st));
         const rate = clamp(0.28 + mass.m_unit / 260, 0.25, 1.15);
         st.flowPhase = (st.flowPhase + dt * rate) % 1;
         return t < 0.65;
@@ -1010,14 +1039,121 @@
       }, { camOnly: true });
     }
 
+    /* ---------- Pasos guiados: frases y gráficas ---------- */
+    const money = v => '$' + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const kg = v => `${v.toFixed(1).replace(/\.0$/, '')} kg/h`;
+    const caseMass = (step, v) => computeMass(caseOf(step, v));
+
+    const TEXTS = [
+      v => {
+        const m = caseMass(0, v);
+        return `Entran <strong>${kg(m.m_fresh)}</strong>: salen <strong>${kg(m.m_prod)} de producto</strong> y ${kg(m.m_merma)} de merma.`;
+      },
+      v => {
+        const m = caseMass(1, v);
+        return `Entran ${kg(m.m_fresh)} y regresan ${kg(m.m_rec)}: por el reactor pasan <strong>${kg(m.m_unit)}</strong>. Producto: <strong>${kg(m.m_prod)}</strong>.`;
+      },
+      v => {
+        const m = caseMass(2, v);
+        return `Con <strong>${v.rec}%</strong> se pierden ${kg(m.m_merma)} (${money(lossCost(m))}) y por el reactor pasan ${kg(m.m_unit)} (${money(overCost(m))} extra). Gasto: <strong>${money(hourCost(m))} por hora</strong>.`;
+      },
+      v => {
+        const m = caseMass(3, v);
+        return `Rechazo ${v.rej}% y reciclaje ${v.rec}%: rendimiento <strong>${m.eta.toFixed(1)}%</strong>, reactor <strong>${kg(m.m_unit)}</strong> y gasto <strong>${money(planCost(v))}</strong>.`;
+      },
+    ];
+    const HINTS = [
+      m => (m.m_prod < 120 ? ` Faltan ${kg(120 - m.m_prod)} de producto.` : ` Sobran ${kg(m.m_prod - 120)} de producto.`),
+      m => (m.m_unit > 150 ? ' El reactor no puede con tanto.' : ' El reactor aguanta, pero falta producto.'),
+      m => (overCost(m) > 0 ? ' La mayor parte del aumento viene del reactor.' : ' Todo el gasto es merma.'),
+      (m, v) => {
+        const bad = [m.m_prod < 90 && 'el rendimiento no llega a 90%', m.m_unit > 140 && 'el reactor pasa de 140 kg/h', planCost(v) > 5500 && 'el gasto pasa de $5,500'].filter(Boolean);
+        return ` Falla en esto: ${bad.join(' y ')}.`;
+      },
+    ];
+    const trialText = (step, t) => TEXTS[step](t.v) + (t.hit ? '' : HINTS[step](caseMass(step, t.v), t.v));
+
+    function guidedExtra(st) {
+      const { step, trials, reveal } = st.cy;
+      const now = reveal ? [{ v: { feed: st.feed, rec: st.rec, rej: st.rej } }] : trials;
+      const range = (a, b, d) => Array.from({ length: Math.round((b - a) / d) + 1 }, (_, i) => a + i * d);
+      const dots = (x, y, fmt) => now.map((t, i) => {
+        const m = caseMass(step, t.v);
+        return { x: x(t.v, m), y: y(t.v, m), color: reveal ? '#f4b829' : '#231e16', strong: i === now.length - 1, text: fmt(t.v, m) };
+      });
+      const narrow = LabCycle.narrow();
+      if (step === 0) {
+        return LabCycle.chart({
+          title: 'Producto según el material que entra (en verde, el pedido)',
+          x: { min: 40, max: 210, ticks: [50, 100, 150, 200], label: 'kg/h que entran' },
+          y: { min: 0, max: 200, ticks: [0, 50, 100, 150, 200] },
+          bands: [{ y0: 120, y1: 125, color: '#0d6e52', text: '' }],
+          series: reveal ? [{ name: 'Lo que entra', color: '#857d6e', dash: true, width: 1.6, points: [[50, 50], [200, 200]] }, { name: 'Producto', color: '#231e16', points: [[50, 40], [200, 160]] }] : [],
+          dots: dots(v => v.feed, (v, m) => m.m_prod, (v, m) => m.m_prod.toFixed(0)),
+        });
+      }
+      if (step === 1) {
+        return LabCycle.chart({
+          title: 'Lo que pasa por el reactor según lo que entra',
+          x: { min: 40, max: 210, ticks: [50, 100, 150, 200], label: 'kg/h nuevos' },
+          y: { min: 0, max: 300, ticks: [0, 100, 200, 300] },
+          bands: [{ y0: 0, y1: 150, color: '#0d6e52', text: narrow ? '' : 'el reactor aguanta 150 kg/h' }],
+          series: reveal ? [{ name: 'Lo que entra', color: '#857d6e', dash: true, width: 1.6, points: [[50, 50], [200, 200]] }, { name: 'Por el reactor', color: '#231e16', points: [[50, 50 / 0.7], [200, 200 / 0.7]] }] : [],
+          dots: dots(v => v.feed, (v, m) => m.m_unit, (v, m) => m.m_unit.toFixed(0)),
+        });
+      }
+      if (step === 2) {
+        const fs = range(0, 85, 1);
+        const curve = fn => fs.map(p => [p, fn(caseMass(2, { rec: p }))]);
+        return LabCycle.chart({
+          title: 'Gasto por hora según cuánto se recicla',
+          x: { min: 0, max: 90, ticks: [0, 20, 40, 60, 80].map(t => [t, `${t}%`]), label: 'reciclado' },
+          y: { min: 0, max: 320, ticks: [0, 100, 200, 300], fmt: money },
+          bands: [{ y0: 0, y1: 91, color: '#0d6e52', text: narrow ? '' : 'meta: $91 o menos' }],
+          series: reveal ? [
+            { name: 'Merma', color: '#d6453a', width: 1.8, points: curve(lossCost) },
+            { name: 'Reactor', color: '#3b74b8', width: 1.8, points: curve(overCost) },
+            { name: 'Total', color: '#231e16', points: curve(m => lossCost(m) + overCost(m)) },
+          ] : [],
+          dots: dots(v => v.rec, (v, m) => hourCost(m), (v, m) => money(hourCost(m))),
+        });
+      }
+      return LabCycle.chart({
+        title: 'Rendimiento y carga del reactor (línea roja: máximo del reactor)',
+        x: { min: 95, max: 160, ticks: [100, 120, 140, 160], label: 'kg/h por el reactor' },
+        y: { min: 50, max: 100, ticks: [50, 60, 70, 80, 90, 100], fmt: v => `${v}%` },
+        bands: [{ y0: 90, y1: 100, color: '#0d6e52', text: '' }],
+        vline: [{ at: 140, color: '#a63228', text: '' }],
+        series: reveal ? [40, st.rej].filter((r, i, a) => a.indexOf(r) === i).map((r, i) => ({
+          name: `Rechazo ${r}%`, color: i ? '#231e16' : '#857d6e', dash: !i, width: 1.8,
+          points: range(0, 85, 5).map(p => { const m = caseMass(3, { rej: r, rec: p }); return [m.m_unit, m.eta]; }),
+        })) : [],
+        dots: dots((v, m) => m.m_unit, (v, m) => m.eta, (v, m) => `${m.eta.toFixed(1)}%`),
+      });
+    }
+
+    function guidedStats(st) {
+      const { step, reveal, last } = st.cy;
+      const v = reveal ? st : last && last.v;
+      const m = v && caseMass(step, v);
+      const s = (label, value, small) => ({ label, value: m ? value() : '—', small });
+      return [
+        () => [s('Producto', () => kg(m.m_prod)), s('Merma', () => kg(m.m_merma), true)],
+        () => [s('Pasa por el reactor', () => kg(m.m_unit)), s('Producto', () => kg(m.m_prod), true)],
+        () => [s('Gasto por hora', () => money(hourCost(m))), s('Pasa por el reactor', () => kg(m.m_unit), true)],
+        () => [s('Rendimiento', () => `${m.eta.toFixed(1)}%`), s('Pasa por el reactor', () => kg(m.m_unit), true)],
+      ][step]();
+    }
+
     /* ---------- Panel pedagógico (mountLab) ---------- */
     mountLab({
       id: 's1_03_balance',
       semester: 'Semestre 1–2 · Cómo funciona un proceso físico',
       stepLabel: 'Pieza 3 de 3',
       title: 'Balance de Materia, Mermas y Reciclaje',
-      subtitle: 'Comprueba la conservación de masa y cómo un lazo de reciclaje multiplica el rendimiento global.',
-      intuition: 'En una planta continua nada desaparece: cada kilogramo que entra o sale como producto conforme o termina en la caneca de merma. El reciclaje reinyecta rechazo recuperable sin cambiar la química ni la máquina central.',
+      subtitle: 'Sigue el material: cuánto entra, cuánto sale como producto y cuánto conviene volver a procesar.',
+      cycle: true,
+      cycleActs: ['reactor'],
       prev: { label: 'Pieza 2 · Metrología', href: '02-metrologia-tolerancias.html' },
       next: { label: 'Pieza 4 · TLC y Distribuciones', href: '../semestre-03-04/01-tlc-distribuciones.html' },
       getUI: () => ui,
@@ -1025,147 +1161,204 @@
       params: [
         {
           key: 'm_fresh',
-          label: 'Alimentación fresca (m_fresh)',
+          label: 'Material nuevo',
           min: 50, max: 200, step: 5, unit: 'kg/h',
           format: v => `${Number(v).toFixed(0)} kg/h`,
-          onChange: (st, _u, val) => {
-            st.userInteracted = true;
-            if (val !== 100) st.changedFresh = true;
-          }
         },
         {
           key: 'r_pct',
-          label: 'Rechazo interno del tamiz (r)',
+          label: 'Rechazo del tamiz (r)',
           min: 5, max: 40, step: 1, unit: '%',
           format: v => `${Number(v).toFixed(0)}%`,
-          onChange: (st) => {
-            st.userInteracted = true;
-            updateRecycleTracking(st);
-          }
         },
         {
           key: 'f_rec_pct',
-          label: 'Fracción recuperable en reciclaje (f_rec)',
+          label: 'Rechazo que se recicla (f)',
           min: 0, max: 85, step: 5, unit: '%',
           format: v => `${Number(v).toFixed(0)}%`,
-          onChange: (st) => {
-            st.userInteracted = true;
-            updateRecycleTracking(st);
-          }
         },
       ],
+
+      freeSetup: st => {
+        Object.assign(st, { m_fresh: 100, r_pct: 25, f_rec_pct: 70, recOn: true, valvePos: 1 });
+      },
 
       lessons: [
         {
-          id: 'l1_global',
-          title: 'Conservación de Masa (Balance Global)',
-          summary: 'Entra = Sale, sin importar qué ocurra dentro de las tuberías.',
-          body: `
-            <p>Si trazamos una <strong>frontera externa</strong> alrededor de toda la planta continua en estado estacionario, la materia no se crea ni se destruye ni se acumula.</p>
-            <p>Incluso cuando hay recirculaciones internas, el balance global exige: <code>m_fresh = m_prod + m_merma</code>.</p>
-          `,
-          buttonLabel: 'Cargar escena (sin reciclaje, 100 kg/h)',
-          apply: (st, uiRef) => {
-            st.recOn = false;
-            st.m_fresh = 100;
-            st.r_pct = 20;
-            st.changedFresh = false;
-            st.userInteracted = true;
-            animateValve(st, uiRef);
+          id: 'c03_destino',
+          title: '¿A dónde va lo que entra?',
+          story: '<p>Una planta funde gránulos de plástico en un reactor. Después, un <strong>tamiz</strong> separa lo que sirve de lo que no. El tamiz rechaza <strong>20%</strong> de lo que recibe, y ese rechazo se tira: es la <strong>merma</strong>. Un cliente pide 120 kg/h de producto.</p>',
+          setup: st => { st.feed = 120; },
+          data: [['Pedido', '120 kg/h'], ['Rechazo', '20%'], ['Sobrante permitido', '5 kg/h']],
+          control: { key: 'feed', label: 'Material que entra', min: 50, max: 200, step: 5, format: v => `${v} kg/h` },
+          predict: {
+            q: 'Si entran 120 kg/h de material, ¿cuánto producto sale?',
+            options: ['120 kg/h', '100 kg/h', '96 kg/h'],
+            actual: 'Salen 96 kg/h. El tamiz rechaza el 20% de 120, que son 24 kg/h, y no alcanza para el pedido.',
           },
-          challengeTitle: 'Reto 1 · Comprueba la conservación',
-          challengeText: 'Mueve el deslizador de <strong>Alimentación fresca</strong> a un valor distinto de <code>100 kg/h</code> y verifica en el Diagrama de Flujo que <strong>Producto + Merma</strong> siempre iguala a la entrada.',
-          check: st => {
-            const m = computeMass(st);
-            return !!st.changedFresh && st.m_fresh !== 100 && Math.abs((m.m_prod + m.m_merma) - m.m_fresh) < 1e-6;
+          goal: 'Entrega el pedido de 120 kg/h sin que sobren más de 5 kg/h de producto.',
+          trial: {
+            label: 'Producir una hora',
+            max: 4,
+            out: 'Compara cuánto entró y cuánto salió: ¿qué parte de la entrada se vuelve producto?',
+            start: 'Elige cuánto material entra y produce una hora.',
+            run: st => {
+              const m = caseMass(0, st);
+              return { hit: m.m_prod >= 120 - 1e-9 && m.m_prod <= 125 + 1e-9 };
+            },
+            ok: t => t.hit,
+            text: t => trialText(0, t),
+            live: st => TEXTS[0](st),
           },
-          feedback: st => {
-            const m = computeMass(st);
-            return `Entrada: ${m.m_fresh.toFixed(1)} kg/h · Prod (${m.m_prod.toFixed(1)}) + Merma (${m.m_merma.toFixed(1)}) = ${(m.m_prod + m.m_merma).toFixed(1)} kg/h`;
-          }
+          explain: {
+            q: 'Si al pedido le sumas 20% entran 144 kg/h, y aun así falta producto. ¿Por qué?',
+            options: [
+              { t: 'El 20% se pierde de lo que entra, no del pedido', ok: true },
+              { t: 'Una parte del material se queda en el reactor', why: 'Nada se queda: producto y merma suman lo que entró. Revisa las dos cifras.' },
+              { t: 'El tamiz rechaza más cuando entra más material', why: 'El rechazo siempre es 20%. Mueve el control y divide la merma entre la entrada.' },
+            ],
+            concept: '<p>Si nada se acumula dentro, todo lo que entra sale:</p><p class="cy-formula">entrada = producto + merma ; producto = entrada · (1 − r)</p><p>r es la fracción que se rechaza; aquí 0.20. Por eso, para saber cuánto comprar se divide: 120 / 0.80 = 150 kg/h. Esta cuenta se llama <strong>balance de materia</strong>.</p>',
+          },
+          apply: [
+            { q: 'Un tostador pierde 16% del peso del café al tostarlo. Necesita 42 kg de café tostado. ¿Cuánto café verde debe usar?', unit: 'kg', answer: 50, tol: 0.5, hint: 'Lo que queda es el 84% de lo que entra.', solution: '42 / 0.84 = 50 kg.' },
+            { q: 'Un aserradero recibe 500 kg de troncos y 35% termina en aserrín y corteza. ¿Cuántos kilos de tabla salen?', unit: 'kg', answer: 325, tol: 5, hint: 'Queda el 65% de lo que entra.', solution: '500 · 0.65 = 325 kg.' },
+            { q: 'A un horno entran 80 kg de masa y salen 68 kg de pan. El resto se fue como vapor. ¿Cuántos kilos de vapor salieron?', unit: 'kg', answer: 12, tol: 0.2, hint: 'Pan y vapor deben sumar lo que entró.', solution: '80 − 68 = 12 kg.' },
+          ],
         },
         {
-          id: 'l2_mezclador',
-          title: 'Balance en el Mezclador (Por qué crece el flujo interno)',
-          summary: 'El lazo de reciclaje eleva el caudal que cruza el reactor.',
-          body: `
-            <p>Al abrir el lazo superior, la tolva mezcla la materia prima fresca con el rechazo recuperado: <code>m_unit = m_fresh + m_rec</code>.</p>
-            <p>Por eso el flujo interno <code>m_unit</code> supera a la alimentación fresca: las bombas, el tornillo extrusor y el tamiz deben dimensionarse para el caudal recirculado.</p>
-          `,
-          buttonLabel: 'Cargar escenario (reciclaje cerrado, Rayos X apagado)',
-          apply: (st, uiRef) => {
-            st.recOn = false;
-            st.f_rec_pct = 50;
-            st.r_pct = 30;
-            st.userInteracted = false;
-            updateRecycleTracking(st);
-            animateValve(st, uiRef);
-            if (uiRef) uiRef.setXR(false);
+          id: 'c03_circula',
+          title: '¿Cuánto material puede entrar?',
+          story: '<p>Ahora el rechazo es de <strong>40%</strong>, pero ya no todo se tira. De cada 4 kg rechazados, 3 regresan a la tolva y pasan otra vez por el reactor. A eso se le llama <strong>reciclar</strong>. El reactor aguanta hasta 150 kg/h.</p>',
+          setup: st => { st.feed = 150; },
+          data: [['Rechazo', '40%'], ['Regresa', '75% del rechazo'], ['Máximo del reactor', '150 kg/h']],
+          control: { key: 'feed', label: 'Material nuevo', min: 50, max: 200, step: 5, format: v => `${v} kg/h` },
+          predict: {
+            q: 'Si entran 150 kg/h de material nuevo, ¿cuánto pasa por el reactor?',
+            options: ['Menos de 150 kg/h', '150 kg/h, lo mismo que entra', 'Más de 150 kg/h'],
+            actual: 'Más: pasan 214.3 kg/h. A los 150 nuevos se suman 64.3 kg/h que regresan del tamiz.',
           },
-          challengeTitle: 'Reto 2 · Inspecciona el nodo interno',
-          challengeText: 'Enciende <strong>Rayos X</strong>, abre el lazo de reciclaje y calibra <code>f_rec</code> hasta lograr un retorno <code>m_rec &gt; 15 kg/h</code> para ver crecer el flujo interno en tolva y reactor.',
-          check: st => st.xr >= 0.6 && st.recOn && computeMass(st).m_rec > 15,
-          feedback: st => {
-            const m = computeMass(st);
-            return `Rayos X: ${st.xr >= 0.6 ? 'Activo' : 'Apagado'} · m_rec: ${m.m_rec.toFixed(1)} kg/h · Flujo interno m_unit: ${m.m_unit.toFixed(1)} kg/h`;
-          }
+          goal: 'Obtén al menos 85 kg/h de producto sin que el reactor pase de 150 kg/h.',
+          trial: {
+            label: 'Producir una hora',
+            max: 4,
+            out: 'El reactor recibe dos corrientes: la nueva y la que regresa.',
+            start: 'Elige cuánto material nuevo entra y produce una hora.',
+            run: st => {
+              const m = caseMass(1, st);
+              return { hit: m.m_unit <= 150 + 1e-9 && m.m_prod >= 85 };
+            },
+            ok: t => t.hit,
+            text: t => trialText(1, t),
+            live: st => TEXTS[1](st),
+          },
+          explain: {
+            q: 'Por el reactor pasa más material del que entra a la planta. ¿De dónde sale la diferencia?',
+            options: [
+              { t: 'El reactor crea material al calentarlo', why: 'Suma producto y merma: dan justo lo que entró. No aparece material nuevo.' },
+              { t: 'Es rechazo que vuelve a pasar', ok: true },
+              { t: 'La tolva guarda material de otras horas', why: 'La tolva no se vacía ni se llena. Mira la corriente que regresa del tamiz.' },
+            ],
+            concept: '<p>En la tolva se juntan dos corrientes: la nueva y la que regresa. En marcha constante resulta:</p><p class="cy-formula">reactor = nuevo / (1 − r · f)</p><p>r es la fracción rechazada y f la parte del rechazo que regresa. Aquí r · f = 0.30: de cada 100 kg que pasan, 30 vuelven a pasar. El equipo se elige por lo que circula, no por lo que entra.</p>',
+          },
+          apply: [
+            { q: 'Una máquina lava botellas. El 10% sale sucio y vuelve a la misma máquina. Llegan 90 botellas nuevas por minuto. ¿Cuántas pasan por la máquina cada minuto?', unit: 'botellas/min', answer: 100, tol: 1, hint: 'Las 90 nuevas son el 90% de las que pasan.', solution: '90 / (1 − 0.10) = 100 botellas por minuto.' },
+            { q: 'En una cabina de pintura, 20% de las piezas sale con defecto y se pinta otra vez. La cabina admite 50 piezas por hora. ¿Cuántas piezas nuevas pueden entrar?', unit: 'piezas/h', answer: 40, tol: 0.5, hint: 'De las 50 que pasan, 20% ya había pasado.', solution: '50 · (1 − 0.20) = 40 piezas por hora.' },
+            { q: 'A un molino entran 60 t/h de piedra nueva y dentro circulan 100 t/h. ¿Cuánta piedra regresa a molerse otra vez?', unit: 't/h', answer: 40, tol: 0.5, hint: 'Lo que circula es lo nuevo más lo que regresa.', solution: '100 − 60 = 40 t/h.' },
+          ],
         },
         {
-          id: 'l3_merma',
-          title: 'El efecto del Reciclaje sobre la Merma',
-          summary: 'Misma máquina (r fijo), pero la merma se desploma al reciclar.',
-          body: `
-            <p>Si el tamiz rechaza el <code>35%</code> de cada pasada, sin reciclaje pierdes el <code>35%</code> directo al tonel rojo.</p>
-            <p>Al activar el reciclaje sin tocar la calidad de la máquina (<code>r</code> constante), el material tiene varias oportunidades de pasar como producto conforme.</p>
-          `,
-          buttonLabel: 'Simular alta merma (r = 35%, cerrado)',
-          apply: (st, uiRef) => {
-            st.m_fresh = 120;
-            st.r_pct = 35;
-            st.recOn = false;
-            st.userInteracted = true;
-            st.sawOffHighR = true;
-            st.sawRecycleToggle = false;
-            animateValve(st, uiRef);
+          id: 'c03_cuanto',
+          title: '¿Cuánto conviene reciclar?',
+          story: '<p>Cada kilo de merma cuesta <strong>$3</strong>. Reciclar más reduce la merma, pero carga el reactor. Hasta 120 kg/h trabaja sin problema. Por cada kilo por encima de 120 se pagan <strong>$8</strong> de energía y desgaste.</p>',
+          setup: st => { st.rec = 0; },
+          data: [['Material nuevo', '100 kg/h'], ['Rechazo', '40%'], ['Merma', '$3 por kg'], ['Sobre 120 kg/h', '$8 por kg']],
+          control: { key: 'rec', label: 'Rechazo que se recicla', min: 0, max: 85, step: 5, format: v => `${v}%` },
+          predict: {
+            q: 'Sin reciclar, el gasto es de $120 por hora. ¿Qué pasa si se recicla lo máximo, 85%?',
+            options: ['Baja, porque casi no queda merma', 'Sube, porque el reactor se carga', 'Queda casi igual'],
+            actual: 'Sube a $279 por hora. La merma baja a $27, pero el reactor cuesta $252 extra.',
           },
-          challengeTitle: 'Reto 3 · Compara con y sin reciclaje',
-          challengeText: 'Con <code>r ≥ 25%</code>, observa primero la merma alta con el lazo apagado y luego pulsa <strong>Activar / Desactivar Reciclaje</strong> para ver caer la merma en el tonel rojo.',
-          check: st => !!st.sawRecycleToggle,
-          feedback: st => {
-            const m = computeMass(st);
-            return `r = ${st.r_pct}% · Reciclaje: ${st.recOn ? 'ABIERTO' : 'CERRADO'} · Merma actual: ${m.m_merma.toFixed(1)} kg/h`;
-          }
+          goal: 'Encuentra cuánto reciclar para gastar $91 por hora o menos.',
+          trial: {
+            label: 'Operar una hora',
+            max: 4,
+            out: 'Mira en qué momento el reactor empieza a costar.',
+            start: 'Elige cuánto rechazo reciclar y opera una hora.',
+            run: st => ({ hit: hourCost(caseMass(2, st)) <= 91 }),
+            ok: t => t.hit,
+            text: t => trialText(2, t),
+            live: st => TEXTS[2](st),
+          },
+          explain: {
+            q: 'Pasar de 40% a 50% reduce la merma y aun así el gasto sube. ¿Por qué?',
+            options: [
+              { t: 'La merma cuesta más cuando se recicla', why: 'La merma sigue a $3 por kilo y además baja. Mira la curva roja.' },
+              { t: 'Entra más material nuevo a la planta', why: 'Siempre entran 100 kg/h. Lo que aumenta es lo que circula dentro.' },
+              { t: 'Cargar el reactor cuesta más de lo que ahorra', ok: true },
+            ],
+            concept: '<p>Al subir f, la merma baja y lo que circula sube:</p><p class="cy-formula">merma = reactor · r · (1 − f)</p><p>r es la fracción rechazada y f la parte que se recicla. Conviene reciclar mientras el siguiente kilo recuperado ahorre más de lo que cuesta volver a procesarlo. Aquí ese punto llega cuando el reactor alcanza 120 kg/h.</p>',
+          },
+          apply: [
+            { q: 'Una papelera recicla 30 kg de recortes por hora. Cada kilo reciclado cuesta $2 y evita $5 de papel perdido. ¿Cuánto ahorra por hora?', unit: '$', answer: 90, tol: 1, hint: 'Calcula el ahorro neto por kilo y multiplica por 30.', solution: '(5 − 2) · 30 = $90 por hora.' },
+            { q: 'Por un horno de fundición pasan 80 kg/h. El 25% sale con defecto y 70% de ese defecto se vuelve a fundir. ¿Cuánto metal se pierde?', unit: 'kg/h', answer: 6, tol: 0.1, hint: 'Se pierde el 30% de lo que sale con defecto.', solution: '80 · 0.25 · 0.30 = 6 kg/h.' },
+            { q: 'A un filtro llegan 100 m³/h de agua nueva. Rechaza 50% de lo que pasa y 40% de ese rechazo regresa al filtro. ¿Cuánta agua pasa por el filtro?', unit: 'm³/h', answer: 125, tol: 1.5, hint: 'Regresa 0.50 · 0.40 = 0.20 de lo que pasa.', solution: '100 / (1 − 0.20) = 125 m³/h.' },
+          ],
         },
         {
-          id: 'l4_eficiencia',
-          title: 'Reto de Eficiencia Másica',
-          summary: 'Alcanza η ≥ 90.0% aun con rechazo interno alto.',
-          body: `
-            <p>En planta real mejorar el separador desde <code>r = 30%</code> puede costar una máquina nueva; recuperar la corriente de rechazo con un lazo bien ajustado logra rendimientos globales superiores al <code>90%</code>.</p>
-          `,
-          buttonLabel: 'Cargar escenario del reto (η inicial 80.9%)',
-          apply: (st, uiRef) => {
-            st.m_fresh = 100;
-            st.r_pct = 30;
-            st.recOn = true;
-            st.f_rec_pct = 45;
-            st.userInteracted = true;
-            animateValve(st, uiRef);
+          id: 'c03_rendimiento',
+          title: '¿Mejorar el tamiz o reciclar más?',
+          story: '<p>De cada 100 kg que entran, la planta quiere vender al menos <strong>90</strong>. Hay dos mejoras: un tamiz que rechace menos ($300 por cada punto menos) y un lazo que recicle más ($40 por cada punto). El presupuesto es de $5,500.</p>',
+          setup: st => Object.assign(st, { rej: 40, rec: 85 }),
+          data: [['Material nuevo', '100 kg/h'], ['Rechazo hoy', '40%'], ['Máximo del reactor', '140 kg/h'], ['Presupuesto', '$5,500']],
+          control: [
+            { key: 'rej', label: 'Rechazo del tamiz', min: 15, max: 40, step: 1, format: v => `${v}%` },
+            { key: 'rec', label: 'Rechazo que se recicla', min: 0, max: 85, step: 5, format: v => `${v}%` },
+          ],
+          predict: {
+            q: 'Si dejas el tamiz igual y reciclas 85%, ¿se logra la meta de 90 de cada 100?',
+            options: ['Sí, y el reactor aguanta', 'Sí, pero el reactor se pasa', 'No, faltan varios kilos'],
+            actual: 'Se venden 90.9 de cada 100, pero por el reactor pasan 151.5 kg/h y solo aguanta 140.',
           },
-          challengeTitle: 'Reto 4 · Meta de rendimiento global bajo límite hidráulico',
-          challengeText: 'Con una tasa de rechazo exigente (<code>r ≥ 25%</code>), consigue un <strong>Rendimiento Global <code>η ≥ 90.0%</code></strong> sin rebasar la capacidad hidráulica del reactor (<code>m_unit ≤ 150 kg/h</code>).',
-          check: st => {
-            const m = computeMass(st);
-            return !!st.userInteracted && st.r_pct >= 25 && st.recOn && m.eta >= 90.0 && m.m_unit <= 150 + 1e-6;
+          goal: 'Llega a 90% de rendimiento, con 140 kg/h o menos en el reactor y $5,500 o menos.',
+          trial: {
+            label: 'Probar el plan',
+            max: 5,
+            out: 'Bajar un poco el rechazo alivia el reactor y deja dinero para reciclar.',
+            start: 'Elige las dos mejoras y prueba el plan.',
+            run: st => {
+              const m = caseMass(3, st);
+              return { hit: m.m_prod >= 90 && m.m_unit <= 140 && planCost(st) <= 5500 };
+            },
+            ok: t => t.hit,
+            text: t => trialText(3, t),
+            live: st => TEXTS[3](st),
           },
-          feedback: st => {
-            const m = computeMass(st);
-            return `Rechazo r = ${st.r_pct}% (req. ≥ 25%) · η = ${m.eta.toFixed(1)}% (meta ≥ 90.0%) · Reactor m_unit = ${m.m_unit.toFixed(1)} kg/h (tope ≤ 150)`;
-          }
-        },
+          explain: {
+            q: 'Rechazar 40% y reciclar 85%, o rechazar 30% y reciclar 75%, da casi el mismo rendimiento. ¿Qué cambia?',
+            options: [
+              { t: 'Con menos rechazo circula menos material', ok: true },
+              { t: 'Con menos rechazo hay que comprar más material', why: 'En los dos casos entran 100 kg/h. Compara lo que pasa por el reactor.' },
+              { t: 'Con más reciclaje se pierde mucha más merma', why: 'La merma es casi igual en los dos planes, cerca de 9 kg/h.' },
+            ],
+            concept: '<p>El <strong>rendimiento</strong> es la parte del material nuevo que termina como producto:</p><p class="cy-formula">η = producto / nuevo = (1 − r) / (1 − r · f)</p><p>η es el rendimiento, r la fracción rechazada y f la parte que se recicla. Reciclar recupera material a cambio de cargar el equipo. Rechazar menos ayuda a las dos cosas, pero suele costar más.</p>',
+          },
+          apply: [
+            { q: 'Un taller usa 250 kg de tela y entrega 225 kg en prendas. ¿Cuál es su rendimiento?', unit: '%', answer: 90, tol: 1, hint: 'Divide lo que sale como producto entre lo que entró.', solution: '225 / 250 = 0.90, es decir, 90%.' },
+            { q: 'Una fábrica de vidrio rechaza 40% de lo que pasa por el horno y vuelve a fundir la mitad de ese rechazo. ¿Qué rendimiento tiene?', unit: '%', answer: 75, tol: 1, hint: 'Usa r = 0.40 y f = 0.50 en la fórmula.', solution: '0.60 / (1 − 0.20) = 0.75, es decir, 75%.' },
+            { q: 'A una línea de galletas entran 90 kg/h de masa nueva. Rechaza 20% y la mitad de ese rechazo vuelve a la amasadora. ¿Cuánta masa pasa por la amasadora?', unit: 'kg/h', answer: 100, tol: 1, hint: 'Regresa 0.20 · 0.50 = 0.10 de lo que pasa.', solution: '90 / (1 − 0.10) = 100 kg/h.' },
+          ],
+        }
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c03_destino', name: 'Balance de toda la planta', formula: 'entrada = producto + merma', note: 'Vale cuando no se acumula material dentro.' },
+            { id: 'c03_circula', name: 'Material que circula', formula: 'reactor = nuevo / (1 − r · f)', note: 'r es la fracción rechazada y f la parte del rechazo que regresa.' },
+            { id: 'c03_cuanto', name: 'Merma', formula: 'merma = reactor · r · (1 − f)', note: 'Es el rechazo que no regresa.' },
+            { id: 'c03_rendimiento', name: 'Rendimiento', formula: 'η = (1 − r) / (1 − r · f)', note: 'Parte del material nuevo que termina como producto.' },
+          ]);
+        }
         const m = computeMass(st);
         const sumOut = m.m_prod + m.m_merma;
         return `
@@ -1209,6 +1402,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const m = computeMass(st);
         const mermaOff = m.m_fresh * m.r;
         const rescued = Math.max(0, mermaOff - m.m_merma);
@@ -1223,6 +1417,7 @@
       },
 
       extraHTML: st => {
+        if (isGuided(st)) return guidedExtra(st);
         const m = computeMass(st);
         const recActive = st.recOn && m.m_rec > 0.2;
         const recColor = recActive ? '#24573e' : '#8c2a19';
@@ -1366,55 +1561,43 @@
 
       quiz: [
         {
-          id: 'q1_global',
-          q: 'En estado estacionario y con reciclaje activo, si entran 120 kg/h de materia prima fresca por la frontera global, ¿cuánto suman Producto + Merma a la salida?',
-          options: [
-            'Menos de 120 kg/h, porque parte del material queda girando en el lazo de reciclaje.',
-            'Exactamente 120 kg/h, porque la recirculación es interna y en la frontera global entra = sale.',
-            'Más de 120 kg/h, igual al caudal interno m_unit que pasa por el reactor.'
-          ],
+          id: 'c03_q1_lavadero',
+          q: 'Un lavadero de autos filtra su agua y la usa otra vez. Cada hora entran 200 litros nuevos y el nivel no cambia. ¿Cuántos litros salen por hora?',
+          options: ['Menos de 200, porque se reutiliza', 'Exactamente 200 litros', 'Más de 200, porque circula más agua'],
           answer: 1,
-          explain: 'El lazo de reciclaje queda completamente dentro de la frontera global. Sin acumulación en estado estacionario, toda la masa que entra debe salir: m_fresh = m_prod + m_merma = 120 kg/h.'
+          explain: 'Si el nivel no cambia, sale lo mismo que entra. El agua reutilizada da vueltas dentro y no cambia esa cuenta.'
         },
         {
-          id: 'q2_mezclador',
-          q: '¿Por qué el caudal interno que atraviesa el reactor (m_unit) es mayor que la alimentación fresca (m_fresh) cuando se abre el reciclaje?',
-          options: [
-            'Porque en estado estacionario el tornillo acumula masa extra dentro del reactor cada hora.',
-            'Porque la tolva mezcladora suma dos corrientes de entrada: m_unit = m_fresh + m_rec.',
-            'Porque al abrir el retorno se reduce el rechazo r del tamiz y entra menos agua al proceso.'
-          ],
-          answer: 1,
-          explain: 'Al hacer balance en el nodo de la tolva mezcladora, entran la alimentación fresca y la corriente recirculada: m_unit = m_fresh + m_rec = m_fresh / (1 − r·f_rec).'
-        },
-        {
-          id: 'q3_rendimiento',
-          q: 'Si la tasa de rechazo del tamiz (r = 30%) no cambia, ¿cómo logra el reciclaje elevar el rendimiento global η por encima del 90%?',
-          options: [
-            'Reinyectando el rechazo recuperable (f_rec) a la tolva para darle nuevas pasadas hasta salir como producto.',
-            'Desviando una fracción (1 − r) del flujo fresco directamente al contenedor final sin pasar por el tamiz.',
-            'Aumentando el caudal interno m_unit para diluir la fracción de merma por encima de 150 kg/h.'
-          ],
+          id: 'c03_q2_bomba',
+          q: 'En el mismo lavadero hay que comprar una bomba para el filtro. ¿Qué dato define su tamaño?',
+          options: ['Toda el agua que pasa por el filtro', 'Solo el agua nueva que entra cada hora', 'Solo el agua que sale al drenaje'],
           answer: 0,
-          explain: 'Cada pasada conserva r = 30% de rechazo, pero el lazo reinyecta la fracción recuperable f_rec hacia la tolva para darle nuevas pasadas hasta salir como producto conforme, reduciendo la merma final.'
+          explain: 'Por la bomba pasan el agua nueva y la reutilizada. Si se elige por la nueva, queda chica.'
+        },
+        {
+          id: 'c03_q3_retrabajo',
+          q: 'Una fábrica de sillas repara todas las que salen mal, en la misma línea. La línea ya está llena. ¿Qué ayuda más a entregar más sillas?',
+          options: ['Meter más sillas nuevas a la línea', 'Tirar las malas y no contarlas', 'Que salgan menos sillas mal hechas'],
+          answer: 2,
+          explain: 'Cada silla reparada ocupa un lugar en la línea. Con menos defectos se libera ese lugar para sillas nuevas.'
         }
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Tolva mezcladora',
-          role: 'Une la alimentación fresca con el retorno de reciclaje; en Rayos X muestra el nivel interno de mezcla y el agitador giratorio.',
+          name: 'Tolva',
+          role: 'Junta el material nuevo con el que regresa del tamiz.',
           focus: (st, uiRef) => {
             const m = computeMass(st);
             uiRef.camTo(28, 36);
-            uiRef.flash(`Tolva: ${m.m_fresh.toFixed(1)} + ${m.m_rec.toFixed(1)} = ${m.m_unit.toFixed(1)} kg/h`);
+            if (!isGuided(st)) uiRef.flash(`Tolva: ${m.m_fresh.toFixed(1)} + ${m.m_rec.toFixed(1)} = ${m.m_unit.toFixed(1)} kg/h`);
           }
         },
         {
           badge: '02',
-          name: 'Reactor / Extrusora',
-          role: 'Procesa el flujo interno m_unit con chaqueta térmica; en Rayos X revela el tornillo sinfín 3D girando.',
+          name: 'Reactor',
+          role: 'Calienta y empuja el material con un tornillo. Tiene un límite de kilos por hora.',
           focus: (_st, uiRef) => {
             uiRef.camTo(45, 35);
             uiRef.setXR(true);
@@ -1422,42 +1605,42 @@
         },
         {
           badge: '03',
-          name: 'Tamiz separador',
-          role: 'Separa el flujo en producto conforme (1−r) y rechazo (r) mediante malla inclinada vibratoria.',
+          name: 'Tamiz',
+          role: 'Separa el producto bueno del rechazo con una malla inclinada que vibra.',
           focus: (st, uiRef) => {
             uiRef.camTo(66, 36);
             uiRef.setXR(true);
-            uiRef.flash(`Tamiz: rechaza r = ${st.r_pct}% del caudal`);
+            if (!isGuided(st)) uiRef.flash(`Tamiz: rechaza ${st.r_pct}% de lo que recibe`);
           }
         },
         {
           badge: '04',
-          name: 'Lazo y Válvula de Reciclaje',
-          role: 'Puente elevado que retorna la fracción recuperable f_rec desde el tamiz hacia la tolva de entrada.',
+          name: 'Lazo de reciclaje',
+          role: 'Tubería elevada que regresa parte del rechazo a la tolva. La válvula la abre o la cierra.',
           focus: (st, uiRef) => {
             const m = computeMass(st);
             uiRef.camTo(45, 30);
-            uiRef.flash(st.recOn ? `Válvula ABIERTA · Retorno: ${m.m_rec.toFixed(1)} kg/h` : 'Válvula CERRADA · Retorno: 0.0 kg/h');
+            if (!isGuided(st)) uiRef.flash(st.recOn ? `Válvula abierta: regresan ${m.m_rec.toFixed(1)} kg/h` : 'Válvula cerrada: no regresa nada');
           }
         },
         {
           badge: '05',
-          name: 'Contenedor Producto',
-          role: 'Almacena la corriente conforme (m_prod). Su nivel y cajas apiladas reflejan el rendimiento global η.',
+          name: 'Caja de producto',
+          role: 'Recibe el material que pasó el tamiz.',
           focus: (st, uiRef) => {
             const m = computeMass(st);
             uiRef.camTo(26, 38);
-            uiRef.flash(`Producto conforme: ${m.m_prod.toFixed(1)} kg/h (η = ${m.eta.toFixed(1)}%)`);
+            if (!isGuided(st)) uiRef.flash(`Producto: ${m.m_prod.toFixed(1)} kg/h (${m.eta.toFixed(1)}% de lo que entra)`);
           }
         },
         {
           badge: '06',
-          name: 'Contenedor Merma',
-          role: 'Tonel rojo donde termina el rechazo no reciclado: m_merma = m_unit · r · (1 − f_rec).',
+          name: 'Tonel de merma',
+          role: 'Recibe el rechazo que no se recicla.',
           focus: (st, uiRef) => {
             const m = computeMass(st);
             uiRef.camTo(88, 38);
-            uiRef.flash(`Merma perdida: ${m.m_merma.toFixed(1)} kg/h`);
+            if (!isGuided(st)) uiRef.flash(`Merma: ${m.m_merma.toFixed(1)} kg/h`);
           }
         },
       ],
@@ -1514,7 +1697,8 @@
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: PLANT_BOUNDS,
-      inside: st => {
+      inside: rawSt => {
+        const st = plantView(rawSt);
         const m = computeMass(st);
         return [
           { at: [34, 62, 34],  text: 'TOLVA MEZCLA', on: st.flowRunning },
@@ -1525,7 +1709,8 @@
           { at: [121, 27, 17], text: 'MERMA',        on: m.m_merma > 0.1 },
         ];
       },
-      surface: st => {
+      surface: rawSt => {
+        const st = plantView(rawSt);
         const m = computeMass(st);
         return [
           { at: [34, 62, 54],  text: 'TOLVA MEZCLA', on: st.flowRunning },
@@ -1540,8 +1725,6 @@
 
     function toggleReciclaje(st, uiRef) {
       st.recOn = !st.recOn;
-      st.userInteracted = true;
-      updateRecycleTracking(st);
       animateValve(st, uiRef);
       nudgeFlow(st, uiRef);
       const m = computeMass(st);
@@ -1564,11 +1747,13 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const m = computeMass(st);
         return `${st.flowRunning ? 'En marcha' : 'En pausa'} · η=${m.eta.toFixed(1)}% · Interno=${m.m_unit.toFixed(1)} kg/h · Merma=${m.m_merma.toFixed(1)} kg/h`;
       },
 
       stats: st => {
+        if (isGuided(st)) return guidedStats(st);
         const m = computeMass(st);
         return [
           { label: 'RENDIMIENTO GLOBAL', value: `${m.eta.toFixed(1)}%` },
@@ -1582,10 +1767,9 @@
           label: 'Arrancar / Pausar flujo',
           onClick: (st, uiRef) => {
             st.flowRunning = !st.flowRunning;
-            st.userInteracted = true;
             if (st.flowRunning) {
               startFlow();
-              uiRef.flash('Flujo continuo en marcha (60 FPS)');
+              uiRef.flash('Flujo en marcha');
             } else {
               flowAnimId++;
               uiRef.flash('Flujo pausado');
@@ -1602,8 +1786,6 @@
             st.m_fresh = 120;
             st.r_pct = 35;
             st.recOn = false;
-            st.userInteracted = true;
-            updateRecycleTracking(st);
             animateValve(st, uiRef);
             nudgeFlow(st, uiRef);
             uiRef.flash('Alta merma: η cae a 65.0% (42.0 kg/h perdidos)');
@@ -1615,13 +1797,12 @@
         valve: (st, _el, uiRef) => toggleReciclaje(st, uiRef),
         reactor: (st, _el, uiRef) => {
           st.flowRunning = !st.flowRunning;
-          st.userInteracted = true;
           if (st.flowRunning) {
             startFlow();
-            uiRef.flash('Extrusora en marcha (60 FPS)');
+            uiRef.flash('Reactor en marcha');
           } else {
             flowAnimId++;
-            uiRef.flash('Extrusora en pausa');
+            uiRef.flash('Reactor en pausa');
           }
         },
         producto: (st, _el, uiRef) => {
@@ -1652,10 +1833,13 @@
     xrMount(() => ui, st => {
       const m = computeMass(st);
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return '';
       return st.recOn
         ? `Rayos X activo: mezcla en tolva (${m.m_unit.toFixed(1)} kg/h), tornillo sinfín girando, malla clasificadora y lazo de reciclaje retornando ${m.m_rec.toFixed(1)} kg/h.`
         : `Rayos X activo: válvula de reciclaje cerrada (0.0 kg/h). Todo el rechazo del tamiz (${m.m_merma.toFixed(1)} kg/h) cae directo al tonel de merma.`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.8, side: 0.12 });
 
     if (ui.st.flowRunning) startFlow();
     if (window.__lab) window.__lab.sync();

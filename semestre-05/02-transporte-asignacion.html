@@ -5,7 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Problema de Transporte y Optimización de Rutas — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
+    /* Tabla del plan en los pasos guiados */
+    .tr-plan { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .tr-plan th, .tr-plan td { border: 1px solid var(--rule); padding: 7px 8px; text-align: center; }
+    .tr-plan th { font-weight: 600; color: var(--muted); }
+    .tr-plan td small { display: block; color: var(--muted); font-size: 12px; }
+    .tr-plan td.vacia b { color: var(--muted); font-weight: 500; }
+    .tr-plan .mal { color: #a63228; }
+    .tr-tries { margin: 8px 0 0; font-size: 13px; line-height: 1.5; }
     .tr-extra-head {
       display: flex;
       justify-content: space-between;
@@ -105,6 +114,7 @@
         padding-bottom: 10px;
         border-bottom: 1px solid var(--rule);
       }
+      .tr-plan th, .tr-plan td { padding: 6px 2px; }
       #lab-root #fig { width: 100%; min-width: 0; max-width: 100%; height: auto; }
       #lab-root .cf-host header h1 { font-size: 12px; line-height: 1.3; }
       #lab-root .cf-host .stats { flex-wrap: wrap; justify-content: flex-start; gap: 8px 14px; }
@@ -120,6 +130,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -538,6 +549,47 @@
         totalSupply: supplies[0] + supplies[1],
         totalDemand: demands[0] + demands[1] + demands[2],
       };
+    }
+
+    /* ---------- Ciclo guiado (shared/lab-cycle.js) ----------
+       Caso fijo: P1 tiene 55 cajas y P2 45; D1, D2 y D3 piden 35, 35 y 30.
+       Con dos envíos de P1 (a D1 y a D2) queda determinado todo el plan por balance. */
+    const { guided: isGuided, narrow: isNarrow } = LabCycle;
+    const OF = [55, 45], DE = [35, 35, 30];
+    const TAR = [[14, 9, 17], [10, 7, 18]];
+    const planAB = (a, b) => {
+      const c = 55 - a - b;
+      return [[a, b, c], [35 - a, 35 - b, 30 - c]];
+    };
+    const costoDe = x => totalCostOf(x, TAR);
+    const HOY = planAB(35, 20); // plan que llena las rutas en el orden de la lista: $1,315
+    // Paso 2: cajas fijas por P2→D2 y el resto repartido al menor costo
+    const plan2 = q => planAB(Math.max(0, q - 10), 35 - q);
+    // Paso 3: n cajas pasan a una ruta vacía y otras tres rutas compensan
+    const VACIA = {
+      21: { nom: 'P2→D1', max: 15, plan: n => planAB(35 - n, 20 + n), freno: 'P2→D2' },
+      13: { nom: 'P1→D3', max: 20, plan: n => planAB(35, 20 - n), freno: 'P1→D2' },
+    };
+    // Paso 4: mejor plan según la tarifa de P1→D1
+    const mejor4 = c => solveOpt(OF, DE, [[c, 9, 17], TAR[1]]);
+    const cabeAB = (a, b) => a + b <= 55 && a + b >= 25;
+
+    /* Lo que se dibuja: en libre es el modelo completo; en los pasos, el plan de la decisión o de la última prueba */
+    function viewNet(st) {
+      if (!isGuided(st)) return solveAll(st);
+      const { step, last, reveal } = st.cy;
+      let x, costs = TAR;
+      if (step === 0) {
+        x = planAB(st.x11, st.x12);
+        const c = clampNum(x[0][2], 0, 30);
+        x = [[x[0][0], x[0][1], c], [x[1][0], x[1][1], 30 - c]];
+      } else if (step === 1) x = plan2(st.x22);
+      else if (step === 2) { const r = VACIA[st.ruta]; x = r.plan(Math.min(st.mueve, r.max)); }
+      else {
+        costs = [[st.t11, 9, 17], TAR[1]];
+        x = mejor4(reveal ? st.t11 : last ? last.x : 14).x;
+      }
+      return { supplies: OF, demands: DE, costs, x, nonBasic: [] };
     }
 
     /* ---------- Animación breve de despacho al cambiar método ---------- */
@@ -1046,7 +1098,7 @@
 
     function makeTransportScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const m = solveAll(st);
+      const m = viewNet(st);
       const p1Mat = palMat;
       const p2Mat = st.pal === 'cobalt' ? PALS.mustard : PALS.cobalt;
       const slide = ease(st.truckSlide == null ? 1 : st.truckSlide);
@@ -1385,9 +1437,107 @@
       pivotsDone: 0,
       inspectedNegDelta: false,
       userInteracted: false,
+      x11: 35, x12: 20,       // paso 1: cajas de P1 a D1 y a D2
+      x22: 35,                // paso 2: cajas de P2 a D2
+      ruta: '21', mueve: 0,   // paso 3: ruta vacía y cajas que pasan a ella
+      t11: 14,                // paso 4: tarifa de P1 a D1
     };
 
     let ui = null;
+
+    /* ---------- Tabla y gráficas de los pasos guiados: solo lo que el estudiante ya probó ---------- */
+    const uniq = (trials, key) => [...new Map(trials.map(t => [key(t), t])).values()];
+    const INKC = '#231e16', GRAYC = '#857d6e';
+    function planTable(title, x, base, foot) {
+      const cel = (i, j) => {
+        const d = base ? x[i][j] - base[i][j] : 0;
+        return `<td class="${x[i][j] ? '' : 'vacia'}"><b class="${x[i][j] < 0 ? 'mal' : ''}">${x[i][j] < 0 ? '−' : ''}${Math.abs(x[i][j])}</b>${d ? ` (${d > 0 ? '+' : '−'}${Math.abs(d)})` : ''}<small>$${TAR[i][j]} c/u</small></td>`;
+      };
+      return `
+        <div class="cy-chart-head"><span class="cy-chart-title">${title}</span></div>
+        <table class="tr-plan">
+          <tr><th></th><th>a D1</th><th>a D2</th><th>a D3</th><th>Tiene</th></tr>
+          ${[0, 1].map(i => `<tr><th>De P${i + 1}</th>${[0, 1, 2].map(j => cel(i, j)).join('')}<td>${OF[i]}</td></tr>`).join('')}
+          <tr><th>Pide</th>${DE.map(d => `<td>${d}</td>`).join('')}<td>100</td></tr>
+        </table>
+        ${foot ? `<p class="tr-tries">${foot}</p>` : ''}`;
+    }
+    function guidedChart(st) {
+      const { step, trials, reveal, last } = st.cy;
+      if (step === 0) {
+        const v = reveal ? st : last ? last.v : null;
+        const lista = uniq(trials, t => `${t.v.x11}|${t.v.x12}`).map(t => `${t.v.x11} y ${t.v.x12}: ${cabeAB(t.v.x11, t.v.x12) ? fmtMoney(costoDe(planAB(t.v.x11, t.v.x12))) : 'no se puede'}`);
+        return planTable(v ? `Cajas por ruta con ${v.x11} a D1 y ${v.x12} a D2` : 'Cajas por ruta en el plan de hoy', v ? planAB(v.x11, v.x12) : HOY, null,
+          reveal ? 'El plan más barato de todos cuesta <strong>$1,155</strong>.'
+            : lista.length ? `Has probado (a D1 y a D2): ${lista.join(' · ')}` : '');
+      }
+      if (step === 1) {
+        const seen = reveal ? [{ q: st.x22, strong: true }] : [{ q: 35 }, ...uniq(trials, t => t.x).filter(t => t.x !== 35).map(t => ({ q: t.x, strong: t.x === last.x }))];
+        return LabCycle.chart({
+          title: 'Costo total según las cajas por P2→D2',
+          x: { min: 0, max: 37, ticks: [0, 5, 10, 15, 20, 25, 30, 35], label: isNarrow() ? '' : 'cajas de P2 a D2' },
+          y: { min: 1140, max: 1220, ticks: [1140, 1160, 1180, 1200, 1220], fmt: fmtMoney },
+          hline: reveal ? [] : [{ at: 1160, color: '#0d6e52' }],
+          series: reveal ? [{ color: '#3b74b8', points: Array.from({ length: 36 }, (_, q) => [q, costoDe(plan2(q))]) }] : [],
+          dots: seen.map(p => ({ x: p.q, y: costoDe(plan2(p.q)), color: reveal ? '#f4b829' : p.q === 35 ? GRAYC : INKC, strong: p.strong, text: fmtMoney(costoDe(plan2(p.q))) })),
+          legend: reveal ? [] : [{ name: 'meta: $1,160', color: '#0d6e52' }],
+        });
+      }
+      if (step === 2) {
+        const v = reveal ? st : last ? last.v : null;
+        const n = v ? Math.min(v.mueve, VACIA[v.ruta].max) : 0;
+        const lista = uniq(trials, t => `${t.v.ruta}|${t.v.mueve}`).filter(t => t.v.mueve > 0)
+          .map(t => `${t.v.mueve} a ${VACIA[t.v.ruta].nom}: ${t.v.mueve > VACIA[t.v.ruta].max ? 'no se puede' : fmtMoney(costoDe(VACIA[t.v.ruta].plan(t.v.mueve)))}`);
+        return planTable(n ? `Plan al pasar ${n} cajas a ${VACIA[v.ruta].nom}, y cambio frente a hoy` : 'Plan de hoy, con dos rutas vacías', n ? VACIA[v.ruta].plan(n) : HOY, HOY,
+          reveal ? 'Por cada caja, P1→D3 baja el costo $3 y admite 20. P2→D1 lo baja $2 y admite 15.' : lista.length ? `Has probado: ${lista.join(' · ')}` : '');
+      }
+      const seen = reveal ? [{ c: st.t11, strong: true }] : [{ c: 14 }, ...uniq(trials, t => t.x).filter(t => t.x !== 14).map(t => ({ c: t.x, strong: t.x === last.x }))];
+      const costo4 = c => totalCostOf(mejor4(c).x, [[c, 9, 17], TAR[1]]);
+      return LabCycle.chart({
+        title: 'Costo del mejor plan según la tarifa de P1→D1',
+        x: { min: 7.5, max: 14.5, ticks: [8, 9, 10, 11, 12, 13, 14].map(v => [v, `$${v}`]), label: '' },
+        y: { min: 1000, max: 1200, ticks: [1000, 1050, 1100, 1150, 1200], fmt: fmtMoney },
+        series: reveal ? [{ color: '#3b74b8', points: Array.from({ length: 25 }, (_, i) => [8 + i * 0.25, costo4(8 + i * 0.25)]) }] : [],
+        dots: seen.map(p => ({ x: p.c, y: costo4(p.c), color: mejor4(p.c).x[0][0] > 0 ? '#3b74b8' : GRAYC, strong: p.strong, text: fmtMoney(costo4(p.c)) })),
+        legend: [{ name: 'usa la ruta', color: '#3b74b8' }, { name: 'no la usa', color: GRAYC }],
+      });
+    }
+
+    /* Frases de resultado de cada paso */
+    const tarifa = v => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+    const vsHoy = (z, hoy) => z === hoy ? 'lo mismo que hoy' : `${fmtMoney(Math.abs(z - hoy))} ${z < hoy ? 'menos' : 'más'} que hoy`;
+    function planLine(a, b) {
+      if (a + b > 55) return `Enviar ${a} a D1 y ${b} a D2 pide <strong>${a + b} cajas</strong>, y P1 solo tiene 55.`;
+      if (a + b < 25) return `Enviar ${a} a D1 y ${b} a D2 deja ${55 - a - b} cajas de P1 para D3, que solo pide <strong>30</strong>.`;
+      const z = costoDe(planAB(a, b));
+      return `Con ${a} cajas a D1 y ${b} a D2, el plan cuesta <strong>${fmtMoney(z)}</strong>, ${vsHoy(z, 1315)}.`;
+    }
+    const baratoLine = q => {
+      const z = costoDe(plan2(q));
+      return `Con <strong>${q} cajas</strong> por P2→D2, el mejor reparto del resto deja el costo en <strong>${fmtMoney(z)}</strong>, ${vsHoy(z, 1205)}.`;
+    };
+    function vaciaLine(ruta, n) {
+      const r = VACIA[ruta];
+      if (n > r.max) return `No se pueden pasar ${n} cajas a <strong>${r.nom}</strong>: habría que quitar ${n} a ${r.freno}, y hoy lleva ${r.max}.`;
+      const z = costoDe(r.plan(n));
+      return `Al pasar ${n} cajas a <strong>${r.nom}</strong>, el plan cuesta <strong>${fmtMoney(z)}</strong>, ${vsHoy(z, 1315)}.`;
+    }
+    const tarifaLine = c => {
+      const x = mejor4(c).x, z = totalCostOf(x, [[c, 9, 17], TAR[1]]);
+      if (c === 12) return 'Con <strong>$12</strong> da lo mismo usar la ruta o no: el costo es $1,155 en los dos casos.';
+      return x[0][0] > 0
+        ? `Con <strong>${tarifa(c)}</strong>, el mejor plan envía ${x[0][0]} cajas por P1→D1 y cuesta ${fmtMoney(z)}.`
+        : `Con <strong>${tarifa(c)}</strong>, el mejor plan no usa P1→D1 y sigue en ${fmtMoney(z)}.`;
+    };
+    const loadCase = (st, extra) => {
+      truckAnimId++;
+      Object.assign(st, {
+        method: 'mincost', o1: 55, d1: 35, d2: 35, c11: 14, c23: 18, truckSlide: 1, customSol: null, selectedCell: null,
+        pivotsDone: 0, inspectedNegDelta: false, userInteracted: false,
+        x11: 35, x12: 20, x22: 35, ruta: '21', mueve: 0, t11: 14,
+      }, extra);
+    };
+    const NOMBRES = [['P1→D1, D2, D3', '$14, $9 y $17'], ['P2→D1, D2, D3', '$10, $7 y $18']];
 
     /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
     mountLab({
@@ -1395,8 +1545,8 @@
       semester: 'Semestre 5 · Investigación de Operaciones I',
       stepLabel: 'Pieza 2 de 3',
       title: 'Problema de Transporte y Optimización de Rutas',
-      subtitle: 'Asigna envíos entre plantas y centros de distribución comparando Esquina Noroeste, Costo Mínimo y el óptimo exacto (MODI).',
-      intuition: 'Elegir primero la ruta más barata parece lógico, pero puede agotar la planta equivocada y obligarte después a pagar fletes carísimos. El método MODI evalúa el impacto global de cada ruta vacía mediante costos reducidos Δ_ij.',
+      subtitle: 'Decide cuántas cajas van por cada ruta para que el envío completo cueste lo menos posible.',
+      cycle: true,
       prev: { label: 'Pieza 7 · Programación Lineal', href: '01-programacion-lineal.html' },
       next: { label: 'Pieza 9 · Redes CPM y PERT', href: '03-redes-cpm-pert.html' },
       getUI: () => ui,
@@ -1464,116 +1614,182 @@
         },
       ],
 
+      freeSetup: st => loadCase(st),
+
       lessons: [
         {
-          id: 'l1_nw',
-          title: 'Heurística ciega (Esquina Noroeste)',
-          summary: 'Construye el árbol generador de m+n−1=4 rutas sin mirar tarifas.',
-          body: `
-            <p>La regla de la <strong>Esquina Noroeste</strong> empieza en la celda superior izquierda (<code>P1 → D1</code>) y avanza por filas y columnas hasta agotar ofertas y demandas (<code>100 u = 100 u</code>).</p>
-            <p>Garantiza exactamente <code>m + n − 1 = 4</code> rutas básicas sin ciclos para poder resolver los <code>m + n = 5</code> potenciales duales (fijando <code>u_1 = 0</code>), pero ignora por completo el precio por kilómetro de cada flete.</p>
-          `,
-          buttonLabel: 'Restaurar escenario base (en Costo Mínimo)',
-          apply: (st, uiRef) => {
-            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
-            normalizeNetworkState(st);
-            applyMethod(st, 'mincost', uiRef);
+          id: 'c08_en_orden',
+          title: '¿Llenar en orden sale barato?',
+          story: '<p>Dos plantas, P1 y P2, envían <strong>100 cajas</strong> a tres centros: D1, D2 y D3. Cada ruta tiene su tarifa por caja. Hoy se llenan en el orden de la lista: P1 envía 35 a D1 y las 20 que le quedan a D2; P2 completa el resto. Cuesta <strong>$1,315</strong>. Tú eliges dos envíos de P1; lo que le sobre va a D3 y P2 completa lo que falte.</p>',
+          setup: st => loadCase(st),
+          data: [['P1 tiene', '55 cajas'], ['P2 tiene', '45'], ['D1, D2 y D3 piden', '35, 35 y 30']],
+          control: [
+            { key: 'x11', label: 'Cajas de P1 a D1', min: 0, max: 35, step: 5, format: v => `${v}` },
+            { key: 'x12', label: 'Cajas de P1 a D2', min: 0, max: 35, step: 5, format: v => `${v}` },
+          ],
+          predict: {
+            q: 'Si repartes mejor las mismas 100 cajas, ¿cuánto puede bajar el costo?',
+            options: ['Nada, son las mismas 100 cajas', 'Entre 10% y 15%', 'Cerca de la mitad'],
+            actual: 'El mejor plan cuesta $1,155, un 12% menos que los $1,315 del plan en orden.',
           },
-          challengeTitle: 'Reto 1 · Evalúa la heurística ciega',
-          challengeText: 'Cambia el despacho a <strong>Esquina Noroeste</strong> para verificar su árbol de 4 rutas (<code>100 = 100</code>) y mide cuánto sobrecosto genera frente al óptimo.',
-          check: st => {
-            const m = solveAll(st);
-            return st.method === 'nw' && m.totalSupply === 100 && m.totalDemand === 100 && m.gap > 0;
+          goal: 'Encuentra un plan que cueste $1,170 o menos.',
+          trial: {
+            label: 'Calcular el costo',
+            max: 6,
+            out: 'En cada centro, compara lo que cobra P1 con lo que cobra P2. Quita cajas de P1 donde P1 sale mucho más cara.',
+            start: 'Elige los dos envíos de P1 y calcula el costo. Las tarifas están en la tabla de abajo.',
+            run: st => { const cabe = cabeAB(st.x11, st.x12), z = costoDe(planAB(st.x11, st.x12)); return { cabe, z, hit: cabe && z <= 1170 }; },
+            ok: t => t.hit,
+            text: t => `${planLine(t.v.x11, t.v.x12)} ${t.cabe && !t.hit ? `Faltan ${fmtMoney(t.z - 1170)} para la meta.` : ''}`,
+            live: st => planLine(st.x11, st.x12),
+            after: (st, uiRef) => triggerTruckSlide(st, uiRef),
           },
-          feedback: st => {
-            const m = solveAll(st);
-            return `Método: ${METHOD_META[st.method].short} · Balance ${m.totalSupply}=${m.totalDemand} · Costo ${fmtMoney(m.curCost)} (brecha +${fmtMoney(m.gap)} vs óptimo)`;
+          explain: {
+            q: '¿Por qué el plan que llena en orden salió tan caro?',
+            options: [
+              { t: 'Envía más cajas que los otros planes', why: 'Todos los planes envían 100 cajas. Mira por qué rutas van y qué tarifa pagan.' },
+              { t: 'Usa más rutas que los otros planes', why: 'Usa cuatro rutas, las mismas que el plan más barato. Mira cuáles son.' },
+              { t: 'Reparte sin mirar ninguna tarifa', ok: true },
+            ],
+            concept: '<p>Llenar en orden se llama <strong>esquina noroeste</strong>. Da rápido un plan que cumple con todos, pero no mira los precios. El costo de un plan es:</p><p class="cy-formula">Z = Σ c · x</p><p>c es la tarifa de una ruta, x las cajas que van por ella y Σ indica que se suman todas las rutas. El problema de transporte busca el menor Z.</p>',
           },
+          apply: [
+            { q: 'La bodega A tiene 20 cajas y la B 30. La tienda 1 pide 15 y la tienda 2 pide 35. Tarifas: A→1 $4, A→2 $6, B→1 $3, B→2 $5. ¿Cuánto cuesta el plan que llena en orden, primero A→1?', unit: '$', answer: 240, tol: 4, hint: 'A→1 lleva 15. Lo que le queda a A va a la tienda 2, y B completa.', solution: '15 · 4 + 5 · 6 + 30 · 5 = 60 + 30 + 150 = $240.' },
+            { q: 'La cocina A prepara 30 almuerzos y la B 20. La escuela 1 pide 25 y la escuela 2 pide 25. Tarifas: A→1 $2, A→2 $5, B→1 $3, B→2 $4. ¿Cuánto cuesta el plan que llena en orden, primero A→1?', unit: '$', answer: 155, tol: 3, hint: 'A→1 lleva 25. Lo que le queda a A va a la escuela 2, y B completa.', solution: '25 · 2 + 5 · 5 + 20 · 4 = 50 + 25 + 80 = $155.' },
+            { q: 'La farmacia A tiene 40 paquetes y la B 20. La clínica 1 pide 30 y la clínica 2 pide 30. Tarifas: A→1 $3, A→2 $7, B→1 $4, B→2 $2. ¿Cuánto cuesta el plan que llena en orden, primero A→1?', unit: '$', answer: 200, tol: 4, hint: 'A→1 lleva 30. Lo que le queda a A va a la clínica 2, y B completa.', solution: '30 · 3 + 10 · 7 + 20 · 2 = 90 + 70 + 40 = $200.' },
+          ],
         },
         {
-          id: 'l2_mincost',
-          title: 'La trampa voraz del Costo Mínimo',
-          summary: 'Ahorrar primero en una ruta puede obligarte a pagar un flete caro después.',
-          body: `
-            <p>El método de <strong>Costo Mínimo</strong> busca la tarifa unitaria más baja primero: en el caso base llena <code>P2 → D2 ($7) = 35 u</code> y agota pronto la Planta <code>P2</code>.</p>
-            <p>Eso deja sin capacidad a <code>P2</code> para atender <code>D1 ($10)</code> y obliga a usar <code>P1 → D1 ($14)</code>, quedando atrapado en <strong>$1,205</strong> cuando el óptimo es <strong>$1,155</strong>.</p>
-          `,
-          buttonLabel: 'Cargar caso base desde Noroeste',
-          apply: (st, uiRef) => {
-            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
-            st.inspectedNegDelta = false;
-            normalizeNetworkState(st);
-            applyMethod(st, 'nw', uiRef);
+          id: 'c08_mas_barata',
+          title: '¿Llenar primero la ruta más barata?',
+          story: '<p>La ruta más barata es <strong>P2→D2, a $7</strong> por caja. Alguien propone llenarla al máximo: 35 cajas, todo lo que pide D2. Ese plan cuesta <strong>$1,205</strong>. Tú decides cuántas cajas van por ella. Las demás se reparten de la forma más barata posible.</p>',
+          setup: st => loadCase(st),
+          data: NOMBRES,
+          control: { key: 'x22', label: 'Cajas por P2→D2, la más barata', min: 0, max: 35, step: 1, format: v => `${v} cajas` },
+          predict: {
+            q: 'Si envías menos cajas por la ruta más barata, ¿qué pasa con el costo total?',
+            options: ['Siempre sube', 'Baja al principio y luego sube', 'Siempre baja'],
+            actual: 'Baja de $1,205 a $1,155 al pasar de 35 a 10 cajas. Con menos de 10, vuelve a subir.',
           },
-          challengeTitle: 'Reto 2 · Detecta la ruta con ahorro pendiente',
-          challengeText: 'Activa <strong>Costo Mínimo (Voraz)</strong> y <strong>haz clic en la celda vacía con <code>Δ_ij &lt; 0</code></strong> dentro de la matriz para trazar su ciclo cerrado de compensación <code>(+θ / −θ)</code>.',
-          check: st => {
-            const m = solveAll(st);
-            return st.method === 'mincost' && m.mcCost > m.optCost && m.minDelta < 0 && !!st.inspectedNegDelta;
+          goal: 'Lleva el costo total a $1,160 o menos.',
+          trial: {
+            label: 'Repartir el resto',
+            max: 5,
+            out: 'Compara tus costos: entre dos pruebas, el mínimo está del lado de la más barata.',
+            start: 'Elige cuántas cajas van por P2→D2 y calcula el costo total.',
+            run: st => { const z = costoDe(plan2(st.x22)); return { z, hit: z <= 1160 }; },
+            ok: t => t.hit,
+            text: t => `${baratoLine(t.x)} ${t.hit ? '' : t.x > 12 ? 'Con menos cajas por esta ruta baja más.' : 'Son muy pocas: con más cajas por esta ruta baja.'}`,
+            live: st => baratoLine(st.x22),
+            after: (st, uiRef) => triggerTruckSlide(st, uiRef),
           },
-          feedback: st => {
-            const m = solveAll(st);
-            const ent = m.bestEnter ? `Δ_${m.bestEnter.i + 1}${m.bestEnter.j + 1} = −$${Math.abs(m.bestEnter.delta)}/u` : 'todos Δ ≥ 0';
-            return `Método: ${METHOD_META[st.method].short} · ${ent} · Inspección en matriz: ${st.inspectedNegDelta ? 'OK ✓' : 'haz clic en celda Δ < 0'}`;
+          explain: {
+            q: 'P2→D2 es la ruta más barata. ¿Por qué llenarla sube el costo total?',
+            options: [
+              { t: 'Deja a P2 sin cajas para D1', ok: true },
+              { t: 'Su tarifa sube con más cajas', why: 'La tarifa es siempre $7. Mira qué planta termina surtiendo a D1 y cuánto cobra.' },
+              { t: 'D2 recibe cajas de más', why: 'D2 siempre recibe 35. Lo que cambia es de dónde salen las cajas de D1.' },
+            ],
+            concept: '<p>Las cajas de P2 son limitadas, así que conviene usarlas donde más ahorran frente a P1:</p><p class="cy-formula">ahorro = tarifa de P1 − tarifa de P2</p><p>En D1 el ahorro es 14 − 10 = $4 por caja y en D2 solo 9 − 7 = $2. Por eso P2 surte primero a D1. Tomar siempre lo más barato se llama <strong>método voraz</strong>: es rápido, pero no garantiza el menor costo.</p>',
           },
+          apply: [
+            { q: 'Las bodegas A y B tienen 30 cajas cada una, y las tiendas 1 y 2 piden 30 cada una. Tarifas: A→1 $5, A→2 $4, B→1 $9, B→2 $6. ¿Cuál es el menor costo total?', unit: '$', answer: 330, tol: 6, hint: 'Calcula los dos planes: A→1 con B→2, y A→2 con B→1.', solution: 'A→1 y B→2: 30 · 5 + 30 · 6 = $330. Empezar por la más barata, A→2, daría $390.' },
+            { q: 'Los viveros A y B tienen 20 plantas cada uno, y los parques 1 y 2 piden 20 cada uno. Tarifas: A→1 $6, A→2 $3, B→1 $12, B→2 $7. ¿Cuál es el menor costo total?', unit: '$', answer: 260, tol: 5, hint: 'Calcula los dos planes: A→1 con B→2, y A→2 con B→1.', solution: 'A→1 y B→2: 20 · 6 + 20 · 7 = $260. Empezar por la más barata, A→2, daría $300.' },
+            { q: 'Las canteras A y B tienen 10 camiones de arena cada una, y las obras 1 y 2 piden 10 cada una. Tarifas: A→1 $8, A→2 $7, B→1 $15, B→2 $10. ¿Cuál es el menor costo total?', unit: '$', answer: 180, tol: 3.6, hint: 'Calcula los dos planes: A→1 con B→2, y A→2 con B→1.', solution: 'A→1 y B→2: 10 · 8 + 10 · 10 = $180. Empezar por la más barata, A→2, daría $220.' },
+          ],
         },
         {
-          id: 'l3_modi',
-          title: 'Pivote paso a paso y certificado (MODI)',
-          summary: 'Desplaza θ unidades por el ciclo cerrado hasta que todo Δ_ij sea ≥ 0.',
-          body: `
-            <p>El método <strong>MODI</strong> calcula <code>u_i + v_j = c_ij</code> en rutas activas y evalúa cada ruta vacía mediante <code>Δ_ij = c_ij − u_i − v_j</code>. Si <code>Δ_ij &lt; 0</code>, reasignar <code>θ</code> unidades por su ciclo alternante (<code>+θ / −θ</code>) reduce el costo exacto en <code>|Δ|·θ</code>.</p>
-            <p>Usa <strong>Pivote MODI (+θ/−θ)</strong> paso a paso desde Noroeste hasta agotar mejoras y activa <strong>Rayos X</strong> para ver todos los haces en <span style="color:#24573e;font-weight:700">verde</span>.</p>
-          `,
-          buttonLabel: 'Reiniciar en Esquina Noroeste para pivotear',
-          apply: (st, uiRef) => {
-            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
-            st.pivotsDone = 0;
-            st.inspectedNegDelta = false;
-            normalizeNetworkState(st);
-            applyMethod(st, 'nw', uiRef);
-            if (uiRef && uiRef.setXR) uiRef.setXR(false, true);
+          id: 'c08_ruta_vacia',
+          title: '¿Qué ruta vacía conviene usar?',
+          story: '<p>Vuelve el plan en orden, de <strong>$1,315</strong>. Tiene dos rutas vacías: <strong>P2→D1, a $10</strong>, y <strong>P1→D3, a $17</strong>. Si una recibe cajas, otras dos rutas pierden las mismas y una cuarta las gana. Así cada planta envía lo que tiene y cada centro recibe lo que pide.</p>',
+          setup: st => loadCase(st),
+          data: NOMBRES,
+          control: [
+            { key: 'ruta', label: 'Ruta vacía que usarías', choices: [['21', 'P2→D1'], ['13', 'P1→D3']] },
+            { key: 'mueve', label: 'Cajas que pasan a ella', min: 0, max: 30, step: 5, format: v => `${v} cajas` },
+          ],
+          predict: {
+            q: 'Pasas una caja a P1→D3, que cuesta $17, y las otras rutas se ajustan. ¿Qué pasa con el costo total?',
+            options: ['Sube $17', 'Sube, pero menos de $17', 'Baja'],
+            actual: 'Baja $3 por cada caja. Se suman $17 y $7, y se dejan de pagar $9 y $18.',
           },
-          challengeTitle: 'Reto 3 · Pivota hasta el óptimo y verifica Rayos X',
-          challengeText: 'Ejecuta al menos un <strong>Pivote MODI (+θ/−θ)</strong> hasta llegar al óptimo (<code>Δ_ij ≥ 0</code>) y enciende <strong>Rayos X</strong> para comprobar los haces verdes.',
-          check: st => {
-            const m = solveAll(st);
-            return m.minDelta >= 0 && (st.pivotsDone || 0) >= 1 && (st.xrT >= 0.5 || st.xr >= 0.5);
+          goal: 'Usa una sola ruta vacía y baja el costo al menos $50.',
+          trial: {
+            label: 'Pasar las cajas',
+            max: 5,
+            out: 'Divide el ahorro de cada prueba entre las cajas que pasaste: así ves cuál ruta ahorra más por caja.',
+            start: 'Elige una ruta vacía y cuántas cajas pasar a ella.',
+            run: st => { const r = VACIA[st.ruta], cabe = st.mueve <= r.max; const baja = cabe ? 1315 - costoDe(r.plan(st.mueve)) : 0; return { cabe, baja, hit: cabe && baja >= 50 }; },
+            ok: t => t.hit,
+            text: t => `${vaciaLine(t.v.ruta, t.v.mueve)} ${t.hit || !t.cabe ? '' : t.v.mueve === 0 ? 'Prueba con algunas cajas.' : `Faltan ${fmtMoney(50 - t.baja)} de ahorro.`}`,
+            live: st => vaciaLine(st.ruta, st.mueve),
+            after: (st, uiRef) => triggerTruckSlide(st, uiRef),
           },
-          feedback: st => {
-            const m = solveAll(st);
-            const xrOn = st.xrT >= 0.5 || st.xr >= 0.5;
-            return `Pivotes: ${st.pivotsDone || 0} (req. ≥ 1) · mín(Δ_ij) = ${m.minDelta >= 0 ? '+' + m.minDelta : m.minDelta} $/u · Rayos X: ${xrOn ? 'activo ✓' : 'apagado'}`;
+          explain: {
+            q: 'P1→D3 cobra $17 por caja. ¿Por qué usarla baja el costo?',
+            options: [
+              { t: 'Con ella se envían menos cajas en total', why: 'Siempre se envían 100 cajas. Mira en la tabla qué rutas pierden cajas y cuánto cobraban.' },
+              { t: 'Las rutas que pierden cajas cobraban más', ok: true },
+              { t: 'Su tarifa baja cuando lleva más cajas', why: 'La tarifa es siempre $17. Suma las dos rutas que ganan cajas y las dos que pierden.' },
+            ],
+            concept: '<p>Una ruta vacía se juzga por todo lo que mueve, no por su tarifa sola:</p><p class="cy-formula">Δ = lo que se suma − lo que se quita</p><p>Δ es el cambio del costo por cada caja. En P1→D3: (17 + 7) − (9 + 18) = −$3. Si es negativo, conviene, hasta que una de las rutas que pierden se quede sin cajas. Repetirlo hasta que ningún Δ sea negativo lleva al plan más barato: así trabaja el <strong>método MODI</strong>.</p>',
           },
+          apply: [
+            { q: 'Hoy la bodega A surte a la tienda 1 a $6 por caja y la B a la tienda 2 a $9. Si se cruzan, A→2 cuesta $8 y B→1 cuesta $4. ¿Cuánto baja el costo por cada par de cajas que se cruza?', unit: '$', answer: 3, tol: 0.06, hint: 'Suma las dos tarifas de hoy y réstales las dos nuevas.', solution: '(6 + 9) − (8 + 4) = 15 − 12 = $3.' },
+            { q: 'Hoy el vivero A surte al parque 1 a $5 por planta y el B al parque 2 a $12. Si se cruzan, A→2 cuesta $7 y B→1 cuesta $6. ¿Cuánto baja el costo por cada par de plantas que se cruza?', unit: '$', answer: 4, tol: 0.08, hint: 'Suma las dos tarifas de hoy y réstales las dos nuevas.', solution: '(5 + 12) − (7 + 6) = 17 − 13 = $4.' },
+            { q: 'Hoy la cantera A surte a la obra 1 a $10 por viaje y la B a la obra 2 a $7. Si se cruzan, A→2 cuesta $5 y B→1 cuesta $6. ¿Cuánto baja el costo por cada par de viajes que se cruza?', unit: '$', answer: 6, tol: 0.12, hint: 'Suma las dos tarifas de hoy y réstales las dos nuevas.', solution: '(10 + 7) − (5 + 6) = 17 − 11 = $6.' },
+          ],
         },
         {
-          id: 'l4_sensibilidad',
-          title: 'Reto de sensibilidad logística',
-          summary: 'Al negociar un flete más bajo en P1→D1, cambia toda la topología de envíos.',
-          body: `
-            <p>Con las tarifas originales (<code>c11 = $14/u</code>), el óptimo envía <code>x_11 = 0 u</code> por <code>P1 → D1</code> porque conviene más que <code>P2</code> atienda a <code>D1 ($10/u)</code>.</p>
-            <p>¿Qué pasa si consigues negociar un flete barato en <code>P1 → D1</code>?</p>
-          `,
-          buttonLabel: 'Cargar caso base óptimo ($1,155)',
-          apply: (st, uiRef) => {
-            st.o1 = 55; st.d1 = 35; st.d2 = 35; st.c11 = 14; st.c23 = 18;
-            normalizeNetworkState(st);
-            applyMethod(st, 'opt', uiRef);
+          id: 'c08_rebaja',
+          title: '¿Cuánta rebaja hace falta?',
+          story: '<p>El plan más barato cuesta $1,155 y no usa <strong>P1→D1</strong>, que cobra $14 por caja. P2 surte a D1 por $10. El transportista de P1→D1 quiere entrar y pregunta a qué tarifa lo contratarían. Con cada tarifa se vuelve a buscar el plan más barato.</p>',
+          setup: st => loadCase(st),
+          data: NOMBRES,
+          control: { key: 't11', label: 'Tarifa de P1→D1', min: 8, max: 14, step: 0.25, format: v => `$${Number(v).toFixed(2)}` },
+          predict: {
+            q: '¿A qué tarifa empezaría a convenir usar P1→D1?',
+            options: ['Con cualquier rebaja', 'Entre $10 y $14, aunque P2 cobre $10', 'A menos de $10, para ganarle a P2'],
+            actual: 'A $12. Por debajo de esa tarifa el mejor plan ya la usa, aunque P2 cobre $10 por surtir a D1.',
           },
-          challengeTitle: 'Reto 4 · Activa la ruta P1 → D1 bajo $1,050',
-          challengeText: 'Baja el deslizador de flete <strong><code>c11 (P1 → D1)</code></strong> y reoptimiza con <strong>Resolver Óptimo</strong> o <strong>Pivote MODI</strong> hasta lograr <strong><code>x_11 ≥ 25 u</code></strong> y costo total <strong><code>≤ $1,050</code></strong>.',
-          check: st => {
-            const m = solveAll(st);
-            return m.minDelta >= 0 && m.x[0][0] >= 25 && m.curCost <= 1050;
+          goal: 'Encuentra la tarifa más alta con la que ya no se pierde al usar la ruta. Puedes quedarte corto por $0.50.',
+          trial: {
+            label: 'Buscar el mejor plan',
+            max: 5,
+            out: 'La tarifa que buscas está entre la más alta que usa la ruta y la más baja que no la usa.',
+            start: 'Elige una tarifa y busca el mejor plan con ella.',
+            run: st => ({ usa: mejor4(st.t11).x[0][0] > 0, hit: st.t11 >= 11.5 && st.t11 <= 12 }),
+            ok: t => t.hit,
+            text: t => `${tarifaLine(t.x)} ${t.hit ? '' : t.usa ? 'Puede que una tarifa más alta también sirva.' : 'Hace falta más rebaja.'}`,
+            live: st => tarifaLine(st.t11),
+            after: (st, uiRef) => triggerTruckSlide(st, uiRef),
           },
-          feedback: st => {
-            const m = solveAll(st);
-            return `c11 = $${st.c11}/u · x_11 = ${m.x[0][0]} u (meta ≥ 25 u) · Costo ${METHOD_META[st.method].short} = ${fmtMoney(m.curCost)} (meta ≤ $1,050)`;
+          explain: {
+            q: 'P2 surte a D1 por $10. ¿Por qué a P1→D1 le basta con bajar a $12?',
+            options: [
+              { t: 'P2 no tiene cajas para cubrir D1', why: 'Sí tiene: en el mejor plan P2 envía las 35 que pide D1. Mira qué haría P2 con las cajas que se ahorra.' },
+              { t: 'D1 acepta pagar $2 más por caja', why: 'Nadie paga más: se compara el costo total. Mira qué haría P2 con las cajas que se ahorra.' },
+              { t: 'Libera cajas de P2 que ahorran $2 en D2', ok: true },
+            ],
+            concept: '<p>Una caja más por P1→D1 quita una de P2→D1, suma una a P2→D2 y quita una de P1→D2:</p><p class="cy-formula">Δ₁₁ = c₁₁ − c₂₁ + c₂₂ − c₁₂</p><p>c₂₁ es la tarifa de la planta 2 al centro 1, y así las demás. Δ₁₁ = 14 − 10 + 7 − 9 = $2. Se llama <strong>costo reducido</strong> y dice cuánto debe bajar la tarifa de una ruta vacía para empezar a convenir.</p>',
           },
+          apply: [
+            { q: 'La ruta A→1 está vacía y cobra $20. Cada caja por ella quita una de B→1 ($12), suma una a B→2 ($9) y quita una de A→2 ($14). ¿A qué tarifa empieza a convenir?', unit: '$', answer: 17, tol: 0.3, hint: 'Busca la tarifa que iguala lo que se suma con lo que se quita: tarifa + 9 = 12 + 14.', solution: '12 + 14 − 9 = $17. Hace falta una rebaja de $3.' },
+            { q: 'La ruta A→1 está vacía y cobra $18. Cada planta por ella quita una de B→1 ($10), suma una a B→2 ($6) y quita una de A→2 ($11). ¿A qué tarifa empieza a convenir?', unit: '$', answer: 15, tol: 0.3, hint: 'Busca la tarifa que iguala lo que se suma con lo que se quita: tarifa + 6 = 10 + 11.', solution: '10 + 11 − 6 = $15. Hace falta una rebaja de $3.' },
+            { q: 'La ruta A→1 está vacía y cobra $12. Cada viaje por ella quita uno de B→1 ($8), suma uno a B→2 ($5) y quita uno de A→2 ($6). ¿A qué tarifa empieza a convenir?', unit: '$', answer: 9, tol: 0.18, hint: 'Busca la tarifa que iguala lo que se suma con lo que se quita: tarifa + 5 = 8 + 6.', solution: '8 + 6 − 5 = $9. Hace falta una rebaja de $3.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c08_en_orden', name: 'Costo de un plan', formula: 'Z = Σ c · x', note: 'c es la tarifa de cada ruta y x las cajas que van por ella.' },
+            { id: 'c08_mas_barata', name: 'Dónde usar la planta 2', formula: 'ahorro = tarifa de P1 − tarifa de P2', note: 'Sus cajas van primero al centro con mayor ahorro.' },
+            { id: 'c08_ruta_vacia', name: 'Cambio por usar una ruta vacía', formula: 'Δ = lo que se suma − lo que se quita', note: 'Por cada caja. Si es negativo, conviene.' },
+            { id: 'c08_rebaja', name: 'Costo reducido', formula: 'Δ₁₁ = c₁₁ − c₂₁ + c₂₂ − c₁₂', note: 'La rebaja que falta para que la ruta 1→1 convenga.' },
+          ]);
+        }
         const m = solveAll(st);
         return `
           <div class="formula-box">
@@ -1617,6 +1833,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const m = solveAll(st);
         const activeRoutes = [];
         for (let i = 0; i < 2; i++) {
@@ -1634,93 +1851,79 @@
         return `<strong>${METHOD_META[st.method].name} (${fmtMoney(m.curCost)}):</strong> envían ${routesTxt}. Estás desperdiciando <strong>+${fmtMoney(m.gap)}</strong> frente al óptimo (${fmtMoney(m.optCost)}). La ruta vacía más prometedora es <code>P${enter.i + 1}→D${enter.j + 1}</code> con <strong><code>Δ_${enter.i + 1}${enter.j + 1} = −$${Math.abs(enter.delta)}/u</code></strong>.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (isGuided(st) ? guidedChart(st) : buildLiveDiagrams(st)),
 
       quiz: [
         {
-          id: 'q1_balance',
-          q: 'En un problema de transporte balanceado con 2 plantas y 3 centros de distribución (ΣOferta = ΣDemanda = 100 u), ¿cuántas rutas básicas (variables de la base árbol) requiere siempre el método MODI?',
-          options: [
-            'Todas las 6 celdas posibles (2 × 3 = 6 aristas).',
-            'Exactamente m + n − 1 = 4 rutas básicas sin formar ciclos.',
-            'Solo 2 rutas porque hay 2 plantas.'
-          ],
+          id: 'c08_q1_tareas',
+          q: 'Ana tarda 2 h en la tarea A y 3 h en la B. Luis tarda 3 h en la A y 8 h en la B. Cada uno hace una tarea. ¿Qué reparto usa menos horas en total?',
+          options: ['Ana hace la A y Luis la B', 'Ana hace la B y Luis la A', 'Los dos usan las mismas horas'],
           answer: 1,
-          explain: 'Para resolver los m + n = 5 potenciales duales (fijando u1 = 0) sin ciclos redundantes se necesita un árbol generador de exactamente m + n − 1 = 4 aristas básicas.'
+          explain: 'Ana en B y Luis en A suman 3 + 3 = 6 h. Dar a Ana su tarea más rápida deja a Luis la de 8 h: 10 h en total.',
         },
         {
-          id: 'q2_voraz',
-          q: '¿Por qué la heurística de Costo Mínimo puede arrojar un flete total mayor que el óptimo encontrado por MODI?',
-          options: [
-            'Porque asigna el máximo flujo a la celda más barata de forma aislada y puede agotar la planta equivocada, obligando a cubrir el resto por rutas muy costosas.',
-            'Porque el método de Costo Mínimo no respeta las restricciones de oferta y demanda.',
-            'Porque MODI permite enviar unidades negativas por las rutas más caras.'
-          ],
+          id: 'c08_q2_rebaja_corta',
+          q: 'Usar una ruta vacía subiría el costo total $3 por caja. El transportista ofrece una rebaja de $2 por caja. ¿Qué conviene?',
+          options: ['No usarla, porque aún sube $1 por caja', 'Usarla, porque ahora cobra más barato', 'Usarla solo para la mitad de las cajas'],
           answer: 0,
-          explain: 'Elegir primero el costo unitario menor es una decisión miope: ignora el costo de oportunidad entre columnas (c1j − c2j) y puede bloquear una asignación globalmente más barata.'
+          explain: 'Con la rebaja el cambio pasa de +$3 a +$1 por caja. Sigue subiendo el costo, con pocas cajas o con muchas.',
         },
         {
-          id: 'q3_delta',
-          q: 'Al calcular los costos reducidos en una solución factible obtienes Δ_12 = −3 $/u en la celda vacía P1 → D2. ¿Qué significa exactamente ese −3?',
-          options: [
-            'Que el flete unitario de P1 a D2 pasó a valer −$3 y te pagan por transportar.',
-            'Que la solución ya es óptima y no debe tocarse la ruta P1 → D2.',
-            'Que por cada unidad que reasignes hacia P1 → D2 siguiendo su ciclo de compensación cerrado, el costo total bajará $3.'
-          ],
+          id: 'c08_q3_cual_primero',
+          q: 'La ruta vacía M baja el costo $4 por caja y admite 5 cajas. La ruta N lo baja $2 por caja y admite 30. Solo puedes usar una. ¿Cuál baja más el costo?',
+          options: ['La M, porque baja más por cada caja', 'Las dos bajan el costo lo mismo', 'La N, porque suma más ahorro total'],
           answer: 2,
-          explain: 'El costo reducido Δ_ij = c_ij − u_i − v_j mide el cambio neto en Z por cada unidad introducida en la celda vacía (i, j) ajustando el ciclo cerrado; negativo indica ahorro directo.'
+          explain: 'M ahorra 4 · 5 = $20 y N ahorra 2 · 30 = $60. Cuentan el ahorro por caja y cuántas cajas admite.',
         },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Plantas P1 y P2 (Oferta)',
-          role: 'Naves industriales con techo en diente de sierra y muelles hacia el este; su oferta suma 100 u.',
+          name: 'Plantas P1 y P2',
+          role: 'De aquí salen las cajas. Entre las dos suman 100.',
           focus: (st, uiRef) => {
-            const m = solveAll(st);
+            const m = viewNet(st);
             uiRef.camTo(62, 34);
-            uiRef.flash(`Ofertas activas: P1 = ${m.supplies[0]} u · P2 = ${m.supplies[1]} u`);
+            uiRef.flash(`P1 tiene ${m.supplies[0]} cajas y P2 tiene ${m.supplies[1]}`);
           }
         },
         {
           badge: '02',
-          name: 'Estibas de Inventario Saliente',
-          role: 'Pallets exteriores junto a P1 y P2 cuya altura refleja en tiempo real el volumen ofertado.',
-          focus: (st, uiRef) => {
-            const m = solveAll(st);
+          name: 'Cajas listas para enviar',
+          role: 'La pila junto a cada planta crece con las cajas que tiene.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(48, 36);
-            uiRef.flash(`Estibas listas para despacho: P1 (${m.supplies[0]}u) y P2 (${m.supplies[1]}u)`);
+            uiRef.flash('Más cajas en la planta, pila más alta');
           }
         },
         {
           badge: '03',
-          name: 'Corredores Viales y Flota 3D',
-          role: 'Red de 6 rutas posibles; cada envío activo x_ij > 0 muestra un furgón 3D escalado al volumen.',
-          focus: (st, uiRef) => {
-            const m = solveAll(st);
+          name: 'Rutas y camiones',
+          role: 'Hay seis rutas posibles. En el piso se lee la tarifa por caja. Solo hay camión donde se envían cajas, y es más grande si lleva más.',
+          focus: (_st, uiRef) => {
             uiRef.camTo(45, 35);
-            uiRef.flash(`Flota activa bajo ${METHOD_META[st.method].name} · Flete ${fmtMoney(m.curCost)}`);
+            uiRef.flash('El techo del camión dice la ruta y las cajas');
           }
         },
         {
           badge: '04',
-          name: 'Centros D1, D2 y D3 (Demanda)',
-          role: 'Bodegas receptoras con marquesina y pila trasera de stock coloreada según origen P1/P2.',
+          name: 'Centros D1, D2 y D3',
+          role: 'Reciben justo lo que piden. El color de la pila de atrás dice de qué planta llegó.',
           focus: (st, uiRef) => {
-            const m = solveAll(st);
+            const m = viewNet(st);
             uiRef.camTo(22, 34);
-            uiRef.flash(`Demandas: D1=${m.demands[0]}u · D2=${m.demands[1]}u · D3=${m.demands[2]}u`);
+            uiRef.flash(`Piden ${m.demands[0]}, ${m.demands[1]} y ${m.demands[2]} cajas`);
           }
         },
         {
           badge: '05',
-          name: 'Haces MODI y Racks (Rayos X)',
-          role: 'Destapa techos para ver racks y evalúa rutas vacías en rojo (Δ_ij < 0) o verde (Δ_ij ≥ 0).',
+          name: 'Interior con Rayos X',
+          role: 'Se ven los estantes por dentro. En exploración libre, un arco rojo marca una ruta vacía que bajaría el costo y uno verde la que lo subiría.',
           focus: (_st, uiRef) => {
             uiRef.camTo(45, 38);
             uiRef.setXR(true);
-            uiRef.flash('Rayos X: racks internos y evaluación de rutas vacías Δ_ij');
+            uiRef.flash('Estantes de las plantas y los centros');
           }
         },
       ],
@@ -1730,7 +1933,7 @@
     const extraContainer = document.getElementById('lab-extra');
     if (extraContainer) {
       extraContainer.addEventListener('click', (e) => {
-        if (!ui) return;
+        if (!ui || isGuided(ui.st)) return;
         const cBtn = e.target.closest('[data-cell]');
         if (cBtn) {
           const [ci, cj] = cBtn.dataset.cell.split('-').map(n => parseInt(n, 10));
@@ -1767,11 +1970,19 @@
     }
 
     /* ---------- 2) Configuración Rayos X + Etiquetas + mountFigure ---------- */
+    const guidedLabels = () => [
+      { at: [22, 23, 25], text: 'P1: 55 CAJAS', on: false },
+      { at: [22, 69, 25], text: 'P2: 45 CAJAS', on: false },
+      { at: [123, 18, 19], text: 'D1 PIDE 35', on: false },
+      { at: [123, 46, 19], text: 'D2 PIDE 35', on: false },
+      { at: [123, 74, 19], text: 'D3 PIDE 30', on: false },
+    ];
     const sceneWithXR = xrWrap(makeTransportScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: SCENE_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const m = solveAll(st);
         const isOpt = m.minDelta >= 0;
         const modiTag = isOpt
@@ -1786,6 +1997,7 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const m = solveAll(st);
         return [
           { at: [22, 23, 25], text: `PLANTA P1 (${m.supplies[0]}u)`, on: true },
@@ -1809,11 +2021,41 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const m = solveAll(st);
         return `${METHOD_META[st.method].name} · Costo ${fmtMoney(m.curCost)} · Óptimo ${fmtMoney(m.optCost)} · Mín Δ=${m.minDelta >= 0 ? '+' + m.minDelta : m.minDelta}`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const { step, last, reveal } = st.cy;
+          const small = true;
+          const v = reveal ? st : last && last.v;
+          if (step === 0) {
+            return [
+              { label: v ? `Con ${v.x11} a D1 y ${v.x12} a D2` : 'Tu plan', value: !v ? '—' : cabeAB(v.x11, v.x12) ? fmtMoney(costoDe(planAB(v.x11, v.x12))) : 'No se puede' },
+              { label: 'Hoy, en orden', value: '$1,315', small },
+            ];
+          }
+          if (step === 1) {
+            return [
+              { label: v ? `Con ${v.x22} cajas por P2→D2` : 'Tu plan', value: v ? fmtMoney(costoDe(plan2(v.x22))) : '—' },
+              { label: 'Hoy, con 35', value: '$1,205', small },
+            ];
+          }
+          if (step === 2) {
+            const r = v && VACIA[v.ruta];
+            return [
+              { label: v ? `Con ${v.mueve} cajas a ${r.nom}` : 'Tu plan', value: !v ? '—' : v.mueve <= r.max ? fmtMoney(costoDe(r.plan(v.mueve))) : 'No se puede' },
+              { label: 'Hoy, en orden', value: '$1,315', small },
+            ];
+          }
+          const c = v ? v.t11 : 14, x = mejor4(c).x;
+          return [
+            { label: `Mejor plan con ${tarifa(c)}`, value: fmtMoney(totalCostOf(x, [[c, 9, 17], TAR[1]])) },
+            { label: 'Cajas por P1→D1', value: c === 12 ? 'Empate' : `${x[0][0]}`, small },
+          ];
+        }
         const m = solveAll(st);
         const isOpt = m.gap === 0;
         return [
@@ -1896,12 +2138,15 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: se ven los estantes dentro de las plantas y los centros.';
       const m = solveAll(st);
       if (m.minDelta >= 0) {
         return `Rayos X activo: racks internos en plantas y centros, bus dual u=[${m.u.join(',')}] / v=[${m.v.join(',')}], y haces MODI en verde certificando Δ_ij ≥ 0 (óptimo ${fmtMoney(m.curCost)}).`;
       }
       return `Rayos X activo: racks internos y haces MODI en rutas vacías; el haz rojo en P${m.bestEnter.i + 1}→D${m.bestEnter.j + 1} indica Δ = −$${Math.abs(m.bestEnter.delta)}/u (ahorro pendiente de ${fmtMoney(m.gap)}).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.13, height: 0.76, side: 0.12 });
 
     if (window.__lab) window.__lab.sync();
   })();

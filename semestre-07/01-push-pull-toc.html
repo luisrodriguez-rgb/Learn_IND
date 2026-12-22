@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .toc-extra-head {
       display: flex;
@@ -131,6 +132,13 @@
         border-bottom: 1px solid var(--rule);
       }
     }
+    /* Ciclo guiado: las opciones de máquina caben en una fila y, en exploración libre,
+       los botones de vista bajan para no tapar las etiquetas */
+    .cy-control:has(.cy-seg) { flex: 2 1 0; }
+    .cy-seg button { padding: 7px 9px; font-size: 12.5px; }
+    @media (min-width: 601px) {
+      .lab-cycle.lab-free .cf-host .vset { top: auto !important; right: auto; left: 178px; bottom: 6px; }
+    }
   </style>
 </head>
 <body>
@@ -138,6 +146,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -196,12 +205,16 @@
 
     const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+    const { guided: isGuided, veiled: isVeiled } = LabCycle;
+
     /* ---------- Modelo Matemático Exacto TOC + Ley de Little ---------- */
     function computeLine(st) {
-      const r1 = clampVal(Math.round(Number(st.r1 != null ? st.r1 : 45)), 20, 60);
-      const r2 = 40;
-      const r3 = clampVal(Math.round(Number(st.r3 != null ? st.r3 : 20)), 10, 50);
-      const r4 = 42;
+      // En el paso guiado 3 el estudiante suma capacidad (st.plus) a una sola máquina (st.up)
+      const extra = i => (st.up === i ? st.plus || 0 : 0);
+      const r1 = clampVal(Math.round(Number(st.r1 != null ? st.r1 : 45)), 10, 60) + extra(0);
+      const r2 = 40 + extra(1);
+      const r3 = clampVal(Math.round(Number(st.r3 != null ? st.r3 : 20)), 10, 50) + extra(2);
+      const r4 = 42 + extra(3);
       const mode = st.mode === 'pull' ? 'pull' : 'push';
       const wipCap = clampVal(Math.round(Number(st.wip_cap != null ? st.wip_cap : 10)), 4, 40);
 
@@ -245,6 +258,7 @@
         bnId: bnSpec.id,
         bnName: bnSpec.name,
         bnCx: bnSpec.cx,
+        bufIdx: bnIdx, // máquina frente a la que se acumulan las piezas
         T0_min,
         W_crit,
         WIP,
@@ -252,6 +266,34 @@
         starved,
         CT_min,
         sats,
+      };
+    }
+
+    /* Ciclo guiado (shared/lab-cycle.js): lo que la escena puede mostrar.
+       Mientras no se resuelve el reto, la máquina que frena no se resalta y
+       las cifras son las de la última prueba (null = todavía no hay). */
+    const HORNO = 2;
+    const waiting = r1 => 2 * Math.max(0, r1 - 20); // paso 1: piezas delante del horno al cabo de 2 horas
+    function viewLine(st) {
+      const live = computeLine(st);
+      if (!isGuided(st)) return live;
+      const { step, last, reveal } = st.cy;
+      if (reveal) return { ...live, guided: true, WIP: step === 0 ? waiting(live.r1) : live.WIP, first: step === 0, bufIdx: step === 2 ? live.bnIdx : HORNO, bnCx: step === 2 ? live.bnCx : ST_SPECS[HORNO].cx };
+      const seen = last ? computeLine({ ...st, ...last.v }) : null;
+      const same = !!last && Object.keys(last.v).every(k => last.v[k] === st[k]);
+      return {
+        ...live,
+        guided: true,
+        veil: true,
+        first: step === 0,
+        bufIdx: HORNO,
+        bnCx: ST_SPECS[HORNO].cx,
+        TH: seen ? seen.TH : null,
+        CT_min: seen ? seen.CT_min : null,
+        WIP: step === 0 ? (last ? waiting(last.v.r1) : 0) : live.WIP,
+        seenWIP: seen ? seen.WIP : null,
+        starved: same && seen.starved,
+        sats: seen ? seen.sats : [0, 0, 0, 0],
       };
     }
 
@@ -361,13 +403,13 @@
       s += box(9.5, 25.2, 13.5, 12.5, 27.2, 24.5, M_STEEL, toneI, 0.85);
       s += box(9.5, 34.8, 13.5, 12.5, 36.8, 24.5, M_STEEL, toneI, 0.85);
       // Cabezal superior (z=23..26)
-      const headMat = isPull ? M_EMERALD : M_TOC;
+      const headMat = isPull ? M_EMERALD : m.guided ? M_STEEL : M_TOC;
       s += box(9.0, 24.8, 23.0, 13.0, 37.2, 26.0, headMat, toneI, 0.95);
       if (vis([0, 1, 0])) {
-        s += txY(11.0, 37.3, 24.0, isPull ? 'DBR' : 'PUSH', 2.0, '#fbf9f3', 800);
+        s += txY(11.0, 37.3, 24.0, m.guided ? '' : isPull ? 'DBR' : 'PUSH', 2.0, '#fbf9f3', 800);
       }
       if (vis([0, -1, 0])) {
-        s += txNegY(11.0, 24.7, 24.0, isPull ? 'DBR' : 'PUSH', 2.0, '#fbf9f3', 800);
+        s += txNegY(11.0, 24.7, 24.0, m.guided ? '' : isPull ? 'DBR' : 'PUSH', 2.0, '#fbf9f3', 800);
       }
       // Barra física de paso (baja/dosificada en PULL, levantada abierta en PUSH)
       const barZ0 = isPull ? 17.5 : 20.8;
@@ -388,7 +430,7 @@
       const x0 = spc.x0, x1 = spc.x1, cx = spc.cx;
       const y0 = 22, y1 = 40;
       const z0 = 4;
-      const isBN = idx === m.bnIdx;
+      const isBN = !m.veil && idx === m.bnIdx;
       const sat = m.sats[idx];
       const rate = m.rates[idx];
 
@@ -443,9 +485,9 @@
         // Frente (+y = 40): pantalla de tasa, saturación y rol
         if (vis([0, 1, 0])) {
           det += shape([[x0 + 2.2, y1 + 0.14, 17], [x1 - 2.2, y1 + 0.14, 17], [x1 - 2.2, y1 + 0.14, 27.5], [x0 + 2.2, y1 + 0.14, 27.5]], '#1d2a26', 0.95);
-          det += txY(cx, y1 + 0.28, 24.4, `${spc.id} ${spc.short.toUpperCase()}`, 2.25, isBN ? '#ff9e8a' : '#fbf7ea', 800);
-          det += txY(cx, y1 + 0.28, 21.0, `${rate} u/h`, 2.35, '#8af0ae', 800);
-          det += txY(cx, y1 + 0.28, 18.0, `ρ=${(sat * 100).toFixed(0)}%`, 2.0, isBN ? '#f4b829' : '#cfe9f0', 700);
+          det += txY(cx, y1 + 0.28, 24.4, m.guided ? spc.short.toUpperCase() : `${spc.id} ${spc.short.toUpperCase()}`, 2.25, isBN ? '#ff9e8a' : '#fbf7ea', 800);
+          det += txY(cx, y1 + 0.28, 21.0, m.guided ? `${rate} por h` : `${rate} u/h`, 2.35, '#8af0ae', 800);
+          det += txY(cx, y1 + 0.28, 18.0, !m.guided ? `ρ=${(sat * 100).toFixed(0)}%` : m.TH == null ? '' : `USO ${(sat * 100).toFixed(0)}%`, 2.0, isBN ? '#f4b829' : '#cfe9f0', 700);
 
           // Visor propio por estación en zona media (z=10..15.5)
           if (idx === 1) {
@@ -478,7 +520,7 @@
         }
         // Techo (+z): identificación superior libre de chimeneas/torretas
         if (vis([0, 0, 1])) {
-          det += txTop(cx, 37.6, zTop + 0.2, isBN ? `TOC ${spc.id}` : spc.id, 2.0, isBN ? '#fbf9f3' : INK, 800);
+          det += txTop(cx, 37.6, zTop + 0.2, m.guided ? '' : isBN ? `TOC ${spc.id}` : spc.id, 2.0, isBN ? '#fbf9f3' : INK, 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -553,8 +595,8 @@
       s += box(x0, 27.0, 12.6, x1, 35.0, 13.5, DARK, toneI, 0.75);
 
       // Tope / barrera física inter-etapa
-      const upstreamOfBN = bridgeIdx < m.bnIdx;
-      const rightBeforeBN = bridgeIdx === m.bnIdx - 1;
+      const upstreamOfBN = !m.veil && bridgeIdx < m.bnIdx;
+      const rightBeforeBN = !m.veil && bridgeIdx === m.bnIdx - 1;
       const gateCol = (m.mode === 'push' && rightBeforeBN) ? M_TOC : (m.mode === 'pull' ? M_EMERALD : M_BRASS);
       s += box(midX - 0.8, 25.4, 13.5, midX + 0.8, 36.6, 16.4, gateCol, toneI, 0.75);
 
@@ -588,7 +630,7 @@
 
     // 5. Buffer Bay Frontal + Montaña WIP (PUSH) o Pórtico Kanban (PULL) (y=43..61)
     function renderWipBufferZone(st, m, k) {
-      const bufCx = bufferCenterFor(m.bnIdx);
+      const bufCx = bufferCenterFor(m.bufIdx);
       const x0 = bufCx - 12, x1 = bufCx + 12;
       const y0 = 44, y1 = 60;
       const isPull = m.mode === 'pull';
@@ -596,7 +638,7 @@
       const subParts = [];
 
       // Plataforma de piso del buffer (z=4..5.4)
-      const padMat = isPull ? M_EMERALD : M_TOC;
+      const padMat = isPull ? M_EMERALD : m.guided ? M_STEEL : M_TOC;
       subParts.push({
         box: [[x0, y0, 4], [x1, y1, 5.4]],
         svg: act('buffer', box(x0, y0, 4, x1, y1, 5.4, padMat, toneI, 0.95))
@@ -639,6 +681,7 @@
         const bz0 = 5.55 + layer * (boxH + 0.15);
         const bMat = isPull
           ? (m.starved ? M_AMBER : M_KANBAN)
+          : m.guided ? M_KRAFT
           : (layer >= 3 ? M_TOC : (layer >= 1 ? M_AMBER : M_KRAFT));
 
         subParts.push({
@@ -662,10 +705,10 @@
         });
         let beamSvg = box(x0 - 0.5, pY0 - 0.2, 22, x1 + 0.5, pY1 + 0.2, 26.2, m.starved ? M_AMBER : M_EMERALD, toneI, 0.95);
         if (vis([0, 1, 0])) {
-          beamSvg += txY(bufCx, pY1 + 0.35, 23.5, `KANBAN ≤ ${m.wipCap}u`, 2.25, '#fbf9f3', 800);
+          beamSvg += txY(bufCx, pY1 + 0.35, 23.5, m.guided ? `TOPE: ${m.wipCap} PIEZAS` : `KANBAN ≤ ${m.wipCap}u`, 2.25, '#fbf9f3', 800);
         }
         if (vis([0, -1, 0])) {
-          beamSvg += txNegY(bufCx, pY0 - 0.35, 23.5, `WIP=${m.WIP}u`, 2.25, '#fbf9f3', 800);
+          beamSvg += txNegY(bufCx, pY0 - 0.35, 23.5, m.guided ? `TOPE: ${m.wipCap}` : `WIP=${m.WIP}u`, 2.25, '#fbf9f3', 800);
         }
         subParts.push({
           box: [[x0 - 0.5, pY0 - 0.2, 22], [x1 + 0.5, pY1 + 0.2, 26.2]],
@@ -673,12 +716,12 @@
         });
       } else {
         // Letrero bajo frontal de desborde PUSH en y=60.2..62.0 (z=4..10.5)
-        let warnSvg = box(x0 + 2, 60.2, 4, x1 - 2, 62.0, 9.6, M_TOC, toneI, 0.9);
+        let warnSvg = box(x0 + 2, 60.2, 4, x1 - 2, 62.0, 9.6, m.guided ? DARK : M_TOC, toneI, 0.9);
         if (vis([0, 1, 0])) {
-          warnSvg += txY(bufCx, 62.15, 6.2, `PUSH WIP: ${m.WIP} u`, 2.25, '#fbf9f3', 800);
+          warnSvg += txY(bufCx, 62.15, 6.2, m.guided ? `EN ESPERA: ${m.WIP}` : `PUSH WIP: ${m.WIP} u`, 2.25, '#fbf9f3', 800);
         }
         if (vis([0, -1, 0])) {
-          warnSvg += txNegY(bufCx, 60.05, 6.2, `WIP: ${m.WIP} u`, 2.25, '#fbf9f3', 800);
+          warnSvg += txNegY(bufCx, 60.05, 6.2, m.guided ? `EN ESPERA: ${m.WIP}` : `WIP: ${m.WIP} u`, 2.25, '#fbf9f3', 800);
         }
         subParts.push({
           box: [[x0 + 2, 60.2, 4], [x1 - 2, 62.0, 9.6]],
@@ -763,13 +806,13 @@
       let s = '';
       s += box(134, 25, 4, 141, 37, 11.8, DARK, tone, 0.9);
       s += box(134, 25.5, 11.8, 141, 36.5, 13.0, M_STEEL, toneI, 0.85);
-      const nOut = clampVal(Math.round(m.TH / 8), 1, 5);
+      const nOut = clampVal(Math.round((m.TH || 0) / 8), m.TH == null ? 0 : 1, 5);
       for (let oi = 0; oi < nOut; oi++) {
         const oz = 13.0 + oi * 2.2;
         s += box(135.2, 28.5, oz, 139.8, 33.5, oz + 2.0, M_EMERALD, toneI, 0.7);
       }
       if (vis([0, 1, 0])) {
-        s += txY(137.5, 37.2, 8.2, `TH ${m.TH.toFixed(0)}`, 2.2, '#8af0ae', 800);
+        s += txY(137.5, 37.2, 8.2, m.guided ? 'SALE' : `TH ${m.TH.toFixed(0)}`, 2.2, '#8af0ae', 800);
       }
       if (vis([1, 0, 0])) {
         s += tx(141.2, 31, 8.2, 'OUT', 2.2, '#fbf7ea', 800);
@@ -786,6 +829,7 @@
       const renderVectorBus = () => {
         let ins = '';
         // Barra TH (x=17..48)
+        if (m.guided) return ins;
         const thLen = clampVal((m.TH / 40) * 28, 3, 28);
         ins += box(17, 64.4, 5.2, 17 + thLen, 67.2, 7.6, M_KANBAN, toneI, 0.7);
         // Barra CT (x=54..88)
@@ -802,6 +846,17 @@
 
       const renderExterior = (alpha) => {
         let det = '';
+        if (m.guided) {
+          // En los pasos guiados el riel muestra las cifras de la última prueba, sin la relación entre ellas
+          const parts = m.TH == null ? ['SIN PRUEBAS TODAVÍA'] : [`SALEN ${m.TH.toFixed(0)} POR HORA`, m.first ? `ESPERAN ${m.WIP}` : `HAY ${m.veil ? m.seenWIP : m.WIP} EN LA LÍNEA`];
+          const put = (yy, fn, sgn) => {
+            det += shape([[16, yy, 4.6], [132, yy, 4.6], [132, yy, 8.2], [16, yy, 8.2]], '#1d2a26', 0.85);
+            parts.forEach((t, i) => { det += fn(parts.length > 1 ? 74 + sgn * (i ? 30 : -30) : 74, yy + sgn * 0.14, 5.6, t, 2.35, i ? '#f4b829' : '#8af0ae', 800); });
+          };
+          if (vis([0, 1, 0])) put(y1 + 0.14, txY, 1);
+          if (vis([0, -1, 0])) put(y0 - 0.14, txNegY, -1);
+          return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
+        }
         if (vis([0, 1, 0])) {
           det += shape([[16, y1 + 0.14, 4.6], [132, y1 + 0.14, 4.6], [132, y1 + 0.14, 8.2], [16, y1 + 0.14, 8.2]], '#1d2a26', 0.85);
           det += txY(34, y1 + 0.28, 5.6, `TH = ${m.TH.toFixed(1)} u/h`, 2.25, '#8af0ae', 800);
@@ -835,8 +890,8 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeLineScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const m = computeLine(st);
-      const bufCx = bufferCenterFor(m.bnIdx);
+      const m = viewLine(st);
+      const bufCx = bufferCenterFor(m.bufIdx);
       const bufH = 5.6 + Math.ceil(m.WIP / 12) * 3.85;
 
       let s = '';
@@ -909,7 +964,7 @@
       });
 
       // Desvío desde la banda hacia el Buffer frontal (y=37..43)
-      parts.push(renderBufferChute(m.bnIdx, m));
+      parts.push(renderBufferChute(m.bufIdx, m));
 
       // Buffer WIP frontal + Montaña de cajas / Pórtico Kanban (y=44..62)
       parts.push({
@@ -1146,6 +1201,89 @@
       `;
     }
 
+    /* ---------- Gráficas y textos de los pasos guiados ---------- */
+    const pz = v => (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1)).toString();
+    const money = v => '$' + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const ST_LOW = ['corte', 'mecanizado', 'el horno', 'empaque'];
+    const range = (a, b, s) => Array.from({ length: Math.round((b - a) / s) + 1 }, (_, i) => a + i * s);
+    const HORNO_COST = 500; // por cada pieza por hora de capacidad añadida
+
+    const s1 = r1 => { const o = Math.min(r1, 20); return { out: 2 * o, wait: waiting(r1) }; };
+    const s1Line = r1 => `En 2 horas entraron ${2 * r1} piezas y salieron <strong>${s1(r1).out}</strong>. ${s1(r1).wait ? `Las otras <strong>${s1(r1).wait}</strong> esperan delante del horno.` : 'Ninguna se quedó esperando.'}`;
+    const s2Line = m => `Con ${m.WIP} piezas en la línea salen <strong>${pz(m.TH)} por hora</strong> y cada una tarda <strong>${pz(m.CT_min)} minutos</strong> en salir.`;
+    const s3Gain = (up, plus) => computeLine({ r1: 45, r3: 20, mode: 'pull', wip_cap: 16, up, plus }).TH - 20;
+    const s3Line = (up, plus) => {
+      const g = s3Gain(up, plus);
+      return `Pagaste ${money(plus * HORNO_COST)} por ${plus} piezas más por hora en ${ST_LOW[up]}. La línea ganó <strong>${g ? `${g} por hora` : 'cero'}</strong>${g === plus ? '.' : `: hay capacidad para <strong>${plus - g}</strong> que no se usa.`}`;
+    };
+    const s4Cost = r3 => (r3 - 20) * HORNO_COST;
+    const s4Line = m => `Salen <strong>${pz(m.TH)} por hora</strong>, cada pieza tarda <strong>${pz(m.CT_min)} minutos</strong> y la mejora del horno cuesta ${money(s4Cost(m.r3))}.`;
+
+    function buildStepChart(st) {
+      const { step, trials, reveal } = st.cy;
+      const tried = trials.filter((t, i) => trials.findIndex(o => JSON.stringify(o.v) === JSON.stringify(t.v)) === i);
+      const GREEN = '#24573e', RED = '#c0392b', BLUE = '#1d4f91';
+      const now = computeLine(st);
+      if (step === 0) {
+        const xs = (reveal ? [st.r1] : tried.map(t => t.v.r1));
+        return LabCycle.chart({
+          title: 'Qué pasó con las piezas que entraron en 2 horas',
+          label: `Piezas que salieron y que quedaron en espera. ${xs.map(x => `Entrada ${x}: salieron ${s1(x).out}, esperan ${s1(x).wait}`).join('; ')}`,
+          x: { min: 10, max: 60, ticks: [10, 20, 30, 40, 50, 60], label: LabCycle.narrow() ? 'entran/h' : 'entran por hora' },
+          y: { min: 0, max: 100, ticks: [0, 25, 50, 75, 100] },
+          legend: [{ name: 'Salieron', color: GREEN }, { name: 'Esperan', color: RED }],
+          series: reveal ? [
+            { color: GREEN, points: range(10, 60, 1).map(x => [x, s1(x).out]) },
+            { color: RED, points: range(10, 60, 1).map(x => [x, s1(x).wait]) },
+          ] : [],
+          dots: xs.flatMap(x => [{ x, y: s1(x).out, color: GREEN, strong: reveal }, { x, y: s1(x).wait, color: RED, strong: reveal }]),
+        });
+      }
+      if (step === 1) {
+        const at = w => computeLine({ ...st, wip_cap: w });
+        const xs = reveal ? [st.wip_cap] : tried.map(t => t.v.wip_cap);
+        return LabCycle.chart({
+          title: 'Producción y tiempo de salida según el tope',
+          label: xs.map(w => `Tope ${w}: ${pz(at(w).TH)} por hora, ${pz(at(w).CT_min)} minutos`).join('; ') || 'Sin pruebas todavía',
+          x: { min: 4, max: 40, ticks: [4, 10, 20, 30, 40], label: LabCycle.narrow() ? 'tope' : 'tope de piezas' },
+          y: { min: 0, max: 80, ticks: [0, 20, 40, 60, 80] },
+          legend: [{ name: 'Salen por hora', color: GREEN }, { name: 'Minutos', color: BLUE }],
+          hline: reveal ? [{ at: 20, color: '#857d6e', text: 'máximo 20 minutos' }] : [],
+          series: reveal ? [
+            { color: GREEN, points: range(4, 40, 1).map(w => [w, at(w).TH]) },
+            { color: BLUE, points: range(4, 40, 1).map(w => [w, at(w).CT_min]) },
+          ] : [],
+          dots: xs.flatMap(w => [{ x: w, y: at(w).TH, color: GREEN, strong: reveal }, { x: w, y: at(w).CT_min, color: BLUE, strong: reveal }]),
+        });
+      }
+      if (step === 2) {
+        const shown = reveal ? [{ v: { up: st.up, plus: st.plus } }] : tried;
+        return LabCycle.chart({
+          title: 'Piezas por hora que ganó la línea',
+          label: shown.map(t => `${ST_SPECS[t.v.up].name} más ${t.v.plus}: gana ${s3Gain(t.v.up, t.v.plus)}`).join('; ') || 'Sin pruebas todavía',
+          x: { min: 0, max: 42, ticks: [0, 10, 20, 30, 40], label: LabCycle.narrow() ? 'añadido/h' : 'capacidad añadida por hora' },
+          y: { min: 0, max: 40, ticks: [0, 10, 20, 30, 40] },
+          legend: reveal ? [{ name: 'Horno', color: RED }, { name: 'Las otras', color: '#7b8794' }] : [{ name: 'Tus pruebas', color: '#231e16' }],
+          series: reveal ? [
+            { color: '#7b8794', points: range(0, 40, 5).map(p => [p, s3Gain(0, p)]) },
+            { color: RED, points: range(0, 40, 5).map(p => [p, s3Gain(HORNO, p)]) },
+          ] : [],
+          dots: shown.map(t => ({ x: t.v.plus, y: s3Gain(t.v.up, t.v.plus), color: reveal ? (t.v.up === HORNO ? RED : '#7b8794') : '#231e16', strong: reveal, text: ST_SPECS[t.v.up].name })),
+        });
+      }
+      const pts = reveal ? [now] : tried.map(t => computeLine({ ...st, ...t.v }));
+      return LabCycle.chart({
+        title: 'Minutos que tarda cada pieza en salir',
+        label: pts.map(m => `${m.WIP} piezas y horno a ${m.r3}: ${pz(m.CT_min)} minutos`).join('; ') || 'Sin pruebas todavía',
+        x: { min: 4, max: 40, ticks: [4, 10, 20, 30, 40], label: LabCycle.narrow() ? 'tope' : 'tope de piezas' },
+        y: { min: 0, max: 80, ticks: [0, 20, 40, 60, 80] },
+        legend: [{ name: reveal ? `Horno a ${st.r3} por hora` : 'Tus pruebas', color: BLUE }],
+        hline: [{ at: 18, color: '#24573e', text: 'pide el cliente: 18' }],
+        series: reveal ? [{ color: BLUE, points: range(4, 40, 1).map(w => [w, computeLine({ ...st, wip_cap: w }).CT_min]) }] : [],
+        dots: pts.map(m => ({ x: m.WIP, y: m.CT_min, color: BLUE, strong: reveal, text: `${pz(m.TH)}/h` })),
+      });
+    }
+
     /* ---------- Estado inicial ---------- */
     const initState = {
       pal: 'tomato',
@@ -1167,8 +1305,8 @@
       semester: 'Semestre 7 · Producción y Lean',
       stepLabel: 'Pieza 1 de 3',
       title: 'Push vs. Pull, Cuellos de Botella (TOC) y Ley de Little',
-      subtitle: 'Compara empujar inventario contra limitar WIP con Kanban/DBR y comprueba cómo WIP = TH × CT gobierna el Lead Time.',
-      intuition: 'Ninguna planta produce más rápido que su cuello de botella. Empujar piezas por encima de su ritmo no sube el Throughput ni una unidad: solo crea montañas de inventario WIP y multiplica el Lead Time. Por eso PULL usa DBR (Drum–Buffer–Rope / Tambor–Amortiguador–Cuerda) para atar la entrada al ritmo real del cuello.',
+      subtitle: 'Decide cuántas piezas dejar entrar y qué máquina mejorar para que una línea entregue más y más rápido.',
+      cycle: true,
       prev: { label: 'Pieza 12 · Muestreo y Curva OC', href: '../semestre-06/03-muestreo-curva-oc.html' },
       next: { label: 'Pieza 14 · Balanceo y Takt Time', href: '02-balanceo-takt.html' },
       getUI: () => ui,
@@ -1199,119 +1337,188 @@
         }
       ],
 
+      freeSetup: st => {
+        Object.assign(st, { mode: 'push', r1: 45, r3: 20, wip_cap: 10, pulse: null, up: null, plus: 0 });
+      },
+
       lessons: [
         {
-          id: 'l1_push_empujar',
-          title: 'Empujar más no sube el Throughput',
-          summary: 'Acelerar una estación no-cuello en modo PUSH solo infla la montaña de WIP.',
-          body: `
-            <p>Tu línea arranca en modo <strong>PUSH</strong> con <code>E1 = 45 u/h</code>, <code>E2 = 40 u/h</code>, <code>E3 = 20 u/h</code> y <code>E4 = 42 u/h</code>. El ritmo máximo de toda la planta es el del cuello <code>E3</code> (<code>TH = 20.0 u/h</code>), generando <code>WIP = 47 u</code> y <code>CT = 141.0 min</code>.</p>
-            <p>Si aceleras la entrada <code>E1</code> todavía más, las piezas extras se estancan delante de <code>E3</code> sin producir ni una unidad adicional por hora.</p>
-          `,
-          buttonLabel: 'Cargar línea PUSH base (r₁=45, r₃=20)',
-          apply: (st) => {
-            st.mode = 'push';
-            st.r1 = 45;
-            st.r3 = 20;
-            st.wip_cap = 10;
-            st.pulse = null;
+          id: 'c13_mas_piezas',
+          title: '¿Meter más piezas produce más?',
+          story: '<p>Cada pieza pasa por cuatro máquinas en fila: corte, mecanizado, horno y empaque. Cada una tiene un máximo por hora. Hoy corte manda <strong>30 piezas por hora</strong> y el jefe quiere mandar más.</p>',
+          setup: st => Object.assign(st, { mode: 'push', r1: 30, r3: 20, wip_cap: 10, pulse: null, up: null, plus: 0 }),
+          data: [['Mecanizado', 'hasta 40 por hora'], ['Horno', 'hasta 20'], ['Empaque', 'hasta 42']],
+          control: { key: 'r1', label: 'Piezas que manda corte por hora', min: 10, max: 60, step: 2, format: v => `${v}` },
+          predict: {
+            q: 'Si corte pasa de mandar 30 a mandar 45 piezas por hora, ¿cuántas más saldrán terminadas por hora?',
+            options: ['15 más', 'Unas 5 más', 'Ninguna más'],
+            actual: 'Ninguna más. Desde 20 piezas por hora en la entrada, la salida se queda en 20.',
           },
-          challengeTitle: 'Reto 1 · Empuja más arriba de E3',
-          challengeText: 'En modo <strong>PUSH</strong> (manteniendo <code>E3 = 20 u/h</code>), sube la entrada <code>r₁ ≥ 55 u/h</code> y comprueba que <code>TH</code> permanece en <strong><code>20.0 u/h</code></strong> mientras <code>WIP</code> y <code>CT</code> empeoran.',
-          check: st => {
-            const m = computeLine(st);
-            return m.mode === 'push' && m.r1 >= 55 && Math.abs(m.TH - 20) < 0.05;
+          goal: 'Haz que la línea entregue todo lo que puede, sin dejar más de 8 piezas en espera al cabo de 2 horas.',
+          trial: {
+            label: 'Trabajar 2 horas',
+            max: 4,
+            out: 'Compara cuántas entran con cuántas salen en cada prueba.',
+            start: 'Elige cuántas piezas manda corte y mira qué pasa en 2 horas de trabajo.',
+            run: st => ({ hit: st.r1 >= 20 && s1(st.r1).wait <= 8 }),
+            ok: t => t.hit,
+            text: t => `${s1Line(t.x)} ${t.x < 20 ? 'La línea todavía puede entregar más.' : 'Son demasiadas piezas en espera.'}`,
+            live: st => s1Line(st.r1),
+            after: (st, uiRef) => triggerFlowPulse(st, uiRef),
           },
-          feedback: st => {
-            const m = computeLine(st);
-            return `Modo: ${m.mode.toUpperCase()} (req. PUSH) · r₁ = ${m.r1} u/h (≥55) · TH = ${m.TH.toFixed(1)} u/h · WIP = ${m.WIP} u · CT = ${m.CT_min.toFixed(1)} min`;
-          }
+          explain: {
+            q: '¿Por qué la salida no pasa de 20 por hora?',
+            options: [
+              { t: 'Todas pasan por el horno, que hace 20', ok: true },
+              { t: 'Corte se cansa al mandar tantas piezas', why: 'Corte sí manda todas las que pediste. Mira dónde se quedan esperando las que no salen.' },
+              { t: 'Empaque es la última y no alcanza', why: 'Empaque puede con 42 por hora y solo le llegan 20. Mira qué máquina tiene piezas esperando delante.' },
+            ],
+            concept: '<p>La máquina más lenta de la fila se llama <strong>cuello de botella</strong> y fija la salida de toda la línea:</p><p class="cy-formula">Salida máxima = min(r₁, r₂, r₃, r₄)</p><p>Cada r es lo que una máquina puede hacer por hora. Aquí el mínimo es 20, el del horno. Lo que entra por encima de ese ritmo solo espera.</p>',
+          },
+          apply: [
+            { q: 'Una lavandería lava 50 kg por hora, seca 30 y plancha 45. Entran 40 kg por hora durante 3 horas. ¿Cuántos kg quedan esperando la secadora?', unit: 'kg', answer: 30, tol: 0.6, hint: 'Resta lo que seca de lo que llega en una hora y multiplica por las horas.', solution: '(40 − 30) · 3 = 30 kg.' },
+            { q: 'En una cocina se preparan 36 platos por hora, se hornean 24 y se sirven 60. Entran pedidos de 36 platos por hora durante 2 horas. ¿Cuántos quedan esperando el horno?', unit: 'platos', answer: 24, tol: 0.5, hint: 'Resta lo que hornea de lo que llega en una hora y multiplica por las horas.', solution: '(36 − 24) · 2 = 24 platos.' },
+            { q: 'Una oficina recibe 25 solicitudes por hora. Registro puede con 40, revisión con 15 y firma con 30. ¿Cuántas salen firmadas por hora?', unit: 'solicitudes', answer: 15, tol: 0.3, hint: 'Busca el paso que menos puede hacer por hora.', solution: 'min(25, 40, 15, 30) = 15 solicitudes por hora.' },
+          ],
         },
         {
-          id: 'l2_pull_kanban',
-          title: 'Cambiar a PULL (misma salida, Lead Time derrumbado)',
-          summary: 'Limitar el WIP con Kanban y Cuerda DBR conserva TH = 20 u/h y corta CT a 30 min.',
-          body: `
-            <p>En lugar de empujar a ciegas, el sistema <strong>PULL (Kanban / Drum–Buffer–Rope)</strong> ata la compuerta de entrada <code>E1</code> al ritmo del cuello mediante una cuerda física de retorno.</p>
-            <p>Mientras mantengas <code>WIP_cap ≥ W_crit</code> (aquí <code>W_crit = 6 u</code>), el cuello nunca se queda sin material y el <strong>Throughput sigue intacto en 20.0 u/h</strong>, pero el Lead Time cae drásticamente.</p>
-          `,
-          buttonLabel: 'Preparar escenario (PUSH, r₁=45, r₃=20, WIP_cap=22)',
-          apply: (st) => {
-            st.mode = 'push';
-            st.r1 = 45;
-            st.r3 = 20;
-            st.wip_cap = 22;
-            st.pulse = null;
+          id: 'c13_tope_de_piezas',
+          title: '¿Cuántas piezas dejar dentro?',
+          story: '<p>Ahora el horno hace <strong>30 por hora</strong> y la línea tiene un tope: corte solo mete una pieza cuando otra sale. Las máquinas no van perfectamente parejas. Hoy el tope es de 36 piezas y cada una tarda más de una hora en salir.</p>',
+          setup: st => Object.assign(st, { mode: 'pull', r1: 45, r3: 30, wip_cap: 36, pulse: null, up: null, plus: 0 }),
+          data: [['Horno, la más lenta', '30 por hora'], ['Tope actual', '36 piezas'], ['Meta de salida', '20 minutos']],
+          control: { key: 'wip_cap', label: 'Tope de piezas dentro de la línea', min: 4, max: 40, step: 1, format: v => `${v} piezas` },
+          predict: {
+            q: 'Si bajan el tope de 36 a 18 piezas, ¿qué pasará con las piezas que salen por hora?',
+            options: ['Bajarán a la mitad', 'Bajarán un poco', 'Seguirán igual'],
+            actual: 'Siguen igual, 30 por hora. Lo que baja a la mitad es el tiempo: de 72 a 36 minutos.',
           },
-          challengeTitle: 'Reto 2 · Activa PULL sin hambrear el cuello',
-          challengeText: 'Cambia a <strong>Modo PULL</strong> y fija <code>WIP_cap ≤ 12 u</code> (manteniendo <code>WIP_cap ≥ W_crit</code>) para lograr <strong><code>TH ≥ 20.0 u/h</code></strong> y <strong><code>CT ≤ 40.0 min</code></strong>.',
-          check: st => {
-            const m = computeLine(st);
-            return m.mode === 'pull' && m.wipCap <= 12 && !m.starved && m.TH >= 20 - 1e-6 && m.CT_min <= 40.0 + 1e-6;
+          goal: 'Logra que cada pieza salga en 20 minutos o menos sin perder producción: deben seguir saliendo 30 por hora.',
+          trial: {
+            label: 'Probar este tope',
+            max: 5,
+            out: 'Busca entre el tope que perdió producción y el que tardó demasiado.',
+            start: 'Elige un tope y pruébalo para ver cuántas salen y cuánto tardan.',
+            run: st => { const m = computeLine(st); return { slow: m.CT_min > 20 + 1e-6, starved: m.starved, hit: !m.starved && m.CT_min <= 20 + 1e-6 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${s2Line(computeLine({ ...st, ...t.v }))} ${t.starved ? 'Faltan piezas: a ratos el horno se queda sin trabajo.' : 'Tardan más de lo pedido.'}`,
+            live: st => s2Line(computeLine(st)),
+            after: (st, uiRef) => triggerFlowPulse(st, uiRef),
           },
-          feedback: st => {
-            const m = computeLine(st);
-            return `Modo: ${m.mode.toUpperCase()} · WIP = ${m.WIP} u (req. ${m.W_crit}..12) · TH = ${m.TH.toFixed(1)} u/h (≥20) · CT = ${m.CT_min.toFixed(1)} min (≤40)`;
-          }
+          explain: {
+            q: 'Con un tope de 10 o de 40 salen las mismas piezas por hora. ¿Qué hacen las 30 de más?',
+            options: [
+              { t: 'Ayudan a que el horno trabaje más rápido', why: 'El horno hace 30 por hora con cualquiera de los dos topes. Mira la línea verde a la derecha.' },
+              { t: 'Hacen fila y alargan el tiempo de salida', ok: true },
+              { t: 'Evitan que las otras máquinas se detengan', why: 'Las otras máquinas son más rápidas que el horno y se detienen de todos modos. Mira qué hace la línea azul al subir el tope.' },
+            ],
+            concept: '<p>Limitar las piezas dentro de la línea se llama trabajar en <strong>pull</strong>; las tarjetas que marcan ese tope se llaman <strong>kanban</strong>. El tope mínimo que mantiene ocupado al cuello es:</p><p class="cy-formula">W = r · T₀ + reserva</p><p>r es el ritmo del cuello y T₀ el tiempo que tarda una pieza sola, sin esperar. Aquí: 30 por hora · 6.3 min = 3.1 piezas, más 3 de reserva para las irregularidades. Se redondea a 7.</p>',
+          },
+          apply: [
+            { q: 'El paso más lento de un taller hace 30 piezas por hora. Una pieza sola recorre el taller en 10 minutos. Quieren 3 de reserva. ¿Cuál es el tope mínimo?', unit: 'piezas', answer: 8, tol: 0.16, hint: 'Pasa los 10 minutos a horas, multiplica por el ritmo y suma la reserva.', solution: '30 · (10 / 60) + 3 = 5 + 3 = 8 piezas.' },
+            { q: 'El paso más lento de una imprenta hace 40 libros por hora. Un libro solo recorre la imprenta en 15 minutos. Quieren 4 de reserva. ¿Cuál es el tope mínimo?', unit: 'libros', answer: 14, tol: 0.28, hint: 'Pasa los 15 minutos a horas, multiplica por el ritmo y suma la reserva.', solution: '40 · (15 / 60) + 4 = 10 + 4 = 14 libros.' },
+            { q: 'El paso más lento de un laboratorio hace 24 análisis por hora. Una muestra sola lo recorre en 20 minutos. Quieren 2 de reserva. ¿Cuál es el tope mínimo?', unit: 'muestras', answer: 10, tol: 0.2, hint: 'Pasa los 20 minutos a horas, multiplica por el ritmo y suma la reserva.', solution: '24 · (20 / 60) + 2 = 8 + 2 = 10 muestras.' },
+          ],
         },
         {
-          id: 'l3_elevar_toc',
-          title: 'Explotar y elevar el cuello (TOC)',
-          summary: 'Una hora ganada en el cuello es una hora ganada para toda la planta.',
-          body: `
-            <p>Según la <strong>Teoría de Restricciones (TOC)</strong>, tras proteger el cuello (pasos 1–3), el cuarto paso es <strong>elevar la capacidad del cuello</strong>.</p>
-            <p>Activa <strong>Rayos X</strong> para inspeccionar las barras internas de saturación <code>ρ_i</code> y la cuerda DBR, y eleva <code>E3</code>: verás subir <code>TH</code> de inmediato (hasta que otra máquina, <code>E2 = 40 u/h</code>, se vuelva la nueva restricción).</p>
-          `,
-          buttonLabel: 'Cargar PULL base (r₃ = 20 u/h)',
-          apply: (st, uiRef) => {
-            st.mode = 'pull';
-            st.r1 = 45;
-            st.r3 = 20;
-            st.wip_cap = 10;
-            st.pulse = null;
-            if (uiRef) uiRef.setXR(false, true);
+          id: 'c13_que_mejorar',
+          title: '¿Qué máquina conviene mejorar?',
+          story: '<p>Hay dinero para mejorar <strong>una sola máquina</strong>. Cada pieza por hora de capacidad extra cuesta $500, sin importar en cuál la pongas. Hoy la línea entrega 20 por hora.</p>',
+          setup: st => Object.assign(st, { mode: 'pull', r1: 45, r3: 20, wip_cap: 16, pulse: null, up: 0, plus: 10 }),
+          data: [['Corte', '45 por hora'], ['Mecanizado', '40'], ['Horno', '20'], ['Empaque', '42']],
+          control: [
+            { key: 'up', label: 'Máquina que mejoras', choices: [[0, 'Corte'], [1, 'Mecanizado'], [2, 'Horno'], [3, 'Empaque']] },
+            { key: 'plus', label: 'Aumento', min: 5, max: 40, step: 5, format: v => `+${v} por hora` },
+          ],
+          predict: {
+            q: 'Si el horno pasa de 20 a 50 piezas por hora, ¿cuántas más entregará la línea por hora?',
+            options: ['30 más', '20 más', 'Ninguna más'],
+            actual: '20 más. La línea llega a 40 por hora, aunque el horno pueda con 50.',
           },
-          challengeTitle: 'Reto 3 · Rayos X + Eleva E3',
-          challengeText: 'Activa <strong>Rayos X</strong> y eleva la capacidad de <code>E3 Horno</code> a <strong><code>r₃ ≥ 30 u/h</code></strong> para llevar el Throughput de la línea a <strong><code>TH ≥ 30.0 u/h</code></strong>.',
-          check: st => {
-            const m = computeLine(st);
-            return (st.xr || 0) >= 0.6 && m.r3 >= 30 && m.TH >= 30 - 1e-6;
+          goal: 'Gana al menos 15 piezas por hora sin pagar capacidad que se quede sin usar.',
+          trial: {
+            label: 'Probar la mejora',
+            max: 4,
+            out: 'Compara la capacidad de cada máquina con lo que entrega la línea.',
+            start: 'Elige la máquina y cuánta capacidad añadir. Luego pruébalo.',
+            run: st => { const g = s3Gain(st.up, st.plus); return { gain: g, hit: g >= 15 && g === st.plus }; },
+            ok: t => t.hit,
+            text: t => `${s3Line(t.v.up, t.v.plus)}${t.gain === t.v.plus ? ' Falta para llegar a 15.' : ''}`,
+            live: st => s3Line(st.up, st.plus),
+            after: (st, uiRef) => triggerFlowPulse(st, uiRef),
           },
-          feedback: st => {
-            const m = computeLine(st);
-            return `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Inactivo (actívalo)'} · r₃ = ${m.r3} u/h (≥30) · TH = ${m.TH.toFixed(1)} u/h (meta ≥30)`;
-          }
+          explain: {
+            q: 'Si al horno le añades más de 20 por hora, la línea deja de ganar. ¿Por qué? Pruébalo con el control.',
+            options: [
+              { t: 'El horno no puede crecer tanto de una vez', why: 'El horno sí alcanza esa capacidad: su letrero lo muestra. Mira cuál es ahora la máquina más lenta.' },
+              { t: 'Entran pocas piezas desde la primera máquina', why: 'Corte puede mandar 45 por hora, más de las 40 que salen. Compara las otras capacidades.' },
+              { t: 'Mecanizado pasa a ser la máquina más lenta', ok: true },
+            ],
+            concept: '<p>Solo mejorar el cuello de botella aumenta la salida, y solo hasta que otra máquina se vuelve la más lenta. Esta idea es la base de la <strong>teoría de restricciones (TOC)</strong>.</p><p class="cy-formula">Ganancia = min(r nueva, la siguiente más lenta) − r del cuello</p><p>r es lo que hace una máquina por hora. Aquí la siguiente más lenta es mecanizado, con 40: 40 − 20 = 20.</p>',
+          },
+          apply: [
+            { q: 'Una línea tiene tres pasos que hacen 50, 25 y 35 piezas por hora. Subes el de 25 a 60. ¿Cuántas piezas más salen por hora?', unit: 'piezas', answer: 10, tol: 0.2, hint: 'Busca cuál es el paso más lento después del cambio.', solution: 'min(50, 60, 35) = 35, y 35 − 25 = 10 piezas más.' },
+            { q: 'Un hospital atiende por hora 18 pacientes en registro, 12 en consulta y 20 en farmacia. Consulta sube a 16. ¿Cuántos pacientes más salen por hora?', unit: 'pacientes', answer: 4, tol: 0.08, hint: 'Busca cuál es el paso más lento después del cambio.', solution: 'min(18, 16, 20) = 16, y 16 − 12 = 4 pacientes más.' },
+            { q: 'Una panadería amasa 90 panes por hora, hornea 60 y empaca 80. Compra un horno para llegar a 120. ¿Cuántos panes más salen por hora?', unit: 'panes', answer: 20, tol: 0.4, hint: 'Busca cuál es el paso más lento después del cambio.', solution: 'min(90, 120, 80) = 80, y 80 − 60 = 20 panes más.' },
+          ],
         },
         {
-          id: 'l4_little_reto',
-          title: 'Reto de Ley de Little (WIP = TH × CT)',
-          summary: 'Combina elevación de cuello y tope Kanban ajustado para lograr flujo rápido.',
-          body: `
-            <p>De la Ley de Little <code>WIP = TH × CT</code> se despeja <code>CT = WIP / TH</code>: para reducir drásticamente el tiempo de entrega <code>CT</code> manteniendo alto volumen <code>TH</code>, debes <strong>aumentar TH (elevando el cuello)</strong> y <strong>mantener WIP bajo</strong> justo por encima de <code>W_crit</code>.</p>
-            <p>Cuidado: si bajas <code>WIP_cap</code> por debajo de <code>W_crit</code>, el cuello sufrirá hambre y <code>TH</code> caerá.</p>
-          `,
-          buttonLabel: 'Cargar punto de partida (PULL, r₃=20, WIP_cap=16)',
-          apply: (st) => {
-            st.mode = 'pull';
-            st.r1 = 45;
-            st.r3 = 20;
-            st.wip_cap = 16;
-            st.pulse = null;
+          id: 'c13_mas_y_mas_rapido',
+          title: '¿Cómo entregar más y más rápido?',
+          story: '<p>Un cliente pide <strong>28 piezas por hora</strong> y que cada una salga en <strong>18 minutos o menos</strong>. Hoy el horno hace 20 por hora y hay 24 piezas en la línea. Hay $5,000 para ampliar el horno, a $500 por cada pieza por hora.</p>',
+          setup: st => Object.assign(st, { mode: 'pull', r1: 45, r3: 20, wip_cap: 24, pulse: null, up: null, plus: 0 }),
+          data: [['Mecanizado', '40 por hora'], ['Ampliar el horno', '$500 por cada una'], ['Presupuesto', '$5,000']],
+          control: [
+            { key: 'r3', label: 'Piezas por hora del horno', min: 20, max: 40, step: 2, format: v => `${v}` },
+            { key: 'wip_cap', label: 'Tope de piezas en la línea', min: 4, max: 40, step: 1, format: v => `${v}` },
+          ],
+          predict: {
+            q: 'Hoy hay 24 piezas en la línea y salen 20 por hora. Si metes una pieza ahora, ¿en cuántos minutos sale?',
+            unit: 'minutos',
+            actual: 'Sale en 72 minutos: 24 piezas a 20 por hora son 1.2 horas.',
           },
-          challengeTitle: 'Reto 4 · Alta salida con Lead Time ultra ágil',
-          challengeText: 'Diseña una línea <strong>PULL</strong> sin hambrear el cuello (<code>!starved</code>) con <strong><code>TH ≥ 28.0 u/h</code></strong> y Lead Time <strong><code>CT ≤ 22.0 min</code></strong>.',
-          check: st => {
-            const m = computeLine(st);
-            return m.mode === 'pull' && !m.starved && m.TH >= 28 - 1e-6 && m.CT_min <= 22.0 + 1e-6;
+          goal: 'Entrega al menos 28 por hora, con cada pieza fuera en 18 minutos o menos y sin pasar de $5,000.',
+          trial: {
+            label: 'Probar la línea',
+            max: 6,
+            out: 'Primero fija el horno que cumple el pedido y el presupuesto. Después ajusta el tope.',
+            start: 'Elige la capacidad del horno y el tope de piezas. Luego pruébalo.',
+            run: st => {
+              const m = computeLine(st);
+              const t = { few: m.TH < 28 - 1e-6, slow: m.CT_min > 18 + 1e-6, over: s4Cost(m.r3) > 5000, starved: m.starved };
+              return { ...t, hit: !t.few && !t.slow && !t.over };
+            },
+            ok: t => t.hit,
+            text: (t, st) => `${s4Line(computeLine({ ...st, ...t.v }))} ${t.over ? 'Se pasa del presupuesto.' : t.few ? (t.starved ? 'Faltan piezas: el horno se queda a ratos sin trabajo.' : 'Salen menos de las que pide el cliente.') : 'Tardan más de lo que pide el cliente.'}`,
+            live: st => s4Line(computeLine(st)),
+            after: (st, uiRef) => triggerFlowPulse(st, uiRef),
           },
-          feedback: st => {
-            const m = computeLine(st);
-            return `Modo: ${m.mode.toUpperCase()} · Hambre: ${m.starved ? 'SÍ (sube WIP_cap ≥ ' + m.W_crit + ')' : 'No ✓'} · TH = ${m.TH.toFixed(1)} u/h (≥28) · CT = ${m.CT_min.toFixed(1)} min (≤22.0)`;
-          }
-        }
+          explain: {
+            q: 'Sin gastar más en el horno, ¿qué reduce a la mitad el tiempo de salida?',
+            options: [
+              { t: 'Mandar el doble de piezas desde corte', why: 'La salida la fija el horno. Más entrada solo deja más piezas en espera, como en el paso 1.' },
+              { t: 'Dejar la mitad de piezas en la línea', ok: true },
+              { t: 'Dejar el doble de piezas en la línea', why: 'Cada pieza espera a las que tiene delante. Sube el tope y mira qué pasa con los minutos.' },
+            ],
+            concept: '<p>El tiempo de salida depende de cuántas piezas hay dentro y de cuántas salen por hora. Es la <strong>ley de Little</strong>:</p><p class="cy-formula">CT = WIP / TH</p><p>CT es el tiempo que tarda una pieza en salir, WIP las piezas dentro de la línea y TH las que salen por hora. Bajar el WIP acorta el tiempo mientras el cuello no se quede sin trabajo.</p>',
+          },
+          apply: [
+            { q: 'En urgencias hay 12 pacientes y salen 8 por hora. ¿Cuántos minutos pasa cada uno dentro, en promedio?', unit: 'minutos', answer: 90, tol: 1.8, hint: 'Divide los que hay dentro entre los que salen por hora. Después pasa las horas a minutos.', solution: '12 / 8 = 1.5 horas = 90 minutos.' },
+            { q: 'En una cafetería hay 10 personas entre fila y mostrador, y salen 40 por hora. ¿Cuántos minutos tarda cada una, en promedio?', unit: 'minutos', answer: 15, tol: 0.3, hint: 'Divide las que hay dentro entre las que salen por hora. Después pasa las horas a minutos.', solution: '10 / 40 = 0.25 horas = 15 minutos.' },
+            { q: 'Un taller entrega 6 motos al día y quiere devolver cada una en 3 días. ¿Cuántas motos puede tener dentro como máximo?', unit: 'motos', answer: 18, tol: 0.36, hint: 'Multiplica las que salen por día por los días que puede tardar cada una.', solution: '6 · 3 = 18 motos.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c13_mas_piezas', name: 'Cuello de botella', formula: 'TH máx = min(r₁, r₂, r₃, r₄)', note: 'La máquina más lenta fija la salida de la línea.' },
+            { id: 'c13_tope_de_piezas', name: 'Tope de piezas', formula: 'W = r · T₀ + reserva', note: 'Las piezas justas para que el cuello nunca espere.' },
+            { id: 'c13_que_mejorar', name: 'Mejorar el cuello', formula: 'min(r nueva, siguiente) − r del cuello', note: 'La mejora sirve hasta que otra máquina es la más lenta.' },
+            { id: 'c13_mas_y_mas_rapido', name: 'Ley de Little', formula: 'CT = WIP / TH', note: 'Tiempo de salida según las piezas dentro y las que salen por hora.' },
+          ]);
+        }
         const m = computeLine(st);
         return `
           <div class="formula-box">
@@ -1361,6 +1568,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const m = computeLine(st);
         if (m.mode === 'push') {
           return `<strong>Modo PUSH activo (r₁ = ${m.r1} u/h vs. Cuello ${m.bnId} = ${m.TH_max} u/h):</strong> la entrada empuja <code>${Math.max(0, m.r1 - m.TH_max)} u/h</code> por encima del ritmo del cuello. Aunque el Throughput queda clavado en <code>${m.TH.toFixed(1)} u/h</code>, el inventario explota a <strong>${m.WIP} unidades</strong> delante de ${m.bnId} y dispara el Lead Time a <strong>${m.CT_min.toFixed(1)} min</strong>.`;
@@ -1371,108 +1579,91 @@
         return `<strong>Control PULL / DBR óptimo (WIP = ${m.WIP} u ≥ W_crit = ${m.W_crit} u):</strong> la cuerda física desde <code>${m.bnId}</code> sincroniza a <code>E1</code> exactamente al ritmo del cuello (<code>TH = ${m.TH.toFixed(1)} u/h</code> al 100%). Al recortar el inventario en planta a <strong>${m.WIP} u</strong>, la Ley de Little comprime el Lead Time a <strong>${m.CT_min.toFixed(1)} min</strong>.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => isGuided(st) ? buildStepChart(st) : buildLiveDiagrams(st),
 
       quiz: [
         {
-          id: 'q1_toc_push',
-          q: 'En una línea en serie con tasas E1=45, E2=40, E3=20 y E4=42 u/h en modo PUSH, ¿qué ocurre si inviertes en acelerar E1 de 45 a 60 u/h sin modificar E3?',
-          options: [
-            'El Throughput total de la planta sube proporcionalmente de 20 a 35 u/h.',
-            'El Throughput sigue clavado en 20 u/h, pero se acumula una montaña mayor de WIP delante de E3 y el Lead Time empeora.',
-            'El Lead Time CT se reduce porque E1 procesa más rápido las piezas.'
-          ],
-          answer: 1,
-          explain: 'Por TOC, ningún sistema produce más rápido que su restricción (E3 = 20 u/h). Empujar más rápido desde E1 solo añade exceso de inventario WIP y alarga el tiempo de espera CT.'
-        },
-        {
-          id: 'q2_little',
-          q: 'Una línea PULL estable entrega un Throughput de TH = 24 unidades/hora y mantiene un inventario controlado de WIP = 12 unidades. Según la Ley de Little (CT = WIP / TH), ¿cuál es su Lead Time promedio?',
-          options: [
-            '2.0 minutos.',
-            '30.0 minutos (0.50 horas).',
-            '120.0 minutos (2.0 horas).'
-          ],
-          answer: 1,
-          explain: 'CT = WIP / TH = 12 u / (24 u/h) = 0.5 horas = 30.0 minutos. Verificar WIP = TH × CT = 24 × 0.5 = 12 u.'
-        },
-        {
-          id: 'q3_wcrit_hambre',
-          q: '¿Qué riesgo aparece en un sistema PULL (Kanban / DBR) si reduces el tope WIP_cap por debajo del inventario crítico W_crit?',
-          options: [
-            'El cuello de botella sufre paradas por falta de material y el Throughput total TH cae por debajo de TH_max.',
-            'Las máquinas anteriores al cuello trabajan más rápido y compensan la falta de inventario manteniendo TH constante.',
-            'El Lead Time CT sigue bajando sin afectar la producción por hora mientras todas las estaciones mantengan r₁ ≥ TH_max.'
-          ],
+          id: 'c13_q1_hora_perdida',
+          q: 'En una línea, el cuello de botella hace 20 piezas por hora y otra máquina hace 60. Cada una se detiene una hora por mantenimiento, en días distintos. ¿Qué parada cuesta más producción?',
+          options: ['La del cuello: 20 piezas', 'La de la rápida: 60 piezas', 'Las dos cuestan lo mismo'],
           answer: 0,
-          explain: 'W_crit representa el mínimo inventario necesario para mantener lleno el buffer protector del cuello. Por debajo de W_crit, el cuello espera piezas (starvation) y se pierde capacidad irreemplazable de toda la planta.'
-        }
+          explain: 'Una hora perdida en el cuello no se recupera: son 20 piezas menos para toda la línea. La otra máquina tiene capacidad de sobra y se pone al día en media hora, siempre que el cuello tenga piezas en espera para seguir trabajando.',
+        },
+        {
+          id: 'c13_q2_menos_inventario',
+          q: 'Una línea entrega 40 piezas por hora con 60 piezas dentro. Bajan el tope a 30 y sigue entregando 40 por hora. ¿Cuánto tarda ahora cada pieza en salir?',
+          options: ['90 minutos', '60 minutos', '45 minutos'],
+          answer: 2,
+          explain: '30 / 40 = 0.75 horas, es decir, 45 minutos. Antes tardaba 60 / 40 = 1.5 horas. Entrega lo mismo en la mitad del tiempo.',
+        },
+        {
+          id: 'c13_q3_maquina_parada',
+          q: 'La primera máquina de una línea está parada parte del día porque el tope de piezas está lleno. El cuello trabaja sin pausas. ¿Qué conviene hacer?',
+          options: ['Subir el tope para que no pare', 'Dejarla parada y no cambiar nada', 'Comprar una primera máquina más rápida'],
+          answer: 1,
+          explain: 'El cuello ya da todo lo que puede. Si la primera máquina produce más, esas piezas solo esperan y alargan la entrega. Una máquina que no es el cuello puede estar parada sin que se pierda producción.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Compuerta E1 Corte (Alimentación)',
-          role: 'Libera órdenes a la línea. En PUSH empuja a tasa r₁; en PULL obedece a la cuerda DBR ligada al cuello.',
-          focus: (st, uiRef) => {
-            const m = computeLine(st);
-            uiRef.camTo(72, 34);
-            uiRef.flash(`E1 Corte: r₁=${m.r1} u/h · modo ${m.mode.toUpperCase()} · saturación ${(m.sats[0]*100).toFixed(0)}%`);
-          }
+          name: 'Entrada y corte',
+          role: 'Por aquí entran las piezas. Con tope, la barra solo deja pasar una cuando otra sale de la línea.',
+          focus: (st, uiRef) => { uiRef.camTo(72, 34); uiRef.flash(`Corte: hasta ${computeLine(st).r1} piezas por hora`); }
         },
         {
           badge: '02',
-          name: 'Estación Cuello de Botella (TOC)',
-          role: 'Recurso con menor tasa (por defecto E3 Horno = 20 u/h); luce en rojo con baliza TOC y fija el TH de toda la planta.',
+          name: 'Mecanizado, horno y empaque',
+          role: 'Las otras tres máquinas de la fila. El letrero de cada una dice cuántas piezas puede hacer por hora.',
           focus: (st, uiRef) => {
             const m = computeLine(st);
             uiRef.camTo(42, 36);
-            uiRef.flash(`Cuello TOC activo: ${m.bnId} (${m.bnName} = ${m.TH_max} u/h) · TH=${m.TH.toFixed(1)} u/h`);
+            uiRef.flash(`Mecanizado ${m.r2} · Horno ${m.r3} · Empaque ${m.r4} por hora`);
           }
         },
         {
           badge: '03',
-          name: 'Buffer Frontal (Montaña WIP vs. Kanban)',
-          role: 'Delante del cuello: pila roja desbordada en PUSH; ranuras verdes y pórtico Kanban ≤ WIP_cap en PULL.',
-          focus: (st, uiRef) => {
-            const m = computeLine(st);
-            uiRef.camTo(52, 32);
-            uiRef.flash(`Buffer frente a ${m.bnId}: WIP=${m.WIP} u (W_crit=${m.W_crit} u)`);
-          }
+          name: 'Piezas en espera',
+          role: 'Las cajas apiladas que todavía no pasan por la siguiente máquina. La pila crece cuando entra más de lo que sale.',
+          focus: (st, uiRef) => { uiRef.camTo(52, 32); uiRef.flash(`${viewLine(st).WIP} piezas en la pila`); }
         },
         {
           badge: '04',
-          name: 'Cuerda Física DBR (Drum–Buffer–Rope)',
-          role: 'Cable de retorno desde la salida del cuello (Tambor) hasta la compuerta de liberación E1.',
+          name: 'Cable de aviso a corte',
+          role: 'Cuando sale una pieza, el cable avisa a corte que puede meter otra. Solo funciona cuando la línea tiene tope.',
           focus: (st, uiRef) => {
-            const m = computeLine(st);
             uiRef.camTo(56, 44);
-            uiRef.flash(m.mode === 'pull'
-              ? `Cuerda DBR activa: ${m.bnId} → E1 dosificando exactamente ${m.TH.toFixed(1)} u/h`
-              : 'Sin cuerda DBR en PUSH: E1 alimenta sin freno y llena la montaña WIP');
+            uiRef.flash(st.mode === 'pull' ? 'El cable avisa a corte cuándo meter otra pieza' : 'Sin tope: corte no recibe aviso');
           }
         },
         {
           badge: '05',
-          name: 'Riel Ley de Little y Saturación (Rayos X)',
-          role: 'Activa Rayos X para inspeccionar barras internas ρᵢ, bus DBR y vector proporcional WIP = TH × CT.',
-          focus: (st, uiRef) => {
-            const m = computeLine(st);
-            uiRef.camTo(48, 36);
-            uiRef.setXR(true);
-            uiRef.flash(`Rayos X activo: WIP=${m.WIP} = TH(${m.TH.toFixed(1)}) × CT(${m.CT_min.toFixed(1)}m)`);
-          }
+          name: 'Interior de las máquinas',
+          role: 'Con Rayos X, la barra vertical de cada máquina muestra qué parte de su capacidad se está usando.',
+          focus: (_st, uiRef) => { uiRef.camTo(48, 36); uiRef.setXR(true); uiRef.flash('Rayos X: la barra de cada máquina muestra su uso'); }
         }
       ],
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    function guidedLabels(m, inside) {
+      const wipTopZ = clampVal(8 + Math.ceil(m.WIP / 12) * 3.8, 10, 34);
+      const names = ['CORTE', 'MECANIZADO', 'HORNO', 'EMPAQUE'];
+      return [
+        ...ST_SPECS.map((s, i) => ({ at: [s.cx, 34, inside ? 28 : 36], text: names[i], on: !m.veil && i === m.bnIdx })),
+        { at: [bufferCenterFor(m.bufIdx), 52, wipTopZ], text: m.first ? 'PIEZAS EN ESPERA' : 'PIEZAS EN LA LÍNEA', on: false },
+        ...(m.mode === 'pull' ? [{ at: [34, 16, 44], text: 'AVISO A CORTE', on: false }] : []),
+      ];
+    }
+
     const sceneWithXR = xrWrap(makeLineScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: LINE_BOUNDS,
       inside: st => {
-        const m = computeLine(st);
+        const m = viewLine(st);
+        if (m.guided) return guidedLabels(m, true);
         const bufCx = bufferCenterFor(m.bnIdx);
         const wipTopZ = clampVal(8 + Math.ceil(m.WIP / 12) * 3.8, 10, 34);
         const ropeX = Math.min(34, Math.round((11 + m.bnCx) / 2));
@@ -1485,7 +1676,8 @@
         ];
       },
       surface: st => {
-        const m = computeLine(st);
+        const m = viewLine(st);
+        if (m.guided) return guidedLabels(m, false);
         const bufCx = bufferCenterFor(m.bnIdx);
         const wipTopZ = clampVal(8 + Math.ceil(m.WIP / 12) * 3.8, 10, 34);
         const ropeX = Math.min(34, Math.round((11 + m.bnCx) / 2));
@@ -1503,7 +1695,7 @@
       mountEl: '#cf-mount',
       fig: '13',
       turn: 'full',
-      title: 'Línea de Producción 4 Estaciones · TOC y Ley de Little',
+      title: 'Línea de cuatro máquinas en fila',
       credit: false,
       palette: 'tomato',
       size: [LINE_W, LINE_D, LINE_H],
@@ -1512,11 +1704,24 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const m = computeLine(st);
         return `${m.mode.toUpperCase()} · Cuello ${m.bnId}=${m.TH_max} u/h · TH=${m.TH.toFixed(1)} u/h · WIP=${m.WIP} u · CT=${m.CT_min.toFixed(1)} min`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const { step, last, reveal } = st.cy;
+          const seen = reveal ? computeLine(st) : last ? computeLine({ ...st, ...last.v }) : null;
+          const val = fn => (seen ? fn(seen) : '—');
+          const out = { label: 'Salen por hora', value: val(m => pz(m.TH)) };
+          if (step === 0) return [out, { label: 'Quedaron en espera', value: val(m => `${s1(m.r1).wait}`), small: true }];
+          if (step === 2) return [out, { label: 'Capacidad pagada sin usar', value: val(m => { const v = reveal ? st : last.v; return `${v.plus - (m.TH - 20)} por hora`; }), small: true }];
+          return [
+            out,
+            { label: 'Cada pieza tarda', value: val(m => `${pz(m.CT_min)} min`), small: true },
+          ];
+        }
         const m = computeLine(st);
         return [
           { label: "THROUGHPUT (<span style='text-transform:none'>TH</span>)", value: `${m.TH.toFixed(1)} u/h` },
@@ -1578,9 +1783,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: la barra vertical dentro de cada máquina muestra qué parte de su capacidad usó en la última prueba.';
       const m = computeLine(st);
       return `Rayos X activo: cuello TOC en ${m.bnId} (${m.TH_max} u/h, ρ=100%), ${m.mode === 'pull' ? 'cuerda DBR activa de ' + m.bnId + ' hacia E1' : 'sin cuerda DBR (empuje ciego desde E1)'}, barras internas de saturación y vector WIP (${m.WIP}) = TH (${m.TH.toFixed(1)}) × CT (${m.CT_min.toFixed(1)}m).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.78, side: 0.1 });
 
     if (window.__lab) window.__lab.sync();
   })();

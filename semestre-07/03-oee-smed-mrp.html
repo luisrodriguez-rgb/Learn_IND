@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OEE (6 Grandes Pérdidas), SMED y Capacidad MRP — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .oee-extra-head {
       display: flex;
@@ -96,6 +97,17 @@
         border-bottom: 1px solid var(--rule);
       }
     }
+    .oee-tries { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .oee-tries th { text-align: left; font-weight: 400; color: var(--muted); padding: 4px 8px 6px 0; }
+    .oee-tries td { padding: 6px 8px 6px 0; border-top: 1px solid var(--rule); color: var(--ink); }
+    .oee-tries td + td, .oee-tries th + th { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+    /* Ciclo guiado: las opciones de máquina caben en una fila y, en exploración libre,
+       los botones de vista bajan para no tapar las etiquetas */
+    .cy-control:has(.cy-seg) { flex: 2 1 0; }
+    .cy-seg button { padding: 7px 9px; font-size: 12.5px; }
+    @media (min-width: 601px) {
+      .lab-cycle.lab-free .cf-host .vset { top: auto !important; right: auto; left: 178px; bottom: 6px; }
+    }
   </style>
 </head>
 <body>
@@ -103,6 +115,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -142,6 +155,8 @@
             proporcional a scrapPzas.
        ============================================================ */
 
+    const { guided: isGuided } = LabCycle;
+
     const T_PLAN = 480;
     const IDEAL_CYCLE = 0.50;
     const THEOR_MAX = 960;
@@ -167,7 +182,18 @@
 
     const clampOEE = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-    function computeOEE(st) {
+    // Mejoras que se pueden comprar en el paso guiado 2
+    const FIXES = {
+      av: { name: 'Averías', from: '30 min', to: '10 min', set: { averias_min: 10 } },
+      cm: { name: 'Cambio', from: '60 min', to: '45 min', set: { setup_min: 45 } },
+      vel: { name: 'Velocidad', from: '80%', to: '88%', set: { speed_pct: 88 } },
+      def: { name: 'Defectos', from: '8%', to: '3%', set: { scrap_pct: 3 } },
+    };
+
+    function computeOEE(st0) {
+      // Pasos guiados: mejora elegida (paso 2) y minutos preparados antes de parar (pasos 3 y 4)
+      const st = { ...st0, ...(st0.mejora ? FIXES[st0.mejora].set : {}) };
+      if (st0.ext != null) st.setup_min = Number(st0.setup_min) - st0.ext;
       const setupMin = clampOEE(st.setup_min != null ? Math.round(Number(st.setup_min) / 5) * 5 : 60, 5, 90);
       const averiasMin = clampOEE(st.averias_min != null ? Math.round(Number(st.averias_min) / 5) * 5 : 30, 0, 90);
       const speedPct = clampOEE(st.speed_pct != null ? Math.round(Number(st.speed_pct) / 2) * 2 : 86, 60, 100);
@@ -211,6 +237,25 @@
         lossAvail,
         lossSpeed,
         lossQual,
+      };
+    }
+
+    /* Ciclo guiado (shared/lab-cycle.js): lo que la escena puede mostrar.
+       Antes de probar se ve el caso de partida (st.b0); después, la última prueba.
+       El carro sí sigue la decisión en vivo cuando la decisión es la preparación. */
+    function viewOEE(st) {
+      const live = computeOEE(st);
+      if (!isGuided(st)) return live;
+      const { step, last, reveal } = st.cy;
+      const o = reveal ? live : computeOEE({ ...st, ...(last ? last.v : st.b0) });
+      return {
+        ...o,
+        guided: true,
+        step,
+        setupMin: step >= 2 ? live.setupMin : o.setupMin,
+        hidden: step === 0 && !last && !reveal, // la predicción del paso 1 es justo esta cantidad
+        tried: !!last || reveal,
+        target: step === 0 ? 720 : step === 3 ? MRP_TARGET : null,
       };
     }
 
@@ -310,11 +355,11 @@
         if (vis([0, 1, 0])) {
           // Consola digital frontal (+y = 38)
           det += shape([[15, y1 + 0.15, 6.5], [35, y1 + 0.15, 6.5], [35, y1 + 0.15, 14.2], [15, y1 + 0.15, 14.2]], '#1d2a26', 1.0);
-          det += txY(25, y1 + 0.3, 11.4, `Top ${oee.T_op}m`, 2.2, '#8af0ae', 800);
-          det += txY(25, y1 + 0.3, 8.2, smedOk ? 'SMED OK' : `SET ${oee.setupMin}m`, 2.0, smedOk ? '#43c25c' : '#f4b829', 700);
+          det += txY(25, y1 + 0.3, 11.4, oee.guided ? `${oee.T_op} MIN` : `Top ${oee.T_op}m`, 2.2, '#8af0ae', 800);
+          det += txY(25, y1 + 0.3, 8.2, oee.guided ? 'TRABAJADOS' : smedOk ? 'SMED OK' : `SET ${oee.setupMin}m`, 2.0, oee.guided ? '#eef0f0' : smedOk ? '#43c25c' : '#f4b829', 700);
           // Rejilla frontal + testigo luminoso
           det += shape([[38, y1 + 0.15, 6.8], [49, y1 + 0.15, 6.8], [49, y1 + 0.15, 13.8], [38, y1 + 0.15, 13.8]], DARK.m, 0.8);
-          const ledCol = isFault ? '#e2483d' : (oee.worldClass ? '#43c25c' : '#f4b829');
+          const ledCol = isFault ? '#e2483d' : oee.guided ? '#b4bdc0' : (oee.worldClass ? '#43c25c' : '#f4b829');
           det += shape(on(PY(y1 + 0.25), ellUV(43.5, 10.3, 1.8, 1.8, 14)), ledCol, 0.85);
         }
         if (vis([0, -1, 0])) {
@@ -355,7 +400,7 @@
     function renderLowerPlaten(oee, k) {
       const x0 = 14, x1 = 50, y0 = 15, y1 = 37, z0 = 16, z1 = 20;
       const smedOk = oee.setupMin <= 15;
-      const clampMat = smedOk ? M_GOOD : M_AMBER;
+      const clampMat = oee.guided ? M_STEEL : smedOk ? M_GOOD : M_AMBER;
 
       const renderInternalClamps = () => {
         let ins = '';
@@ -400,7 +445,7 @@
         stroke = Math.sin(st.pulse.t * Math.PI) * 2.4;
       } else if (st.pulse && st.pulse.kind === 'smed') {
         stroke = Math.sin(st.pulse.t * Math.PI) * 3.0;
-      } else if (!smedOk || isFault) {
+      } else if (oee.guided ? isFault : (!smedOk || isFault)) {
         stroke = 2.0; // molde entreabierto en cambio lento o paro
       } else {
         stroke = 0.2;
@@ -416,16 +461,16 @@
       if (k <= 0.02) {
         s += box(24, 21, 20, 40, 31, zLowTop, DARK, tone, 0.95);
         // Amarres externos visibles en las orejas
-        s += box(21.5, 23, 20, 24, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
-        s += box(40, 23, 20, 42.5, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += box(21.5, 23, 20, 24, 29, 23.2, oee.guided ? M_STEEL : smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += box(40, 23, 20, 42.5, 29, 23.2, oee.guided ? M_STEEL : smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
       } else {
         const nearA = 1 - 0.76 * k;
         s += boxFarFaces(24, 21, 20, 40, 31, zLowTop, DARK, 0.42 * k);
         s += `<g opacity="${f(k)}">`;
         // Canales de refrigeración/calentamiento en cobre + cavidad interior
         s += box(26, 22.5, 21.5, 38, 29.5, 25.4, M_COPPER, toneI, 0.7);
-        s += box(21.5, 23, 20, 24, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
-        s += box(40, 23, 20, 42.5, 29, 23.2, smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += box(21.5, 23, 20, 24, 29, 23.2, oee.guided ? M_STEEL : smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
+        s += box(40, 23, 20, 42.5, 29, 23.2, oee.guided ? M_STEEL : smedOk ? M_GOOD : M_AMBER, toneI, 0.75);
         s += `</g>`;
         s += `<g opacity="${f(nearA)}">${box(24, 21, 20, 40, 31, zLowTop, DARK, tone, 0.9)}</g>`;
         s += hullInk(ptsOfBox(24, 21, 20, 40, 31, zLowTop), 1.4);
@@ -477,11 +522,11 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[18, y1 + 0.15, 50.5], [46, y1 + 0.15, 50.5], [46, y1 + 0.15, 58.5], [18, y1 + 0.15, 58.5]], '#f7f3e8', 0.85);
-          det += txY(32, y1 + 0.3, 53.5, 'PRENSA SMED', 2.8, INK, 800);
+          det += txY(32, y1 + 0.3, 53.5, oee.guided ? 'PRENSA' : 'PRENSA SMED', 2.8, INK, 800);
         }
         if (vis([0, -1, 0])) {
           det += shape([[18, y0 - 0.15, 50.5], [46, y0 - 0.15, 50.5], [46, y0 - 0.15, 58.5], [18, y0 - 0.15, 58.5]], '#f7f3e8', 0.85);
-          det += txNegY(32, y0 - 0.3, 53.5, 'PRENSA SMED', 2.8, INK, 800);
+          det += txNegY(32, y0 - 0.3, 53.5, oee.guided ? 'PRENSA' : 'PRENSA SMED', 2.8, INK, 800);
         }
         if (vis([1, 0, 0])) {
           det += shape([[x1 + 0.15, 19, 51], [x1 + 0.15, 33, 51], [x1 + 0.15, 33, 58], [x1 + 0.15, 19, 58]], M_STEEL.m, 0.8);
@@ -511,7 +556,7 @@
     function renderEncoderR(oee, k) {
       const x0 = 41, x1 = 50, y0 = 21, y1 = 30, z0 = 61, z1 = 67;
       const rOk = oee.R >= 0.95;
-      const colMat = rOk ? M_GOOD : M_AMBER;
+      const colMat = oee.guided ? M_STEEL : rOk ? M_GOOD : M_AMBER;
 
       const renderInternalDisc = () => {
         let ins = '';
@@ -524,7 +569,7 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[42.2, y1 + 0.12, 62.0], [48.8, y1 + 0.12, 62.0], [48.8, y1 + 0.12, 66.0], [42.2, y1 + 0.12, 66.0]], '#1d2a26', 0.8);
-          det += txY(45.5, y1 + 0.25, 63.3, `R${oee.speedPct}%`, 2.0, rOk ? '#8af0ae' : '#f4b829', 800);
+          det += txY(45.5, y1 + 0.25, 63.3, oee.guided ? `${oee.speedPct}%` : `R${oee.speedPct}%`, 2.0, oee.guided ? '#eef0f0' : rOk ? '#8af0ae' : '#f4b829', 800);
         }
         if (vis([0, 0, 1])) {
           det += shape(on(PZ(z1 + 0.1), ellUV(45.5, 25.5, 2.3, 2.3, 14)), colMat.l, 0.8);
@@ -547,7 +592,7 @@
     // 6. Sensor Óptico de Calidad Q (x=52.5..56.5, y=22..30, z=4..31)
     function renderQualitySensor(oee, k) {
       const qOk = oee.Q >= 0.98;
-      const lensMat = qOk ? M_GOOD : (oee.scrapPct >= 10 ? M_TOMATO : M_AMBER);
+      const lensMat = oee.guided ? M_STEEL : qOk ? M_GOOD : (oee.scrapPct >= 10 ? M_TOMATO : M_AMBER);
       let s = '';
       // Base y poste
       s += box(53, 23.5, 4, 56, 28.5, 7, DARK, toneI, 0.8);
@@ -557,7 +602,7 @@
       const pts8 = ptsOfBox(hx0, hy0, hz0, hx1, hy1, hz1);
       if (k <= 0.02) {
         s += box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, toneI, 0.9);
-        if (vis([0, 1, 0])) s += txY(54.5, hy1 + 0.2, 26.2, `Q${100 - oee.scrapPct}%`, 1.85, qOk ? '#8af0ae' : '#f4b829', 800);
+        if (vis([0, 1, 0])) s += txY(54.5, hy1 + 0.2, 26.2, oee.guided ? `${100 - oee.scrapPct}%` : `Q${100 - oee.scrapPct}%`, 1.85, oee.guided ? '#eef0f0' : qOk ? '#8af0ae' : '#f4b829', 800);
         if (vis([1, 0, 0])) s += shape(on(PX(hx1 + 0.15), ellUV(26, 27, 1.6, 1.6, 12)), lensMat.l, 0.75);
         s += hullInk(pts8, 1.3);
       } else {
@@ -565,7 +610,7 @@
         s += boxFarFaces(hx0, hy0, hz0, hx1, hy1, hz1, DARK, 0.42 * k);
         s += `<g opacity="${f(k)}">${cylX(52.8, 56.2, 26, 27, 1.7, lensMat, toneI, 0.75, 12)}</g>`;
         s += `<g opacity="${f(nearA)}">${box(hx0, hy0, hz0, hx1, hy1, hz1, DARK, toneI, 0.85)}</g>`;
-        if (vis([0, 1, 0])) s += `<g opacity="${f(Math.max(0.7, nearA))}">${txY(54.5, hy1 + 0.2, 26.2, `Q${100 - oee.scrapPct}%`, 1.85, qOk ? '#8af0ae' : '#f4b829', 800)}</g>`;
+        if (vis([0, 1, 0])) s += `<g opacity="${f(Math.max(0.7, nearA))}">${txY(54.5, hy1 + 0.2, 26.2, oee.guided ? `${100 - oee.scrapPct}%` : `Q${100 - oee.scrapPct}%`, 1.85, oee.guided ? '#eef0f0' : qOk ? '#8af0ae' : '#f4b829', 800)}</g>`;
         s += hullInk(pts8, 1.3);
       }
       return s;
@@ -581,7 +626,7 @@
       const y1 = y0 + 12.0;
       const x0 = 19, x1 = 45;
       const smedOk = oee.setupMin <= 15;
-      const statusMat = smedOk ? M_GOOD : M_AMBER;
+      const statusMat = oee.guided ? M_BLUE : smedOk ? M_GOOD : M_AMBER;
 
       let s = '';
       // 4 ruedas sobre los rieles (x=22, 42; z=5.2..8.2)
@@ -597,7 +642,7 @@
         let ins = '';
         // Serpentines de precalentamiento + tanque neumático del carro SMED
         ins += box(23, y0 + 2.5, 9.2, 37, y1 - 2.5, 13.4, M_COPPER, toneI, 0.75);
-        ins += cylX(38, 43.5, y0 + 6, 11.2, 1.6, smedOk ? M_GOOD : M_BRASS, toneI, 0.7, 12);
+        ins += cylX(38, 43.5, y0 + 6, 11.2, 1.6, smedOk && !oee.guided ? M_GOOD : M_BRASS, toneI, 0.7, 12);
         return ins;
       };
 
@@ -606,7 +651,7 @@
         if (vis([0, 1, 0])) {
           // Banda de estado frontal (+y = y1)
           det += shape([[x0 + 1.5, y1 + 0.15, 9.2], [x1 - 1.5, y1 + 0.15, 9.2], [x1 - 1.5, y1 + 0.15, 13.5], [x0 + 1.5, y1 + 0.15, 13.5]], statusMat.l, 0.85);
-          det += txY((x0 + x1) / 2, y1 + 0.3, 10.6, smedOk ? `SMED ${oee.setupMin}m` : `SETUP ${oee.setupMin}m`, 2.3, INK, 800);
+          det += txY((x0 + x1) / 2, y1 + 0.3, 10.6, oee.guided ? `CAMBIO ${oee.setupMin}` : smedOk ? `SMED ${oee.setupMin}m` : `SETUP ${oee.setupMin}m`, 2.3, INK, 800);
         }
         if (vis([0, -1, 0])) {
           // Acoples rápidos frontales hacia la prensa (-y = y0)
@@ -657,13 +702,13 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[63, y1 + 0.15, 5.8], [113, y1 + 0.15, 5.8], [113, y1 + 0.15, 11.5], [63, y1 + 0.15, 11.5]], '#1d2a26', 0.95);
-          det += txY(69, y1 + 0.3, 7.7, `D ${(oee.D * 100).toFixed(0)}%`, 2.25, '#8abef7', 800);
-          det += txY(88, y1 + 0.3, 7.7, `R ${oee.speedPct}%`, 2.25, '#f4b829', 800);
-          det += txY(107, y1 + 0.3, 7.7, `Q ${100 - oee.scrapPct}%`, 2.25, '#8af0ae', 800);
+          det += txY(69, y1 + 0.3, 7.7, oee.guided ? `TIEMPO ${(oee.D * 100).toFixed(0)}%` : `D ${(oee.D * 100).toFixed(0)}%`, oee.guided ? 1.9 : 2.25, '#8abef7', 800);
+          det += txY(88, y1 + 0.3, 7.7, oee.guided ? `RITMO ${oee.speedPct}%` : `R ${oee.speedPct}%`, oee.guided ? 1.9 : 2.25, '#f4b829', 800);
+          det += txY(107, y1 + 0.3, 7.7, oee.guided ? `BUENAS ${100 - oee.scrapPct}%` : `Q ${100 - oee.scrapPct}%`, oee.guided ? 1.9 : 2.25, '#8af0ae', 800);
         }
         if (vis([0, -1, 0])) {
           det += shape([[66, y0 - 0.15, 6.2], [110, y0 - 0.15, 6.2], [110, y0 - 0.15, 11.2], [66, y0 - 0.15, 11.2]], '#1d2a26', 0.85);
-          det += txNegY(88, y0 - 0.3, 7.7, `OEE ${(oee.OEE * 100).toFixed(1)}%`, 2.35, oee.worldClass ? '#8af0ae' : '#f4b829', 800);
+          det += txNegY(88, y0 - 0.3, 7.7, oee.guided ? 'TRES PORCENTAJES' : `OEE ${(oee.OEE * 100).toFixed(1)}%`, 2.35, oee.guided ? '#eef0f0' : oee.worldClass ? '#8af0ae' : '#f4b829', 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -684,7 +729,7 @@
     }
 
     // 9. Columna de Cristal Individual D, R o Q (z=13..56.5)
-    function renderGlassColumn(cx, label, ratio, colMat, k) {
+    function renderGlassColumn(cx, label, ratio, colMat, k, guided) {
       const cy = 25;
       const rGlass = 5.6;
       const rFill = 4.0;
@@ -727,16 +772,17 @@
       s += loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.35), false);
       s += `</g>`;
       // Marca circular del umbral 85% Clase Mundial y silueta del tubo
-      s += `<g opacity="${f(0.75 * (1 - 0.35 * k))}">${ink(pd(ring85), 1.1)}</g>`;
+      s += `<g opacity="${f(0.75 * (1 - 0.35 * k))}">${guided ? '' : ink(pd(ring85), 1.1)}</g>`;
       s += hullInk([...Aglass, ...Bglass], 1.15);
       // Tapa superior con corona grabada y porcentaje visible
       s += cyl(cx, cy, zTop, 56.5, 6.2, DARK, toneI, 0.95, 20);
       if (vis([0, 0, 1])) {
-        s += txTop(cx, cy, 56.7, label, 3.6, '#f4b829', 800);
+        s += txTop(cx, cy, 56.7, guided ? `${Math.round(ratio * 100)}%` : label, 3.6, '#f4b829', 800);
       }
       const pctStr = `${Math.round(ratio * 100)}%`;
-      if (vis([0, 1, 0])) s += txY(cx, cy + 6.2, 54.4, `${label} ${pctStr}`, 2.1, '#fbfaf3', 800);
-      if (vis([0, -1, 0])) s += txNegY(cx, cy - 6.2, 54.4, `${label} ${pctStr}`, 2.1, '#fbfaf3', 800);
+      const tag = guided ? pctStr : `${label} ${pctStr}`;
+      if (vis([0, 1, 0])) s += txY(cx, cy + 6.2, 54.4, tag, 2.1, '#fbfaf3', 800);
+      if (vis([0, -1, 0])) s += txNegY(cx, cy - 6.2, 54.4, tag, 2.1, '#fbfaf3', 800);
       return act('columnas', s);
     }
 
@@ -744,10 +790,11 @@
     function renderMRPPalletAndStack(oee, k) {
       const z0 = 4, zPalTop = 8.5;
       const scaleH = 34.0;
-      const z780 = zPalTop + (MRP_TARGET / THEOR_MAX) * scaleH; // 36.125
+      const target = oee.guided ? oee.target : MRP_TARGET;
+      const z780 = zPalTop + ((target || MRP_TARGET) / THEOR_MAX) * scaleH; // 36.125 con 780
       const fillH = Math.max(1.5, clampOEE(oee.goodPzas / THEOR_MAX, 0, 1.05) * scaleH);
       const zStackTop = zPalTop + fillH;
-      const okMrp = oee.goodPzas >= MRP_TARGET;
+      const okMrp = target == null || oee.goodPzas >= target;
 
       let s = '';
       // Pallet de madera (x=61..91, y=42..64, z=4..8.5)
@@ -764,16 +811,19 @@
       }
       if (vis([0, 1, 0])) {
         s += shape([[64, 64.15, 4.5], [88, 64.15, 4.5], [88, 64.15, 8.2], [64, 64.15, 8.2]], '#1d2a26', 0.7);
-        s += txY(76, 64.3, 5.5, `MRP ${oee.goodPzas}/780`, 2.2, okMrp ? '#8af0ae' : '#f4b829', 800);
+        s += txY(76, 64.3, 5.5, oee.guided ? `BUENAS ${oee.hidden ? '—' : oee.goodPzas}` : `MRP ${oee.goodPzas}/780`, 2.2, oee.guided ? '#eef0f0' : okMrp ? '#8af0ae' : '#f4b829', 800);
       }
 
       // Poste graduado de meta 780 pzas (x=61.5..65.5, y=42.5..46.5, z=8.5..46)
       s += cyl(63.5, 44.5, zPalTop, 46.5, 1.0, DARK, toneI, 0.8, 12);
       // Banderola física en z780
-      s += box(62.2, 43.2, z780 - 0.9, 66.8, 45.8, z780 + 1.1, okMrp ? M_GOOD : M_TOMATO, toneI, 0.8);
-      if (vis([0, 1, 0])) {
-        s += txY(64.5, 46.0, z780 - 0.5, '780', 1.9, '#ffffff', 800);
+      if (target != null) {
+        s += box(62.2, 43.2, z780 - 0.9, 66.8, 45.8, z780 + 1.1, oee.guided && !oee.tried ? M_STEEL : okMrp ? M_GOOD : M_TOMATO, toneI, 0.8);
+        if (vis([0, 1, 0])) {
+          s += txY(64.5, 46.0, z780 - 0.5, `${target}`, 1.9, oee.guided && !oee.tried ? INK : '#ffffff', 800);
+        }
       }
+      if (oee.hidden) return act('mrp', s); // aún no hay turno: la tarima está vacía
 
       // Pila de paquetes verdes de piezas buenas (x=67.5..89.5, y=45..61, z=8.5..zStackTop)
       const stackMat = okMrp ? M_EMERALD : matOf('#62a87c');
@@ -794,7 +844,7 @@
         s += line([[89.5, 61, zStackTop], [89.5, 61, z780]], 1.0);
       }
       if (vis([0, 0, 1])) {
-        s += txTop(78.5, 53, zStackTop + 0.15, okMrp ? `+${oee.mrpGap}` : `${oee.mrpGap}`, 3.2, '#ffffff', 800);
+        s += txTop(78.5, 53, zStackTop + 0.15, oee.guided ? `${oee.goodPzas}` : okMrp ? `+${oee.mrpGap}` : `${oee.mrpGap}`, 3.2, '#ffffff', 800);
       }
       return act('mrp', s);
     }
@@ -808,7 +858,7 @@
       const B = on(PZ(zTop), ellUV(cx, cy, rTop, rTop, 18));
 
       const scrapH = oee.scrapPct > 0 ? (2.2 + (oee.scrapPct / 15) * 11.8) : 0;
-      const scrapContents = oee.scrapPct > 0
+      const scrapContents = oee.scrapPct > 0 && !oee.hidden
         ? cyl(cx, cy, zBot + 0.6, zBot + 0.6 + scrapH, rBot - 1.1, M_DEF, toneI, 0.85, 16)
         : '';
 
@@ -828,7 +878,7 @@
       s += ink(pd(R1), 1.0);
       s += hullInk([...A, ...R1], 1.6);
       if (vis([0, 1, 0])) {
-        s += txY(cx, cy + rBot + 0.4, 9.8, `SCRAP ${oee.scrapPzas}`, 2.15, '#ffffff', 800);
+        s += txY(cx, cy + rBot + 0.4, 9.8, oee.guided ? `MALAS ${oee.hidden ? '—' : oee.scrapPzas}` : `SCRAP ${oee.scrapPzas}`, 2.15, '#ffffff', 800);
       }
       return act('mrp', s);
     }
@@ -836,8 +886,8 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeOEEScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const oee = computeOEE(st);
-      const smedOk = oee.setupMin <= 15;
+      const oee = viewOEE(st);
+      const smedOk = !oee.guided && oee.setupMin <= 15;
       const cartY0 = cartYPos(oee.setupMin);
       const cartY1 = cartY0 + 12.0;
 
@@ -860,7 +910,7 @@
           ptsOfBox(101, 19, 13, 113, 31, 56.5)
         ),
         // Tarima verde MRP y poste 780
-        ptsOfBox(61, 42, 4, 91, 64, 8.5 + Math.max(2, (oee.goodPzas / THEOR_MAX) * 34)).concat(ptsOfBox(61.5, 42.5, 8.5, 65.5, 46.5, 46.5)),
+        ptsOfBox(61, 42, 4, 91, 64, 8.5 + Math.max(2, ((oee.hidden ? 0 : oee.goodPzas) / THEOR_MAX) * 34)).concat(ptsOfBox(61.5, 42.5, 8.5, 65.5, 46.5, 46.5)),
         // Caneca roja scrap
         ptsOfBox(97, 45, 4, 114, 61, 28),
       ];
@@ -869,7 +919,7 @@
       // 3. Zonas pintadas y líneas guía en el piso (sobre la sombra, z=4.05)
       // Zona verde SMED acoplado (y=38.5..51) y zona amarilla setup interno (y=51..65.5)
       s += fill(pd(on(PZ(4.04), rectUV(17, 38.5, 47, 51))), smedOk ? '#d8ebdf' : '#e4eadc');
-      s += fill(pd(on(PZ(4.04), rectUV(17, 51, 47, 65.5))), smedOk ? '#eee9da' : '#f4e3b8');
+      s += fill(pd(on(PZ(4.04), rectUV(17, 51, 47, 65.5))), oee.guided || smedOk ? '#eee9da' : '#f4e3b8');
       s += line([[17, 38.5, 4.06], [47, 38.5, 4.06], [47, 65.5, 4.06], [17, 65.5, 4.06], [17, 38.5, 4.06]], 0.75);
       s += line([[17, 51, 4.06], [47, 51, 4.06]], 0.75);
       // Canalizaciones en piso hacia columnas y tarima MRP
@@ -953,15 +1003,15 @@
       });
       parts.push({
         box: [[63, 19, 13], [75, 31, 56.5]],
-        svg: renderGlassColumn(69, 'D', oee.D, M_BLUE, k)
+        svg: renderGlassColumn(69, 'D', oee.D, M_BLUE, k, oee.guided)
       });
       parts.push({
         box: [[82, 19, 13], [94, 31, 56.5]],
-        svg: renderGlassColumn(88, 'R', oee.R, M_AMBER, k)
+        svg: renderGlassColumn(88, 'R', oee.R, M_AMBER, k, oee.guided)
       });
       parts.push({
         box: [[101, 19, 13], [113, 31, 56.5]],
-        svg: renderGlassColumn(107, 'Q', oee.Q, M_EMERALD, k)
+        svg: renderGlassColumn(107, 'Q', oee.Q, M_EMERALD, k, oee.guided)
       });
 
       // 8. Tarima Verde MRP (Meta 780) y Caneca Roja de Scrap
@@ -976,6 +1026,86 @@
 
       s += byDepth(parts);
       return s;
+    }
+
+    /* ---------- Gráficas y textos de los pasos guiados ---------- */
+    const thou = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const MARGIN = 12; // ganancia por pieza buena en el paso 3
+    const extCost = m => 0.4 * m * m; // costo por turno de preparar m minutos antes de parar
+    const velCost = v => 4 * (v - 80) * (v - 80); // costo por turno de subir la velocidad desde 80%
+    const BUDGET = 1800;
+    const at = (st, v) => computeOEE({ ...st, ...v });
+    const BASE2 = 574, BASE3 = 667; // piezas buenas de partida en los pasos 2 y 3
+
+    const chainLine = o => `La prensa trabajó ${o.T_op} de 480 minutos (${(o.D * 100).toFixed(0)}%). A ${o.speedPct}% de velocidad hizo ${o.totPzas} piezas y salieron <strong>${o.goodPzas} buenas</strong>`;
+    const planLine = o => `${chainLine(o)}${o.goodPzas < 720 ? `: <strong>faltan ${720 - o.goodPzas}</strong>` : o.goodPzas > 720 ? `: sobran ${o.goodPzas - 720}` : ''}.`;
+    const fixLine = (key, o) => `${FIXES[key].name}: de ${FIXES[key].from} a ${FIXES[key].to}. Salen ${o.goodPzas} piezas buenas en vez de ${BASE2}: <strong>${o.goodPzas - BASE2} más</strong>.`;
+    const net3 = (o, m) => (o.goodPzas - BASE3) * MARGIN - extCost(m);
+    const netLine = (o, m) => `La prensa para ${60 - m} minutos y salen ${o.goodPzas - BASE3} piezas más, que dejan $${thou((o.goodPzas - BASE3) * MARGIN)}. La preparación cuesta $${thou(extCost(m))}. ${net3(o, m) < 0 ? `<strong>Pierdes $${thou(-net3(o, m))}</strong>` : `<strong>Quedan $${thou(net3(o, m))}</strong>`} por turno.`;
+    const cost4 = v => extCost(v.ext) + velCost(v.speed_pct);
+    const buyLine = (o, v) => `Salen <strong>${o.goodPzas} piezas buenas</strong>${o.goodPzas < MRP_TARGET ? `: faltan ${MRP_TARGET - o.goodPzas}` : ''}. Costo: $${thou(extCost(v.ext))} por la preparación y $${thou(velCost(v.speed_pct))} por la velocidad, <strong>$${thou(cost4(v))}</strong> en total${cost4(v) > BUDGET ? `: te pasas por $${thou(cost4(v) - BUDGET)}` : ''}.`;
+
+    function lossBars(st) {
+      const o = computeOEE({ ...st, mejora: null });
+      const rows = [['Velocidad baja', o.lossSpeed], ['Cambio de molde', o.setupMin], ['Averías', o.averiasMin], ['Piezas defectuosas', o.lossQual]];
+      const W = LabCycle.narrow() ? 380 : 740, x0 = 146, x1 = W - 62;
+      const MONO = 'font-family="ui-monospace,Menlo,monospace" font-size="11"';
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Minutos del turno que se pierden hoy por cada causa</span></div>
+        <svg class="cy-chart" viewBox="0 0 ${W} 150" role="img" aria-label="${rows.map(r => `${r[0]}: ${Math.round(r[1])} minutos`).join('; ')}">
+          ${rows.map((r, i) => { const w = (r[1] / 90) * (x1 - x0), y = 14 + i * 33; return `<text x="${x0 - 10}" y="${y + 15}" text-anchor="end" ${MONO} fill="#231e16">${r[0]}</text><rect x="${x0}" y="${y}" width="${w.toFixed(1)}" height="22" fill="${i ? '#9fb0c4' : '#1d4f91'}"/><text x="${(x0 + w + 8).toFixed(1)}" y="${y + 15}" ${MONO} font-weight="700" fill="#231e16">${Math.round(r[1])} min</text>`; }).join('')}
+        </svg>`;
+    }
+
+    function buildStepChart(st) {
+      const { step, trials, reveal } = st.cy;
+      const narrow = LabCycle.narrow();
+      if (step === 1) {
+        if (reveal) return lossBars(st);
+        const seen = [...new Map(trials.map(t => [t.v.mejora, t])).keys()];
+        return `<div class="cy-chart-head"><span class="cy-chart-title">Mejoras que se pueden comprar</span></div>
+          <table class="oee-tries"><thead><tr><th>Mejora</th><th>Hoy</th><th>Quedaría en</th><th>Piezas buenas de más</th></tr></thead><tbody>${Object.entries(FIXES).map(([k, x]) => `<tr><td>${x.name}</td><td>${x.from}</td><td>${x.to}</td><td>${seen.includes(k) ? `<strong>${at(st, { mejora: k }).goodPzas - BASE2}</strong>` : 'sin probar'}</td></tr>`).join('')}</tbody></table>`;
+      }
+      if (step === 3) {
+        const pts = reveal ? [{ v: { ext: st.ext, speed_pct: st.speed_pct } }] : trials;
+        const need = [];
+        for (let e = 0; e <= 55; e += 1) {
+          const v = (MRP_TARGET / (2 * (390 + e) * 0.95)) * 100;
+          if (v <= 100) need.push([e, v]);
+        }
+        const buy = [];
+        for (let e = 0; e <= 55; e += 1) buy.push([e, Math.min(100, 80 + Math.sqrt((BUDGET - extCost(e)) / 4))]);
+        return LabCycle.chart({
+          title: 'Piezas buenas según la preparación y la velocidad',
+          label: pts.map(t => `${t.v.ext} minutos y ${t.v.speed_pct}%: ${at(st, t.v).goodPzas} piezas`).join('; ') || 'Sin pruebas todavía',
+          x: { min: 0, max: 55, ticks: [0, 10, 20, 30, 40, 50], label: narrow ? 'min preparados antes' : 'minutos preparados antes de parar' },
+          y: { min: 78, max: 102, ticks: [80, 85, 90, 95, 100], fmt: v => `${v}%` },
+          legend: reveal ? [{ name: '780 piezas (arriba se cumple)', color: '#24573e' }, { name: '$1,800 (abajo alcanza)', color: '#a63228' }] : [{ name: 'Piezas buenas de cada prueba', color: '#1d4f91' }],
+          series: reveal ? [{ color: '#24573e', points: need }, { color: '#a63228', points: buy, dash: '5 3' }] : [],
+          dots: pts.map(t => ({ x: t.v.ext, y: t.v.speed_pct, color: '#1d4f91', strong: reveal, text: `${at(st, t.v).goodPzas}` })),
+        });
+      }
+      const key = step === 0 ? 'averias_min' : 'ext';
+      const f = x => (step === 0 ? at(st, { averias_min: x }).goodPzas : net3(at(st, { ext: x }), x));
+      const xs = reveal ? [st[key]] : [...new Set(trials.map(t => t.x))];
+      const grid = Array.from({ length: step === 0 ? 19 : 11 }, (_, i) => i * 5);
+      return LabCycle.chart(step === 0 ? {
+        title: 'Piezas buenas según los minutos de averías',
+        label: xs.map(x => `${x} minutos: ${f(x)} piezas`).join('; ') || 'Sin pruebas todavía',
+        x: { min: 0, max: 90, ticks: [0, 15, 30, 45, 60, 75, 90], label: narrow ? 'min de averías' : 'minutos parada por averías' },
+        y: { min: 550, max: 850, ticks: [550, 650, 750, 850], fmt: thou },
+        legend: [{ name: 'Piezas buenas', color: '#1d4f91' }],
+        hline: [{ at: 720, color: '#24573e', text: 'pedido: 720' }],
+        series: reveal ? [{ color: '#1d4f91', points: grid.map(x => [x, f(x)]) }] : [],
+        dots: xs.map(x => ({ x, y: f(x), color: '#1d4f91', strong: reveal, text: `${f(x)}` })),
+      } : {
+        title: 'Lo que queda por turno después de pagar la preparación',
+        label: xs.map(x => `${x} minutos: ${Math.round(f(x))} pesos`).join('; ') || 'Sin pruebas todavía',
+        x: { min: 0, max: 50, ticks: [0, 10, 20, 30, 40, 50], label: narrow ? 'min preparados antes' : 'minutos preparados antes de parar' },
+        y: { min: -100, max: 350, ticks: [-100, 0, 100, 200, 300], fmt: v => (v < 0 ? `-$${-v}` : `$${v}`) },
+        legend: [{ name: 'Dinero que queda', color: '#1d4f91' }],
+        series: reveal ? [{ color: '#1d4f91', points: grid.map(x => [x, f(x)]) }] : [],
+        dots: xs.map(x => ({ x, y: f(x), color: '#1d4f91', strong: reveal, text: `$${Math.round(f(x))}`.replace('$-', '-$') })),
+      });
     }
 
     /* ---------- Estado Inicial ---------- */
@@ -1142,8 +1272,8 @@
       semester: 'Semestre 7 · Producción y Lean',
       stepLabel: 'Pieza 3 de 3',
       title: 'OEE (6 Grandes Pérdidas), SMED y Capacidad MRP',
-      subtitle: 'Descompón la eficiencia real en Disponibilidad × Rendimiento × Calidad, reduce cambios con SMED y valida el plan MRP.',
-      intuition: 'Un 85% en cada factor no da 85% global: 0.85 × 0.85 × 0.85 se hunde al 61%. Convertir tiempos de cambio internos en externos (SMED) recupera capacidad real sin invertir en otra máquina.',
+      subtitle: 'Encuentra por qué una prensa entrega menos piezas de las posibles y decide qué mejorar primero.',
+      cycle: true,
       prev: { label: 'Pieza 14 · Balanceo y Takt Time', href: '02-balanceo-takt.html' },
       next: { label: 'Pieza 16 · EOQ, ROP y Stock', href: '../semestre-08/01-eoq-rop-stock.html' },
       getUI: () => ui,
@@ -1175,124 +1305,181 @@
         }
       ],
 
+      freeSetup: st => {
+        Object.assign(st, { setup_min: 60, averias_min: 30, speed_pct: 86, scrap_pct: 6, pulse: null, mejora: null, ext: null, b0: null });
+      },
+
       lessons: [
         {
-          id: 'l1_smed',
-          title: 'Convertir setup interno en externo (SMED)',
-          summary: 'Separa preparación externa (máquina corriendo) y acopla amarres rápidos.',
-          body: `
-            <p>En la metodología <strong>SMED</strong> (<em>Single-Minute Exchange of Die</em>), un cambio de referencia lento ocurre cuando todo se hace con la prensa detenida (<strong>setup interno</strong>).</p>
-            <p>Al precalentar el molde y alinear herramientas sobre el <strong>carro SMED</strong> mientras la máquina produce (<strong>setup externo</strong>), más amarres neumáticos sin pernos, el cambio baja de <code>60 min</code> a menos de <code>15 min</code> y el carro se acopla en zona verde.</p>
-          `,
-          buttonLabel: 'Cargar turno base (setup 60m, averías 35m)',
-          apply: (st, uiRef) => {
-            st.setup_min = 60;
-            st.averias_min = 35;
-            st.speed_pct = 86;
-            st.scrap_pct = 6;
-            st.pulse = null;
-            if (uiRef) uiRef.flash('Turno base cargado (setup 60 min · averías 35 min · D = 80.2%)');
+          id: 'c15_tres_porcentajes',
+          title: '¿Tres porcentajes buenos dan un buen turno?',
+          story: '<p>Una prensa puede hacer <strong>960 piezas</strong> en un turno de 480 minutos. Ayer paró 120 minutos: 30 por el cambio de molde y 90 por averías. Trabajó <strong>75% del turno</strong>, a <strong>90% de su velocidad</strong>, y <strong>95% de las piezas</strong> salió bien.</p>',
+          setup: st => Object.assign(st, { setup_min: 30, averias_min: 90, speed_pct: 90, scrap_pct: 5, pulse: null, mejora: null, ext: null, b0: { averias_min: 90 } }),
+          data: [['Cambio de molde', '30 min'], ['Velocidad', '90%'], ['Piezas que salen bien', '95%']],
+          control: { key: 'averias_min', label: 'Minutos parada por averías', min: 0, max: 90, step: 5, format: v => `${v} min` },
+          predict: {
+            q: 'De las 960 piezas posibles, ¿qué parte salió buena ayer?',
+            options: ['Cerca de 87%, el promedio de los tres', '75%, el más bajo de los tres', 'Cerca de 64%, menos que cualquiera de los tres'],
+            actual: 'Salió buena el 64%: 616 piezas de 960.',
           },
-          challengeTitle: 'Reto 1 · Cambios de un dígito (SMED)',
-          challengeText: 'Reduce el tiempo de cambio a <code>setup_min ≤ 15 min</code> manteniendo <code>averias_min ≤ 30 min</code> para elevar la Disponibilidad a <strong><code>D ≥ 90.0%</code></strong>.',
-          check: st => {
-            const o = computeOEE(st);
-            return o.setupMin <= 15 && o.averiasMin <= 30 && o.D >= 0.90 - 1e-6;
+          goal: 'Hoy piden 720 piezas buenas. Baja las averías lo justo: mantener la prensa cuesta, así que no dejes más de 20 piezas de sobra.',
+          trial: {
+            label: 'Trabajar el turno',
+            max: 5,
+            out: 'Mira entre qué dos pruebas quedó el pedido en la gráfica.',
+            start: 'Elige cuántos minutos de averías aceptas y mira cuántas piezas buenas salen.',
+            run: st => { const g = computeOEE(st).goodPzas; return { g, hit: g >= 720 && g <= 740 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${planLine(at(st, t.v))} ${t.g < 720 ? 'Hace falta que trabaje más tiempo.' : 'Se cumple, pero pagaste mantenimiento de más.'}`,
+            live: st => planLine(computeOEE(st)),
+            after: (_st, uiRef) => triggerCyclePulse(_st, 'press', uiRef || ui),
           },
-          feedback: st => {
-            const o = computeOEE(st);
-            return `Setup = ${o.setupMin} min (req. ≤ 15) · Averías = ${o.averiasMin} min (req. ≤ 30) · D = ${(o.D * 100).toFixed(1)}% (meta ≥ 90.0%)`;
-          }
+          explain: {
+            q: 'Ayer los porcentajes fueron 75, 90 y 95. ¿Por qué salió buena solo el 64%?',
+            options: [
+              { t: 'Cada porcentaje se aplica a lo que dejó el anterior', ok: true },
+              { t: 'El resultado es el promedio de los tres porcentajes', why: 'El promedio es 87% y habría dado 832 piezas. Lee el texto de tus pruebas: primero los minutos, luego las piezas hechas, luego las buenas.' },
+              { t: 'Solo cuenta el porcentaje más bajo de los tres', why: 'Con 75% habrían salido 720 piezas y salieron 616. Mira qué les pasa a las piezas después de contar los minutos.' },
+            ],
+            concept: '<p>Los tres porcentajes se multiplican. El resultado se llama <strong>eficiencia global del equipo (OEE)</strong>:</p><p class="cy-formula">OEE = D × R × Q</p><p>D es la parte del turno que la máquina trabaja (disponibilidad), R su velocidad frente a la ideal (rendimiento) y Q la parte de piezas buenas (calidad). Ayer: 0.75 × 0.90 × 0.95 = 0.64.</p>',
+          },
+          apply: [
+            { q: 'Una empacadora trabaja 90% del turno, a 80% de su velocidad, y 95% de las cajas sale bien. Podría hacer 1,000 cajas. ¿Cuántas buenas salen?', unit: 'cajas', answer: 684, tol: 14, hint: 'Aplica un porcentaje, y al resultado aplícale el siguiente.', solution: '1,000 × 0.90 × 0.80 × 0.95 = 684 cajas.' },
+            { q: 'Una impresora trabaja 80% del día, a 75% de su velocidad, y 90% de las hojas sale bien. Podría hacer 1,000 hojas. ¿Cuántas buenas salen?', unit: 'hojas', answer: 540, tol: 11, hint: 'Aplica un porcentaje, y al resultado aplícale el siguiente.', solution: '1,000 × 0.80 × 0.75 × 0.90 = 540 hojas.' },
+            { q: 'Un horno trabaja 75% del turno, a 80% de su ritmo, y 90% de los panes sale bien. Podría hacer 500 panes. ¿Cuántos buenos salen?', unit: 'panes', answer: 270, tol: 5, hint: 'Aplica un porcentaje, y al resultado aplícale el siguiente.', solution: '500 × 0.75 × 0.80 × 0.90 = 270 panes.' },
+          ],
         },
         {
-          id: 'l2_mrp',
-          title: 'Cumplir el plan MRP (≥ 780 pzas buenas)',
-          summary: 'La capacidad real de entrega cae por debajo de las 960 pzas teóricas de catálogo.',
-          body: `
-            <p>Un turno de <code>480 min</code> a ciclo ideal de <code>0.50 min/pza</code> promete <code>960 pzas</code> teóricas. Sin embargo, el <strong>plan MRP</strong> exige <code>780 piezas buenas</code>, y en el caso base apenas salen <code>631</code> (déficit de <code>−149</code>).</p>
-            <p>Incluso aplicando solo SMED (<code>setup = 10 min</code>) las buenas suben a <code>712</code>: aún faltan <code>68</code> piezas. Debes combinar paradas bajas, velocidad y calidad.</p>
-          `,
-          buttonLabel: 'Cargar solo SMED (712 pzas — aún falta MRP)',
-          apply: (st, uiRef) => {
-            st.setup_min = 10;
-            st.averias_min = 30;
-            st.speed_pct = 86;
-            st.scrap_pct = 6;
-            if (uiRef) {
-              triggerCyclePulse(st, 'smed', uiRef);
-              uiRef.flash('Solo SMED: 712 pzas buenas (aún faltan 68 para MRP 780)');
-            }
+          id: 'c15_primera_perdida',
+          title: '¿Qué pérdida atacar primero?',
+          story: '<p>Otra prensa igual pierde piezas por cuatro causas: para <strong>60 minutos</strong> en el cambio de molde y <strong>30 minutos</strong> por averías, trabaja a <strong>80% de su velocidad</strong> y <strong>8% de las piezas</strong> sale mal. Hoy entrega 574 buenas. Hay dinero para una sola mejora y las cuatro cuestan lo mismo.</p>',
+          setup: st => Object.assign(st, { setup_min: 60, averias_min: 30, speed_pct: 80, scrap_pct: 8, pulse: null, mejora: null, ext: null, mejora: 'av', b0: { mejora: null } }),
+          data: [['Hoy salen', '574 buenas'], ['Turno', '480 min'], ['Dinero para', 'una mejora']],
+          control: { key: 'mejora', label: 'Mejora que compras', choices: Object.entries(FIXES).map(([k, x]) => [k, x.name]) },
+          predict: {
+            q: 'Las averías detienen la prensa 30 minutos. El resto del turno trabaja a 80% de su velocidad. ¿Cuál de las dos cosas quita más piezas?',
+            options: ['Las averías, porque la prensa se detiene', 'La velocidad baja, aunque nunca se detenga', 'Las dos quitan casi lo mismo'],
+            actual: 'La velocidad baja: equivale a tener la prensa parada 78 minutos.',
           },
-          challengeTitle: 'Reto 2 · Cierra la brecha MRP',
-          challengeText: 'Mejora paradas, rendimiento y calidad sin comprar otra prensa hasta entregar al menos <strong><code>780 piezas buenas</code></strong> en la tarima verde MRP.',
-          check: st => computeOEE(st).goodPzas >= MRP_TARGET,
-          feedback: st => {
-            const o = computeOEE(st);
-            return `Piezas buenas = ${o.goodPzas} / 780 (balance ${o.mrpGap >= 0 ? '+' : ''}${o.mrpGap}) · OEE = ${(o.OEE * 100).toFixed(1)}%`;
-          }
+          goal: 'Compra la mejora que más piezas buenas agrega.',
+          trial: {
+            label: 'Comprar y probar',
+            max: 3,
+            out: 'Calcula cuántos minutos equivalen a trabajar 390 minutos a 80% de velocidad.',
+            start: 'Elige una mejora. En la tabla está lo que cambia con cada una.',
+            run: st => { const g = computeOEE(st).goodPzas; return { g, hit: Object.keys(FIXES).every(k => at(st, { mejora: k }).goodPzas <= g) }; },
+            ok: t => t.hit,
+            text: (t, st) => `${fixLine(t.v.mejora, at(st, t.v))} ${t.hit ? '' : 'Hay otra que agrega más por el mismo dinero.'}`,
+            live: st => fixLine(st.mejora, computeOEE(st)),
+            after: (_st, uiRef) => triggerCyclePulse(_st, 'press', uiRef || ui),
+          },
+          explain: {
+            q: 'Las cuatro mejoras cuestan lo mismo. ¿Por qué rindió más subir la velocidad?',
+            options: [
+              { t: 'Subir la velocidad es siempre lo mejor', why: 'Si la prensa ya trabajara a 98%, quedaría muy poco por ganar. Compara en la gráfica cuántos minutos se pierden hoy por cada causa.' },
+              { t: 'Las averías no quitaban piezas buenas', why: 'Sí quitan: bajarlas de 30 a 10 minutos agrega 30 piezas. Compara en la gráfica los minutos de cada causa.' },
+              { t: 'Ir lento era la pérdida más grande', ok: true },
+            ],
+            concept: '<p>Para comparar pérdidas distintas, pásalas a la misma unidad. Los minutos que se pierden por ir lento son:</p><p class="cy-formula">Minutos perdidos = T × (1 − R)</p><p>T es el tiempo trabajado y R la velocidad: 390 × (1 − 0.80) = 78 minutos, más que el cambio (60) o las averías (30). Averías, cambios, paros cortos, ritmo lento, defectos y arranque son las <strong>seis grandes pérdidas</strong>. Antes de decidir, mira también cuánto se puede recuperar de cada una.</p>',
+          },
+          apply: [
+            { q: 'Una sierra trabaja 400 minutos a 85% de su velocidad. ¿A cuántos minutos parada equivale ir lento?', unit: 'minutos', answer: 60, tol: 1.2, hint: 'Calcula qué parte de la velocidad falta y aplícala al tiempo trabajado.', solution: '400 × (1 − 0.85) = 60 minutos.' },
+            { q: 'Una caja de supermercado atiende 300 minutos a 70% de su ritmo ideal. ¿A cuántos minutos cerrada equivale ir lento?', unit: 'minutos', answer: 90, tol: 1.8, hint: 'Calcula qué parte del ritmo falta y aplícala al tiempo trabajado.', solution: '300 × (1 − 0.70) = 90 minutos.' },
+            { q: 'Una lavadora industrial trabaja 450 minutos a 80% de su velocidad. ¿A cuántos minutos parada equivale ir lento?', unit: 'minutos', answer: 90, tol: 1.8, hint: 'Calcula qué parte de la velocidad falta y aplícala al tiempo trabajado.', solution: '450 × (1 − 0.80) = 90 minutos.' },
+          ],
         },
         {
-          id: 'l3_averia',
-          title: 'Recuperación tras avería crítica',
-          summary: 'Inspecciona los subsistemas internos con Rayos X y controla el tiempo de paro.',
-          body: `
-            <p>Una falla en la bomba hidráulica o en los amarres dispara las averías no planificadas (Pérdida 1), desplomando tanto la Disponibilidad como la entrega al cliente.</p>
-            <p>Activa <strong>Rayos X</strong> para inspeccionar la unidad hidráulica, los amarres SMED, el encoder <code>R</code> y el sensor óptico <code>Q</code>; luego reduce las averías y recupera la línea.</p>
-          `,
-          buttonLabel: 'Cargar escena con avería crítica (75 min)',
-          apply: (st, uiRef) => {
-            st.setup_min = 30;
-            st.averias_min = 75;
-            st.speed_pct = 82;
-            st.scrap_pct = 7;
-            if (uiRef) {
-              triggerCyclePulse(st, 'fault', uiRef);
-              uiRef.flash('Avería crítica: bomba hidráulica con 75 min de paro');
-            }
+          id: 'c15_cambio_molde',
+          title: '¿Cuánto preparar antes de parar?',
+          story: '<p>Cambiar el molde lleva <strong>60 minutos de trabajo</strong>, todos con la prensa parada. Una parte se puede hacer antes, mientras la prensa sigue trabajando: traer el molde, calentarlo, alinear las piezas. Cada pieza buena de más deja <strong>$12</strong>. Preparar cuesta poco al principio y cada vez más, porque hacen falta un carro, un ayudante y sujeciones rápidas.</p>',
+          setup: st => Object.assign(st, { setup_min: 60, averias_min: 30, speed_pct: 90, scrap_pct: 5, pulse: null, mejora: null, ext: null, ext: 50, b0: { ext: 0 } }),
+          data: [['Cambio de molde', '60 min de trabajo'], ['Piezas buenas', '1.7 por minuto'], ['Cada pieza deja', '$12']],
+          control: { key: 'ext', label: 'Minutos que se preparan antes de parar', min: 0, max: 50, step: 5, format: v => `${v} min` },
+          predict: {
+            q: 'La prensa hace cerca de 1.7 piezas buenas por minuto. Si 30 de los 60 minutos del cambio se hacen antes de parar, ¿cuántas piezas buenas más salen en el turno?',
+            unit: 'piezas',
+            actual: 'Salen 51 más: la prensa trabaja 30 minutos que antes estaba parada.',
           },
-          challengeTitle: 'Reto 3 · Diagnóstico y recuperación',
-          challengeText: 'Activa <strong>Rayos X</strong> para inspeccionar el interior, reduce las averías a <strong><code>averias_min ≤ 20 min</code></strong> y recupera un <strong><code>OEE ≥ 75.0%</code></strong>.',
-          check: st => {
-            const o = computeOEE(st);
-            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
-            return xrOn && o.averiasMin <= 20 && o.OEE >= 0.75 - 1e-6;
+          goal: 'Elige cuánto preparar antes para que queden al menos $250 por turno después de pagar la preparación.',
+          trial: {
+            label: 'Hacer el cambio',
+            max: 5,
+            out: 'Compara en la gráfica las dos mejores pruebas y busca entre ellas.',
+            start: 'Elige cuántos minutos del cambio se preparan con la prensa trabajando.',
+            run: st => { const net = net3(computeOEE(st), st.ext); return { net, hit: net >= 250 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${netLine(at(st, t.v), t.x)} ${t.x > 30 ? 'Los últimos minutos cuestan más de lo que dejan.' : t.x < 25 ? 'Todavía hay minutos baratos por aprovechar.' : ''}`,
+            live: st => netLine(computeOEE(st), st.ext),
+            after: (_st, uiRef) => triggerCyclePulse(_st, 'smed', uiRef || ui),
           },
-          feedback: st => {
-            const o = computeOEE(st);
-            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
-            return `Rayos X: ${xrOn ? 'Activo ✓' : 'Inactivo (actívalo)'} · Averías = ${o.averiasMin} min (req. ≤ 20) · OEE = ${(o.OEE * 100).toFixed(1)}% (meta ≥ 75.0%)`;
-          }
+          explain: {
+            q: 'El cambio sigue llevando 60 minutos de trabajo. ¿Por qué salen más piezas?',
+            options: [
+              { t: 'El ayudante cambia el molde más rápido', why: 'El trabajo suma 60 minutos en todas las pruebas. Mira cuántos de ellos pasan con la prensa parada.' },
+              { t: 'La prensa produce durante la preparación', ok: true },
+              { t: 'El molde nuevo trabaja a más velocidad', why: 'La velocidad fue 90% en todas las pruebas. Mira cuántos minutos para la prensa.' },
+            ],
+            concept: '<p>Lo que se hace con la máquina parada se llama <strong>preparación interna</strong>; lo que se hace mientras trabaja, <strong>preparación externa</strong>. Pasar tareas de interna a externa es la idea central de <strong>SMED</strong> (cambio de molde en menos de diez minutos).</p><p class="cy-formula">Paro = cambio total − preparación externa</p><p>Las piezas ganadas son los minutos que ya no para, por las piezas que hace por minuto. Conviene seguir mientras el siguiente minuto deje más de lo que cuesta.</p>',
+          },
+          apply: [
+            { q: 'Una imprenta hace 4 folletos por minuto y cambia de trabajo 2 veces al día. Cada cambio la para 50 minutos, y 30 de ellos se pueden hacer antes. ¿Cuántos folletos más salen al día?', unit: 'folletos', answer: 240, tol: 5, hint: 'Calcula cuántos minutos deja de parar en los 2 cambios.', solution: '2 × 30 = 60 minutos, y 60 × 4 = 240 folletos.' },
+            { q: 'Una llenadora hace 10 botellas por minuto y cambia de sabor 3 veces al día. Cada cambio la para 40 minutos, y 25 de ellos se pueden hacer antes. ¿Cuántas botellas más salen al día?', unit: 'botellas', answer: 750, tol: 15, hint: 'Calcula cuántos minutos deja de parar en los 3 cambios.', solution: '3 × 25 = 75 minutos, y 75 × 10 = 750 botellas.' },
+            { q: 'Una cortadora hace 5 piezas por minuto y cambia de cuchilla 3 veces al día. Cada cambio la para 35 minutos, y 20 de ellos se pueden hacer antes. ¿Cuántas piezas más salen al día?', unit: 'piezas', answer: 300, tol: 6, hint: 'Calcula cuántos minutos deja de parar en los 3 cambios.', solution: '3 × 20 = 60 minutos, y 60 × 5 = 300 piezas.' },
+          ],
         },
         {
-          id: 'l4_world_class',
-          title: 'Reto Clase Mundial (OEE ≥ 85.0%)',
-          summary: 'Alcanza excelencia simultánea en Disponibilidad, Rendimiento, Calidad y MRP.',
-          body: `
-            <p>El estándar industrial <strong>Clase Mundial</strong> exige un <code>OEE ≥ 85.0%</code>. Como <code>0.90 × 0.95 × 0.98 = 83.8%</code>, ¡ni siquiera cumplir el mínimo en los tres factores basta!</p>
-            <p>Debes mantener SMED ágil, Mantenimiento Productivo Total (<strong>TPM</strong>), ritmo cercano al ideal y cero defectos para superar simultáneamente todas las metas.</p>
-          `,
-          buttonLabel: 'Cargar línea casi lista (70.9% OEE)',
-          apply: (st, uiRef) => {
-            st.setup_min = 25;
-            st.averias_min = 30;
-            st.speed_pct = 86;
-            st.scrap_pct = 5;
-            if (uiRef) uiRef.flash('Ajusta los 4 parámetros hasta superar 85.0% OEE');
+          id: 'c15_cumplir_plan',
+          title: '¿Cómo cumplir el plan con lo que hay?',
+          story: '<p>El plan pide <strong>780 piezas buenas</strong> por turno. Hoy la prensa para 90 minutos (60 por el cambio y 30 por averías), trabaja a <strong>80% de velocidad</strong> y 95% de las piezas sale bien. Puedes preparar parte del cambio antes de parar y subir la velocidad, con <strong>$1,800</strong> en total. Cada avance cuesta más que el anterior.</p>',
+          setup: st => Object.assign(st, { setup_min: 60, averias_min: 30, speed_pct: 80, scrap_pct: 5, pulse: null, mejora: null, ext: null, ext: 0, b0: { ext: 0, speed_pct: 80 } }),
+          data: [['Plan', '780 buenas'], ['Hoy salen', '593'], ['Presupuesto', '$1,800']],
+          control: [
+            { key: 'ext', label: 'Minutos preparados antes', min: 0, max: 55, step: 5, format: v => `${v} min` },
+            { key: 'speed_pct', label: 'Velocidad de la prensa', min: 80, max: 100, step: 2, format: v => `${v}%` },
+          ],
+          predict: {
+            q: 'Si el dinero no fuera problema, ¿alcanzaría una sola de las dos mejoras para llegar a 780?',
+            options: ['Sí, con la velocidad al 100%', 'Sí, sin paro por cambio de molde', 'No, hacen falta las dos'],
+            actual: 'Hacen falta las dos. Con la velocidad al 100% salen 741, y preparando 55 minutos antes salen 676.',
           },
-          challengeTitle: 'Reto 4 · Excelencia operacional simultánea',
-          challengeText: 'Logra al mismo tiempo <strong><code>D ≥ 90%</code></strong>, <strong><code>R ≥ 95%</code></strong>, <strong><code>Q ≥ 98%</code></strong>, <strong><code>OEE ≥ 85.0%</code></strong> y superávit MRP (<strong><code>≥ 780 pzas</code></strong>).',
-          check: st => {
-            const o = computeOEE(st);
-            return o.D >= 0.90 - 1e-6 && o.R >= 0.95 - 1e-6 && o.Q >= 0.98 - 1e-6 && o.OEE >= 0.85 - 1e-6 && o.goodPzas >= MRP_TARGET;
+          goal: 'Entrega al menos 780 piezas buenas sin gastar más de $1,800.',
+          trial: {
+            label: 'Probar el plan',
+            max: 6,
+            out: 'Reparte: baja la mejora que más cuesta en tu última prueba y sube un poco la otra.',
+            start: 'Elige las dos mejoras y mira cuántas piezas buenas salen y cuánto cuestan.',
+            run: st => { const g = computeOEE(st).goodPzas, c = cost4(st); return { g, c, hit: g >= MRP_TARGET && c <= BUDGET }; },
+            ok: t => t.hit,
+            text: (t, st) => `${buyLine(at(st, t.v), t.v)} ${t.g < MRP_TARGET && t.c <= BUDGET ? 'Todavía queda dinero para mejorar.' : t.g >= MRP_TARGET && t.c > BUDGET ? 'El plan se cumple, pero no alcanza el dinero.' : t.hit ? '' : 'El gasto se fue casi todo a una sola mejora.'}`,
+            live: st => buyLine(computeOEE(st), st),
+            after: (_st, uiRef) => triggerCyclePulse(_st, 'press', uiRef || ui),
           },
-          feedback: st => {
-            const o = computeOEE(st);
-            return `D=${(o.D * 100).toFixed(1)}% (≥90%) · R=${(o.R * 100).toFixed(0)}% (≥95%) · Q=${(o.Q * 100).toFixed(0)}% (≥98%) · OEE=${(o.OEE * 100).toFixed(1)}% (≥85%) · MRP=${o.goodPzas}/780`;
-          }
-        }
+          explain: {
+            q: '¿Por qué sale mejor repartir el dinero que llevar una mejora al máximo?',
+            options: [
+              { t: 'Cada avance cuesta más que el anterior', ok: true },
+              { t: 'La prensa no puede trabajar al 100%', why: 'Sí puede: ponla al 100% y saldrán 741 piezas o más. Fíjate en cuánto cuesta pasar de 98% a 100%.' },
+              { t: 'Quitar paros deja de sumar piezas', why: 'Cada minuto de paro que quitas sigue sumando casi dos piezas. Fíjate en cuánto cuestan los últimos.' },
+            ],
+            concept: '<p>Las piezas que hacen falta salen del plan de producción, que alimenta el <strong>MRP</strong> (planeación de requerimientos de materiales). Para saber si la máquina puede cumplirlo:</p><p class="cy-formula">Buenas = (T / c) × OEE</p><p>T son los minutos del turno y c los minutos por pieza a velocidad ideal: 480 / 0.5 = 960. Entregar 780 exige un OEE de 780 / 960 = 81%.</p>',
+          },
+          apply: [
+            { q: 'Un turno de 480 minutos tiene 80 de paro. La máquina hace 2 piezas por minuto a velocidad ideal, trabaja a 90% y 95% sale bien. ¿Cuántas buenas entrega?', unit: 'piezas', answer: 684, tol: 14, hint: 'Empieza por los minutos trabajados. Luego aplica las piezas por minuto y los dos porcentajes.', solution: '400 × 2 × 0.90 × 0.95 = 684 piezas.' },
+            { q: 'Una lavandería abre 450 minutos y para 50. Lava 1 prenda por minuto a ritmo ideal, trabaja a 80% y 90% sale limpia al primer lavado. ¿Cuántas prendas limpias entrega?', unit: 'prendas', answer: 288, tol: 6, hint: 'Empieza por los minutos trabajados. Luego aplica el ritmo y los dos porcentajes.', solution: '400 × 1 × 0.80 × 0.90 = 288 prendas.' },
+            { q: 'Una línea de yogur tiene 500 minutos y para 100. Llena 3 vasos por minuto a velocidad ideal, trabaja a 90% y 90% sale bien. ¿Cuántos vasos buenos entrega?', unit: 'vasos', answer: 972, tol: 19, hint: 'Empieza por los minutos trabajados. Luego aplica los vasos por minuto y los dos porcentajes.', solution: '400 × 3 × 0.90 × 0.90 = 972 vasos.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c15_tres_porcentajes', name: 'Eficiencia global del equipo', formula: 'OEE = D × R × Q', note: 'Tiempo trabajado, velocidad y piezas buenas, cada uno como parte del ideal.' },
+            { id: 'c15_primera_perdida', name: 'Minutos perdidos por ir lento', formula: 'T × (1 − R)', note: 'T es el tiempo trabajado y R la velocidad frente a la ideal.' },
+            { id: 'c15_cambio_molde', name: 'Paro por cambio', formula: 'cambio total − preparación externa', note: 'La externa se hace con la máquina trabajando.' },
+            { id: 'c15_cumplir_plan', name: 'Piezas buenas por turno', formula: '(T / c) × OEE', note: 'T es el turno y c los minutos por pieza a velocidad ideal.' },
+          ]);
+        }
         const o = computeOEE(st);
         return `
           <div class="formula-box">
@@ -1341,6 +1528,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const o = computeOEE(st);
         const lossTag = o.lossAvail >= o.lossSpeed && o.lossAvail >= o.lossQual
           ? `Disponibilidad (−${o.lossAvail.toFixed(0)} min entre ${o.setupMin}m de setup y ${o.averiasMin}m de averías)`
@@ -1357,104 +1545,84 @@
         return `<strong>Meta MRP cubierta (${o.goodPzas} pzas, +${o.mrpGap}):</strong> aunque cumples el envío, tu OEE es <strong>${(o.OEE * 100).toFixed(1)}%</strong>. El mayor margen de mejora sigue en <strong>${lossTag}</strong>.`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => isGuided(st) ? buildStepChart(st) : buildLiveDiagrams(st),
 
       quiz: [
         {
-          id: 'q1_producto',
-          q: 'Una línea opera un turno con Disponibilidad D = 90%, Rendimiento R = 80% y Calidad Q = 95%. ¿Cuál es su OEE real aproximado?',
-          options: [
-            '88.3%, porque corresponde al promedio aritmético de los tres porcentajes.',
-            '68.4%, porque las pérdidas se multiplican: 0.90 × 0.80 × 0.95 = 0.684.',
-            '65.0%, porque las tres pérdidas porcentuales se suman y se restan al 100%.'
-          ],
+          id: 'c15_q1_tres_95',
+          q: 'Una línea tiene 95% de tiempo trabajado, 95% de velocidad y 95% de piezas buenas. ¿Cuál es su OEE?',
+          options: ['95%, porque los tres son iguales', 'Cerca de 86%, menos que cada uno', 'Cerca de 65%, por sumar las fallas'],
           answer: 1,
-          explain: 'El OEE multiplica D × R × Q. Cada factor reduce la base productiva del anterior: 0.90 × 0.80 × 0.95 = 0.684 (68.4%), muy por debajo del promedio simple.'
+          explain: '0.95 × 0.95 × 0.95 = 0.857. Cada pérdida se aplica a lo que dejó la anterior.',
         },
         {
-          id: 'q2_smed',
-          q: 'En la metodología SMED, ¿cuál es el paso más importante para reducir rápidamente el tiempo de cambio de molde?',
-          options: [
-            'Convertir operaciones de setup interno (con máquina detenida) en setup externo (preparadas mientras la máquina sigue produciendo).',
-            'Aumentar la velocidad de la prensa por encima del 100% para compensar el tiempo perdido.',
-            'Eliminar la inspección de calidad al arranque para no registrar scrap.'
-          ],
+          id: 'c15_q2_por_donde',
+          q: 'Una máquina trabaja a 98% de su velocidad, casi sin defectos, y para 2 horas de un turno de 8 por cambios de producto. ¿Por dónde conviene empezar?',
+          options: ['Por llevar la velocidad a 100%', 'Por revisar mejor cada pieza', 'Por acortar el paro de cambios'],
+          answer: 2,
+          explain: 'El paro quita 120 minutos. Ir a 98% equivale a perder unos 7 (360 × 0.02). Se empieza donde hay más por recuperar.',
+        },
+        {
+          id: 'c15_q3_mismo_trabajo',
+          q: 'Un cambio llevaba 40 minutos de trabajo con la máquina parada. Ahora 25 de esos minutos se hacen antes de parar. ¿Qué mejoró?',
+          options: ['El tiempo que la máquina trabaja', 'El trabajo que lleva el cambio', 'La velocidad con que produce'],
           answer: 0,
-          explain: 'Separar actividades internas de externas (como precalentar el molde y alistar utillaje en el carro SMED antes de parar) recorta el paro productivo sin perder calidad.'
+          explain: 'El trabajo sigue sumando 40 minutos y la velocidad es la misma. La máquina para 15 en vez de 40, así que sube la disponibilidad.',
         },
-        {
-          id: 'q3_perdidas',
-          q: '¿Cómo se asignan las 6 Grandes Pérdidas a los tres factores del OEE?',
-          options: [
-            'Averías y Setup afectan Calidad; Velocidad y Microparadas afectan Disponibilidad.',
-            '1–2 (Averías y Setup) reducen Disponibilidad D; 3–4 (Microparadas y Velocidad lenta) reducen Rendimiento R; 5–6 (Defectos y Arranque) reducen Calidad Q.',
-            'Las 6 pérdidas se restan únicamente del Tiempo Planificado para calcular D.'
-          ],
-          answer: 1,
-          explain: 'Las paradas no planificadas (1) y cambios (2) consumen tiempo disponible (D); microparadas (3) y baja velocidad (4) reducen el ritmo frente al ideal (R); scrap de proceso (5) y rechazo de arranque (6) merman las piezas buenas (Q).'
-        }
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Prensa / Inyectora y molde',
-          role: 'Equipo cuello de botella con ciclo ideal de 0.50 min/pza (960 pzas máx.) y platina con amarres SMED.',
-          focus: (st, uiRef) => {
-            const o = computeOEE(st);
-            uiRef.camTo(48, 35);
-            uiRef.flash(`Prensa: T_op=${o.T_op} min · ciclo ideal 0.50 min/pza`);
-          }
+          name: 'Prensa y molde',
+          role: 'A velocidad ideal hace una pieza cada medio minuto. La consola muestra los minutos trabajados.',
+          focus: (st, uiRef) => { uiRef.camTo(48, 35); uiRef.flash(`La prensa trabaja ${viewOEE(st).T_op} de 480 minutos`); }
         },
         {
           badge: '02',
-          name: 'Carro SMED sobre rieles',
-          role: 'Se acopla en zona verde cuando setup ≤ 15 min (externo) o espera en zona amarilla cuando supera 15 min (interno).',
-          focus: (st, uiRef) => {
-            const o = computeOEE(st);
-            uiRef.camTo(62, 34);
-            uiRef.flash(`Carro SMED: setup ${o.setupMin} min (${o.setupMin <= 15 ? 'externo acoplado' : 'interno lento'})`);
-          }
+          name: 'Carro de cambio',
+          role: 'Lleva el molde nuevo. Está más cerca de la prensa cuanto menos dura el paro por cambio.',
+          focus: (st, uiRef) => { uiRef.camTo(62, 34); uiRef.flash(`Paro por cambio de molde: ${viewOEE(st).setupMin} minutos`); }
         },
         {
           badge: '03',
-          name: 'Columnas de cristal D, R y Q',
-          role: 'Muestran el nivel porcentual de Disponibilidad, Rendimiento y Calidad frente a la línea 85% Clase Mundial.',
-          focus: (st, uiRef) => {
-            const o = computeOEE(st);
-            uiRef.camTo(28, 32);
-            uiRef.flash(`D=${(o.D * 100).toFixed(1)}% · R=${(o.R * 100).toFixed(0)}% · Q=${(o.Q * 100).toFixed(0)}% → OEE ${(o.OEE * 100).toFixed(1)}%`);
-          }
+          name: 'Tres columnas',
+          role: 'De izquierda a derecha: parte del turno trabajada, velocidad frente a la ideal y parte de piezas buenas.',
+          focus: (st, uiRef) => { const o = viewOEE(st); uiRef.camTo(28, 32); uiRef.flash(`Tiempo ${(o.D * 100).toFixed(0)}%, velocidad ${o.speedPct}%, piezas buenas ${100 - o.scrapPct}%`); }
         },
         {
           badge: '04',
-          name: 'Tarima MRP (780) y caneca scrap',
-          role: 'Compara el volumen real de piezas buenas contra el poste de meta 780 y separa defectos en la caneca roja.',
-          focus: (st, uiRef) => {
-            const o = computeOEE(st);
-            uiRef.camTo(18, 36);
-            uiRef.flash(`MRP: ${o.goodPzas}/780 pzas buenas (${o.mrpGap >= 0 ? '+' : ''}${o.mrpGap}) · Scrap ${o.scrapPzas}`);
-          }
+          name: 'Tarima y caneca roja',
+          role: 'La tarima junta las piezas buenas del turno; la caneca, las defectuosas. La marca del poste es lo que hay que entregar.',
+          focus: (st, uiRef) => { const o = viewOEE(st); uiRef.camTo(18, 36); uiRef.flash(o.hidden ? 'La tarima se llena al hacer una prueba' : `${o.goodPzas} piezas buenas y ${o.scrapPzas} defectuosas`); }
         },
         {
           badge: '05',
-          name: 'Sistemas internos (Rayos X)',
-          role: 'Revela la unidad hidráulica, amarres neumáticos rápidos, precalentador SMED, encoder R y sensor óptico Q.',
-          focus: (_st, uiRef) => {
-            uiRef.camTo(45, 36);
-            uiRef.setXR(true);
-            uiRef.flash('Rayos X: hidráulica, amarres rápidos SMED, encoder R y sensor Q');
-          }
+          name: 'Interior de la prensa',
+          role: 'Con Rayos X se ven la bomba hidráulica, los amarres del molde y el calentador del carro.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 36); uiRef.setXR(true); uiRef.flash('Rayos X: bomba hidráulica, amarres y calentador'); }
         }
       ]
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    function guidedLabels(st, inside) {
+      const o = viewOEE(st);
+      return [
+        { at: [30, 26, 40], text: 'PRENSA', on: false },
+        ...(inside ? [{ at: [35, 26, 10], text: 'BOMBA', on: false }] : []),
+        { at: [28, cartYPos(o.setupMin) + 6, 16], text: 'CARRO DE CAMBIO', on: false },
+        { at: [107, 25, 40], text: 'CALIDAD', on: false },
+        { at: [84, 52, 20], text: 'TARIMA', on: false },
+      ];
+    }
+
     const sceneWithXR = xrWrap(makeOEEScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: OEE_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st, true);
         const o = computeOEE(st);
         const cartMidY = cartYPos(o.setupMin) + 6;
         return [
@@ -1468,6 +1636,7 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st, false);
         const o = computeOEE(st);
         const cartMidY = cartYPos(o.setupMin) + 6;
         return [
@@ -1484,7 +1653,7 @@
       mountEl: '#cf-mount',
       fig: '15',
       turn: 'full',
-      title: 'Prensa Industrial OEE, Carro SMED y Capacidad MRP',
+      title: 'Prensa, carro de cambio y piezas del turno',
       credit: false,
       palette: 'mustard',
       size: [OEE_W, OEE_D, OEE_H],
@@ -1493,11 +1662,23 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const o = computeOEE(st);
         return `D=${(o.D * 100).toFixed(1)}% · R=${(o.R * 100).toFixed(0)}% · Q=${(o.Q * 100).toFixed(0)}% · OEE=${(o.OEE * 100).toFixed(1)}% · Buenas=${o.goodPzas}/780`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const o = viewOEE(st), v = st.cy.reveal ? st : st.cy.last ? st.cy.last.v : null;
+          const good = { label: 'Piezas buenas', value: o.hidden ? '—' : `${o.goodPzas}` };
+          if (o.step === 0) return [good, { label: 'Posibles', value: '960', small: true }];
+          if (o.step === 1) return [good, { label: 'Ganadas', value: v ? `+${o.goodPzas - BASE2}` : '—', small: true }];
+          if (o.step === 2) return [
+            { label: 'Dinero que queda', value: v ? `$${thou(net3(computeOEE({ ...st, ext: v.ext }), v.ext))}`.replace('$-', '-$') : '—' },
+            { label: 'Piezas ganadas', value: v ? `+${o.goodPzas - BASE3}` : '—', small: true },
+          ];
+          return [good, { label: 'Costo por turno', value: v ? `$${thou(cost4(v))}` : '—', small: true }];
+        }
         const o = computeOEE(st);
         return [
           { label: "<span style='text-transform:none'>OEE</span> GLOBAL", value: `${(o.OEE * 100).toFixed(1)}%` },
@@ -1572,9 +1753,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: bomba hidráulica de la prensa, amarres del molde y calentador del carro.';
       const o = computeOEE(st);
       return `Rayos X activo: unidad hidráulica (${o.averiasMin} min averías), amarres rápidos y precalentamiento SMED (${o.setupMin} min), encoder R (${o.speedPct}%) y sensor óptico Q (${100 - o.scrapPct}%).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.8, side: 0.1 });
 
     if (window.__lab) window.__lab.sync();
   })();

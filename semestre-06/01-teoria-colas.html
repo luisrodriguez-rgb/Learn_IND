@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Teoría de Colas: M/M/1 vs. M/M/c y Saturación — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .q-extra-head {
       display: flex;
@@ -52,6 +53,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -117,7 +119,7 @@
     /* ---------- Modelo Matemático Exacto Erlang-C (M/M/c) ---------- */
     function solveMMC(lamRaw, muRaw, cRaw) {
       const lam = clampVal(Math.round(Number(lamRaw) || 16), 2, 36);
-      const mu  = clampVal(Math.round(Number(muRaw)  || 10), 6, 24);
+      const mu  = clampVal(Math.round(Number(muRaw)  || 10), 4, 24);
       const c   = clampVal(Math.round(Number(cRaw)   || 2), 1, 4);
 
       const a = lam / mu;
@@ -169,6 +171,24 @@
         W_min,
         saturated: false,
       };
+    }
+
+    /* Ciclo guiado (shared/lab-cycle.js): mientras no se resuelve el experimento, la fila, el tablero
+       y las cifras muestran la última prueba; solo las bahías y su velocidad siguen al control. */
+    const { guided: isGuided, veiled: isVeiled, narrow: isNarrow } = LabCycle;
+    const CONF = { lentas4: [4, 5], medias2: [2, 10], rapida1: [1, 20] };
+    const solve = st => (st.conf ? solveMMC(st.lam, CONF[st.conf][1], CONF[st.conf][0]) : solveMMC(st.lam, st.mu, st.c));
+    const CASES = [
+      { lam: 12, mu: 10, c: 2, conf: null },
+      { lam: 16, mu: 10, c: 2, conf: 'medias2' },
+      { lam: 22, mu: 12, c: 2, conf: null },
+      { lam: 27, mu: 10, c: 3, conf: null },
+    ];
+    const seenQ = st => (isVeiled(st) ? solve({ ...st, ...CASES[st.cy.step], ...(st.cy.last ? st.cy.last.v : {}) }) : solve(st));
+    function sceneQ(st) {
+      const now = solve(st);
+      const seen = seenQ(st);
+      return { ...seen, lam: now.lam, mu: now.mu, c: now.c, seen };
     }
 
     function statusFor(qRes) {
@@ -369,10 +389,13 @@
       return out.map(p => p.svg).join('');
     }
 
+    const nBays = c => `${c} ${c === 1 ? 'BAHÍA' : 'BAHÍAS'}`;
+
     /* ---------- Escena 3D Colorfigures ---------- */
     function makeQueueScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const qRes = solveMMC(st.lam, st.mu, st.c);
+      const qRes = sceneQ(st);
+      const plain = isGuided(st); // rótulos sin símbolos en los pasos
       const stMeta = statusFor(qRes);
       const fullBoxes = qRes.saturated ? 12 : Math.min(12, Math.max(0, Math.floor(qRes.Lq)));
       const fracTail = qRes.saturated ? 0 : (qRes.Lq - Math.floor(qRes.Lq));
@@ -430,11 +453,11 @@
           let det = '';
           if (vis([0, 1, 0])) {
             det += shape([[14, y1 + 0.12, 4.7], [58, y1 + 0.12, 4.7], [58, y1 + 0.12, 6.9], [14, y1 + 0.12, 6.9]], '#fbf7ea', 0.6);
-            det += txY(36, y1 + 0.25, 5.2, `FILA ÚNICA · λ=${qRes.lam}/h`, 2.0, INK, 800);
+            det += txY(36, y1 + 0.25, 5.2, plain ? `LLEGAN ${qRes.lam} POR HORA` : `FILA ÚNICA · λ=${qRes.lam}/h`, 2.0, INK, 800);
           }
           if (vis([1, 0, 0])) {
             det += shape([[x1 + 0.12, 16, 4.7], [x1 + 0.12, 44, 4.7], [x1 + 0.12, 44, 6.9], [x1 + 0.12, 16, 6.9]], '#fbf7ea', 0.6);
-            det += tx(x1 + 0.25, 30, 5.2, `BAHÍAS c=${qRes.c} · μ=${qRes.mu}/h`, 2.0, INK, 800);
+            det += tx(x1 + 0.25, 30, 5.2, plain ? `${nBays(qRes.c)} · ${qRes.mu}/h C/U` : `BAHÍAS c=${qRes.c} · μ=${qRes.mu}/h`, plain ? 1.75 : 2.0, INK, 800);
           }
           return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
         };
@@ -513,11 +536,11 @@
           let fSvg = '';
           if (vis([0, 1, 0])) {
             fSvg += shape([[12.8, 66.28, 22.6], [17.2, 66.28, 22.6], [17.2, 66.28, 26.4], [12.8, 66.28, 26.4]], '#1d2a26', 0.7);
-            fSvg += txY(15.0, 66.38, 23.6, `λ=${qRes.lam}`, 1.8, '#8af0ae', 800);
+            fSvg += txY(15.0, 66.38, 23.6, plain ? `${qRes.lam}/h` : `λ=${qRes.lam}`, 1.8, '#8af0ae', 800);
           }
           if (vis([1, 0, 0])) {
             fSvg += shape([[17.88, 56.8, 22.6], [17.88, 65.2, 22.6], [17.88, 65.2, 26.4], [17.88, 56.8, 26.4]], '#1d2a26', 0.7);
-            fSvg += tx(17.98, 61.0, 23.6, `λ=${qRes.lam}/h`, 2.0, '#8af0ae', 800);
+            fSvg += tx(17.98, 61.0, 23.6, plain ? `${qRes.lam}/h` : `λ=${qRes.lam}/h`, 2.0, '#8af0ae', 800);
           }
           if (vis([-1, 0, 0])) {
             fSvg += shape([[12.12, 57.5, 22.8], [12.12, 64.5, 22.8], [12.12, 64.5, 26.2], [12.12, 57.5, 26.2]], DARK.m, 0.7);
@@ -760,7 +783,7 @@
           let topSign = ghostBox(bx0 + 1.6, 26.4, 27.2, bx1 - 1.6, 27.8, 31.0, bayMat, k, 0.85, tone);
           if (vis([0, 1, 0])) {
             topSign += shape([[bx0 + 2.4, 27.88, 27.7], [bx1 - 2.4, 27.88, 27.7], [bx1 - 2.4, 27.88, 30.5], [bx0 + 2.4, 27.88, 30.5]], '#1d2a26', 0.65);
-            topSign += txY(cx, 27.96, 28.4, `${bayLabel} ${(60 / qRes.mu).toFixed(0)}m`, 2.05, stMeta.ledCol, 800);
+            topSign += txY(cx, 27.96, 28.4, `${bayLabel} ${plain ? +(60 / qRes.mu).toFixed(1) : (60 / qRes.mu).toFixed(0)}m`, 2.05, stMeta.ledCol, 800);
           }
           parts.push({ box: [[bx0 + 1.6, 26.4, 27.2], [bx1 - 1.6, 27.8, 31.0]], svg: act('bahias', topSign) });
         } else {
@@ -774,7 +797,7 @@
             }
             // Franja gris de bloqueo + candado 3D
             sDet += shape([[bx0 + 2.0, 27.88, 14.5], [bx1 - 2.0, 27.88, 14.5], [bx1 - 2.0, 27.88, 19.5], [bx0 + 2.0, 27.88, 19.5]], '#8f989b', 0.65);
-            sDet += txY(cx, 27.96, 28.2, `${bayLabel} OFF`, 2.0, DARK.d, 800);
+            sDet += txY(cx, 27.96, 28.2, plain ? 'CERRADA' : `${bayLabel} OFF`, 2.0, DARK.d, 800);
             // Candado metálico/latón en el centro de la franja
             sDet += box(cx - 1.3, 27.85, 11.2, cx + 1.3, 28.8, 14.0, M_BRASS, toneI, 0.7);
             sDet += line([[cx - 0.8, 28.3, 14.0], [cx - 0.8, 28.3, 15.6], [cx + 0.8, 28.3, 15.6], [cx + 0.8, 28.3, 14.0]], 1.0);
@@ -817,9 +840,9 @@
           let det = '';
           if (vis([0, 1, 0])) {
             det += shape([[42, by1 + 0.14, 38.6], [93, by1 + 0.14, 38.6], [93, by1 + 0.14, 52.9], [42, by1 + 0.14, 52.9]], '#1d2a26', 1.0);
-            det += txY(67.5, by1 + 0.28, 49.0, `M/M/${qRes.c} · ${qRes.c} SERV.`, 3.2, '#cfe9f0', 800);
-            det += txY(67.5, by1 + 0.28, 44.1, `ρ = ${(qRes.rho * 100).toFixed(1)}%`, 3.6, stMeta.ledCol, 800);
-            const wqLabel = qRes.saturated ? 'Wq = COLAPSO' : `Wq = ${qRes.Wq_min.toFixed(1)} min`;
+            det += txY(67.5, by1 + 0.28, 49.0, plain ? nBays(qRes.seen.c) : `M/M/${qRes.c} · ${qRes.c} SERV.`, 3.2, '#cfe9f0', 800);
+            det += txY(67.5, by1 + 0.28, 44.1, plain ? `OCUPADAS ${Math.round(Math.min(1, qRes.rho) * 100)}%` : `ρ = ${(qRes.rho * 100).toFixed(1)}%`, 3.6, stMeta.ledCol, 800);
+            const wqLabel = plain ? (qRes.saturated ? 'FILA SIN LÍMITE' : `EN FILA ${qRes.Wq_min.toFixed(1)} min`) : qRes.saturated ? 'Wq = COLAPSO' : `Wq = ${qRes.Wq_min.toFixed(1)} min`;
             det += txY(67.5, by1 + 0.28, 39.6, wqLabel, 3.2, qRes.saturated ? '#ff7a6b' : '#f4ca5c', 800);
           }
           if (vis([0, -1, 0])) {
@@ -1043,6 +1066,122 @@
       `;
     }
 
+    /* ---------- Gráficas y frases de los pasos guiados ---------- */
+    const bays = c => `${c} ${c === 1 ? 'bahía' : 'bahías'}`;
+    const min1 = v => `${v.toFixed(1)} min`;
+    const confName = { lentas4: '4 bahías de 5 por hora', medias2: '2 bahías de 10 por hora', rapida1: '1 bahía de 20 por hora' };
+
+    // Paso 1: espera según los pedidos que se aceptan
+    function buildWaitChart(st) {
+      const { trials, reveal } = st.cy;
+      const wait = l => solve({ ...st, lam: l }).Wq_min;
+      const color = '#3b74b8';
+      const dots = reveal
+        ? [{ x: st.lam, y: wait(st.lam), color: '#f4b829', text: String(st.lam), strong: true }]
+        : [{ x: 12, y: wait(12), color: '#231e16', text: 'hoy' }, ...trials.filter(t => t.x !== 12).map((t, i) => ({ x: t.x, y: wait(t.x), color, text: String(t.x), strong: i === trials.length - 1 }))];
+      return LabCycle.chart({
+        title: 'Espera en fila según los pedidos por hora',
+        label: `Espera de cada prueba: ${dots.map(d => `${d.x} pedidos por hora, ${d.y.toFixed(1)} minutos`).join('; ')}`,
+        x: { min: 7.5, max: 20, ticks: [8, 10, 12, 14, 16, 18, 20], label: 'pedidos por hora' },
+        y: { min: 0, max: 60, ticks: [0, 20, 40, 60], fmt: v => `${v} min` },
+        series: reveal ? [{ color, points: Array.from({ length: 111 }, (_, i) => 8 + i * 0.1).map(l => [l, waitAt(l)]) }] : [],
+        hline: [{ at: 20, color: '#0d6e52', text: 'máximo: 20 min' }],
+        dots,
+      });
+    }
+    // Dos bahías de 10 por hora: misma cuenta que solveMMC, para valores intermedios de la curva
+    const waitAt = l => { const r = l / 20; return (60 * r * r) / (10 * (1 - r * r)); };
+
+    // Pasos 2 y 4: minutos en fila y en atención, una barra por prueba
+    function buildTimeBars(st) {
+      const { step, trials, reveal } = st.cy;
+      const rows = [];
+      const add = (name, q, note) => rows.push({ name, q, note });
+      if (step === 1) {
+        for (const id of Object.keys(CONF)) {
+          const q = solve({ ...st, conf: id });
+          const seen = reveal || trials.some(t => t.x === id) || id === 'medias2';
+          add(`${CONF[id][0]} × ${CONF[id][1]}/h`, seen ? q : null, seen ? '' : 'sin probar');
+        }
+      } else {
+        const list = [{ v: { c: 3, mu: 10 } }, ...trials].filter((t, i, a) => a.findIndex(o => o.v.c === t.v.c && o.v.mu === t.v.mu) === i);
+        if (reveal && !list.some(t => t.v.c === st.c && t.v.mu === st.mu)) list.push({ v: { c: st.c, mu: st.mu } });
+        list.slice(-5).forEach(t => add(`${t.v.c} × ${t.v.mu}/h`, solve({ ...st, ...t.v }), ` · $${spend(t.v)}`));
+      }
+      const W = isNarrow() ? 380 : 740, x0 = 84, x1 = W - (isNarrow() ? 92 : 130), top = 26, rowH = 32;
+      const H = top + rows.length * rowH + 44;
+      const X = v => x0 + (Math.min(v, 24) / 24) * (x1 - x0);
+      const M = 'font-family="ui-monospace,Menlo,monospace"';
+      const yB = top + rows.length * rowH;
+      const out = rows.map(({ name, q, note }, i) => {
+        const y = top + i * rowH;
+        let s = `<text x="${x0 - 8}" y="${y + 14}" text-anchor="end" ${M} font-size="11.5" fill="#231e16">${name}</text>`;
+        if (!q) return s + `<text x="${x0 + 6}" y="${y + 14}" ${M} font-size="11.5" fill="#5d6672">${note}</text>`;
+        if (q.saturated) return s + `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="20" rx="2" fill="#d6453a" fill-opacity=".3"/><text x="${x1 + 6}" y="${y + 14}" ${M} font-size="11.5" font-weight="700" fill="#a63228">sin límite</text>`;
+        const a = X(q.Wq_min), b = X(q.W_min);
+        s += `<rect x="${x0}" y="${y}" width="${Math.max(1, a - x0).toFixed(1)}" height="20" fill="#e0902a"/><rect x="${a.toFixed(1)}" y="${y}" width="${Math.max(0, b - a).toFixed(1)}" height="20" fill="#3b74b8"/>`;
+        const tx = step === 3 && b < X(6) + 1 ? X(6) + 7 : b + 7; // el texto no cae sobre la línea de la meta
+        return s + `<text x="${tx.toFixed(1)}" y="${y + 14}" ${M} font-size="11.5" font-weight="700" fill="#231e16">${q.W_min.toFixed(1)} min${note}</text>`;
+      }).join('');
+      const grid = [0, 6, 12, 18, 24].map(v => `<line x1="${X(v)}" x2="${X(v)}" y1="18" y2="${yB}" stroke="#e6e1d4"/><text x="${X(v)}" y="${yB + 14}" text-anchor="middle" ${M} font-size="11" fill="#5d6672">${v}</text>`).join('');
+      const goal = step === 3 ? `<line x1="${X(6)}" x2="${X(6)}" y1="14" y2="${yB}" stroke="#0d6e52" stroke-width="1.6" stroke-dasharray="4 3"/><text x="${X(6) + 5}" y="16" ${M} font-size="11" font-weight="700" fill="#0d6e52">meta: 6 min</text>` : '';
+      const leg = (x, col, t) => `<circle cx="${x}" cy="${H - 12}" r="4.5" fill="${col}"/><text x="${x + 10}" y="${H - 8}" ${M} font-size="11" fill="#231e16">${t}</text>`;
+      return `<div class="cy-chart-head"><span class="cy-chart-title">Minutos de cada pedido, de la llegada a la salida</span></div>
+        <svg class="cy-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${rows.map(r => `${r.name}: ${!r.q ? 'sin probar' : r.q.saturated ? 'la fila crece sin límite' : `${r.q.Wq_min.toFixed(1)} minutos en fila y ${(60 / r.q.mu).toFixed(1)} en atención`}`).join('; ')}">
+          ${grid}${out}${goal}${leg(x0 + 4, '#e0902a', 'en fila')}${leg(x0 + 92, '#3b74b8', 'en atención')}</svg>`;
+    }
+
+    // Paso 3: costo por hora de cada cantidad de bahías ($20 por bahía, $5 por pedido en fila)
+    const hourCost = q => q.c * 20 + q.Lq * 5;
+    function buildCostChart(st) {
+      const { trials, reveal } = st.cy;
+      const at = c => solve({ ...st, c });
+      const cs = [2, 3, 4];
+      const seen = reveal ? [st.c] : [...new Set([2, ...trials.map(t => t.x)])];
+      const dots = seen.filter(c => c > 1).flatMap(c => [
+        { x: c, y: c * 20, color: '#3b74b8' },
+        { x: c, y: at(c).Lq * 5, color: '#d6453a' },
+        { x: c, y: hourCost(at(c)), color: reveal ? '#f4b829' : '#231e16', text: `$${Math.round(hourCost(at(c)))}`, strong: true },
+      ]);
+      return LabCycle.chart({
+        title: 'Costo por hora según las bahías abiertas',
+        badge: seen.includes(1) ? { text: 'Con 1 bahía la fila crece sin límite', warn: true } : null,
+        label: `Costo por hora: ${seen.filter(c => c > 1).map(c => `${bays(c)}, $${Math.round(hourCost(at(c)))}`).join('; ')}`,
+        x: { min: 0.6, max: 4.4, ticks: [1, 2, 3, 4], label: 'bahías' },
+        y: { min: 0, max: 100, ticks: [0, 25, 50, 75, 100], fmt: v => `$${v}` },
+        series: reveal ? [
+          { color: '#3b74b8', points: cs.map(c => [c, c * 20]) },
+          { color: '#d6453a', points: cs.map(c => [c, at(c).Lq * 5]) },
+          { color: '#231e16', points: cs.map(c => [c, hourCost(at(c))]) },
+        ] : [],
+        legend: [{ name: 'Bahías', color: '#3b74b8' }, { name: 'Espera', color: '#d6453a' }, { name: 'Total', color: '#231e16' }],
+        dots,
+      });
+    }
+    const spend = v => v.c * 20 + 3 * v.c * (v.mu - 10);
+
+    const waitLine = st => {
+      const q = solve(st);
+      return `Con <strong>${q.lam}</strong> pedidos por hora las bahías están ocupadas el ${Math.round(q.rho * 100)}% del tiempo. Cada pedido espera <strong>${min1(q.Wq_min)}</strong> y hay ${q.Lq.toFixed(1)} en fila.`;
+    };
+    const confLine = st => {
+      const q = solve(st);
+      return `Con ${confName[st.conf]}: ${min1(q.Wq_min)} en fila + ${min1(60 / q.mu)} en atención = <strong>${min1(q.W_min)} en total</strong>.`;
+    };
+    const costLine = st => {
+      const q = solve(st);
+      return q.saturated
+        ? `Con ${bays(q.c)} se atienden ${q.c * q.mu} pedidos por hora y llegan ${q.lam}. La fila <strong>crece sin límite</strong>.`
+        : `Con ${bays(q.c)}: $${q.c * 20} por las bahías + $${Math.round(q.Lq * 5)} por la espera = <strong>$${Math.round(hourCost(q))} por hora</strong>. En promedio hay ${q.Lq.toFixed(1)} pedidos en fila.`;
+    };
+    const planLine = st => {
+      const q = solve(st);
+      return q.saturated
+        ? `Con ${bays(q.c)} de ${q.mu} por hora se atienden ${q.c * q.mu} y llegan ${q.lam}. La fila <strong>crece sin límite</strong>.`
+        : `Con ${bays(q.c)} de ${q.mu} por hora: ${min1(q.Wq_min)} en fila + ${min1(60 / q.mu)} en atención = <strong>${min1(q.W_min)}</strong>. Gasto: <strong>$${spend(st)} por hora</strong>.`;
+    };
+    const loadCase = (st, i) => { burstAnimId++; Object.assign(st, CASES[i], { burst: null }); };
+
     /* ---------- Estado inicial (caso base: λ=16, μ=10, c=2 -> ρ=80%) ---------- */
     const initState = {
       pal: 'cobalt',
@@ -1053,6 +1192,7 @@
       mu: 10,
       c: 2,
       burst: null,
+      conf: null,
     };
 
     let ui = null;
@@ -1063,8 +1203,8 @@
       semester: 'Semestre 6 · IO II y Control de Calidad',
       stepLabel: 'Pieza 1 de 3',
       title: 'Teoría de Colas: M/M/1 vs. M/M/c y Saturación',
-      subtitle: 'Observa cómo la fila explota de forma no lineal cuando la utilización ρ se acerca al 100% y compara uno vs. varios servidores.',
-      intuition: 'Tener los servidores ocupados al 95% parece eficiente en papel, pero la variabilidad aleatoria hace que la fila se multiplique seis veces. Agregar un servidor paralelo o bajar ρ al 75–80% derrumba el tiempo de espera Wq.',
+      subtitle: 'Averigua por qué se forman las filas, cuántas bahías abrir y cuándo conviene atender más rápido.',
+      cycle: true,
       prev: { label: 'Pieza 9 · Redes CPM y PERT', href: '../semestre-05/03-redes-cpm-pert.html' },
       next: { label: 'Pieza 11 · SPC, Cp y Cpk', href: '02-spc-capacidad.html' },
       getUI: () => ui,
@@ -1090,112 +1230,182 @@
         }
       ],
 
+      freeSetup: st => {
+        burstAnimId++;
+        Object.assign(st, { lam: 16, mu: 10, c: 2, conf: null, burst: null });
+      },
+
       lessons: [
         {
-          id: 'l1_explosion',
-          title: 'La explosión no lineal al acercarse al 100%',
-          summary: 'Entre ρ = 80% y ρ = 95%, la cola crece más de 6 veces por culpa del término 1/(1 − ρ).',
-          body: `
-            <p>En una línea con llegadas Poisson (<code>λ</code>) y tiempos exponenciales (<code>μ</code>), el factor <code>1 / (1 − ρ)</code> gobierna la congestión.</p>
-            <p>Con el caso base (<code>λ=16, μ=10, c=2</code>), la utilización es <code>ρ = 80%</code> y esperan <code>Lq = 2.84</code> clientes (<code>Wq = 10.7 min</code>). Sube la carga hacia <code>ρ = 95%</code> y observa cómo la fila explota.</p>
-          `,
-          buttonLabel: 'Cargar caso base (λ=16, μ=10, c=2 · ρ=80%)',
-          apply: (st) => {
-            st.lam = 16;
-            st.mu = 10;
-            st.c = 2;
+          id: 'c10_fila_ocupacion',
+          title: '¿Qué pasa con la fila cuando casi no hay tiempo libre?',
+          story: '<p>Un centro de despacho tiene dos bahías. Cada una atiende en promedio <strong>10 pedidos por hora</strong>, así que juntas pueden con 20. Hoy llegan 12 por hora, a ratos seguidos y a ratos separados. Quieren aceptar más.</p>',
+          setup: st => loadCase(st, 0),
+          data: [['Bahías', '2'], ['Cada una atiende', '10 por hora'], ['Espera máxima', '20 min']],
+          control: { key: 'lam', label: 'Pedidos que aceptan por hora', min: 8, max: 19, step: 1, format: v => `${v} por hora` },
+          predict: {
+            q: 'Con 16 pedidos por hora (80% de la capacidad) hay unos 3 esperando en fila. ¿Cuántos habría con 19 por hora (95%)?',
+            unit: 'pedidos',
+            actual: 'Unos 18 pedidos. La carga sube 15 puntos y la fila se multiplica por seis.',
           },
-          challengeTitle: 'Reto 1 · Entra en la zona de explosión',
-          challengeText: 'Sube la tasa de llegadas <code>λ</code> o reduce <code>μ</code> con los deslizadores hasta ubicar la utilización en <code>0.90 ≤ ρ &lt; 1.00</code> y ver crecer <code>Lq</code> por encima de <strong>15 clientes</strong>.',
-          check: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            return !qRes.saturated && qRes.rho >= 0.90 && qRes.rho < 1.0 && qRes.Lq > 15;
+          goal: 'Acepta la mayor cantidad de pedidos por hora sin que esperen en fila más de 20 minutos en promedio.',
+          trial: {
+            label: 'Probar una jornada',
+            max: 4,
+            out: 'El valor está entre tu última prueba con menos de 20 minutos y la primera que se pasó.',
+            start: 'Hoy, con 12 por hora, cada pedido espera 3.4 minutos. Elige cuántos aceptar.',
+            run: st => { const q = solve(st); return { wq: q.Wq_min, hit: q.Wq_min <= 20 && solve({ ...st, lam: st.lam + 1 }).Wq_min > 20 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${waitLine({ ...st, lam: t.x })} ${t.wq > 20 ? 'Es demasiada espera.' : 'Todavía puedes aceptar más.'}`,
+            live: st => waitLine(st),
+            after: (st, uiRef) => triggerBurstPulse(st, uiRef),
           },
-          feedback: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            const lqStr = qRes.saturated ? '∞ (saturado)' : qRes.Lq.toFixed(2);
-            return `ρ = ${(qRes.rho * 100).toFixed(1)}% (req. 90%–99.9%) · Lq = ${lqStr} (req. > 15.0)`;
-          }
+          explain: {
+            q: 'Con 19 pedidos por hora todavía sobra capacidad. ¿Por qué se forma una fila tan larga?',
+            options: [
+              { t: 'Porque las bahías atienden más lento cuando hay fila', why: 'Cada bahía atiende 10 por hora en todas las pruebas. Lo que cambia es cuánto tiempo pasa desocupada.' },
+              { t: 'Porque llegan más pedidos de los que se pueden atender', why: 'Las dos bahías pueden con 20 por hora y llegan 19. Mira cuánto margen queda.' },
+              { t: 'Porque casi no queda tiempo libre para ponerse al día', ok: true },
+            ],
+            concept: '<p>La parte del tiempo que las bahías pasan ocupadas es la <strong>utilización (ρ)</strong>. Como los pedidos no llegan parejos, el tiempo libre sirve para vaciar la fila. Al acercarse a 100%, la fila crece sin control.</p><p class="cy-formula">ρ = λ / (c · μ)</p><p class="cy-formula">Fila = ρ² / (1 − ρ)</p><p>λ son los que llegan por hora, c las bahías y μ los que atiende cada una por hora. La segunda fórmula vale para una sola bahía con llegadas al azar.</p>',
+          },
+          apply: [
+            { q: 'Un cajero atiende 10 personas por hora y llegan 9 por hora, al azar. ¿Cuántas personas hay en fila, en promedio?', unit: 'personas', answer: 8.1, tol: 0.16, hint: 'Primero la utilización: 9 / 10. Luego usa ρ² / (1 − ρ).', solution: 'ρ = 0.9. Fila = 0.81 / 0.1 = 8.1 personas.' },
+            { q: 'Un médico atiende 5 pacientes por hora y llegan 4 por hora, al azar. ¿Cuántos pacientes hay en fila, en promedio?', unit: 'pacientes', answer: 3.2, tol: 0.06, hint: 'Primero la utilización: 4 / 5. Luego usa ρ² / (1 − ρ).', solution: 'ρ = 0.8. Fila = 0.64 / 0.2 = 3.2 pacientes.' },
+            { q: 'Una impresora procesa 20 trabajos por hora y llegan 10 por hora, al azar. ¿Cuántos trabajos hay en fila, en promedio?', unit: 'trabajos', answer: 0.5, tol: 0.01, hint: 'Primero la utilización: 10 / 20. Luego usa ρ² / (1 − ρ).', solution: 'ρ = 0.5. Fila = 0.25 / 0.5 = 0.5 trabajos.' },
+          ],
         },
         {
-          id: 'l2_mmc_vs_mm1',
-          title: 'Un servidor rápido (M/M/1) vs. varios paralelos (M/M/c)',
-          summary: 'A igual capacidad total (c·μ = 20/h), consolidar una fila única hacia 2 servidores cambia Lq y W.',
-          body: `
-            <p>Compara <code>M/M/2</code> estándar (<code>c=2, μ=10</code>) contra un único súper-servidor <code>M/M/1</code> del doble de velocidad (<code>c=1, μ=20</code>), ambos con demanda <code>λ = 16/h</code> (<code>ρ = 80%</code>).</p>
-            <p>En <code>M/M/2</code> la fila promedio es menor (<code>Lq = 2.84</code> vs. <code>3.20</code>) porque la probabilidad de esperar cae del <code>80.0%</code> al <code>71.1%</code>; pero el servidor rápido procesa cada unidad en <code>3 min</code> en lugar de <code>6 min</code>.</p>
-          `,
-          buttonLabel: 'Cargar M/M/2 base (λ=16, μ=10, c=2)',
-          apply: (st) => {
-            st.lam = 16;
-            st.mu = 10;
-            st.c = 2;
+          id: 'c10_rapida_o_varias',
+          title: '¿Una bahía rápida o varias lentas?',
+          story: '<p>Llegan <strong>16 pedidos por hora</strong>. Hay tres formas de armar el despacho y todas pueden atender 20 por hora en total: cuatro bahías lentas, dos medianas o una sola muy rápida.</p>',
+          setup: st => loadCase(st, 1),
+          data: [['Llegan', '16 por hora'], ['Capacidad total', '20 por hora en los tres casos']],
+          control: { key: 'conf', label: 'Forma de atender', choices: [['lentas4', '4 bahías de 5 por hora'], ['medias2', '2 bahías de 10 por hora'], ['rapida1', '1 bahía de 20 por hora']] },
+          predict: {
+            q: '¿Con cuál sale más pronto un pedido, contando la fila y la atención?',
+            options: ['Con cuatro lentas, porque atienden a cuatro a la vez', 'Con una sola bahía rápida', 'Da igual, porque la capacidad es la misma'],
+            actual: 'Con una sola bahía rápida: 15 minutos en total, frente a 16.7 con dos y 20.9 con cuatro.',
           },
-          challengeTitle: 'Reto 2 · Contrasta M/M/1 rápido vs. M/M/2',
-          challengeText: 'Configura <code>c = 1</code> con <code>μ ≥ 20 /h</code> y <code>λ = 16 /h</code> (<code>ρ = 80%</code> si <code>μ=20</code>) y compara <code>Lq = 3.20</code> (M/M/1) frente a <code>Lq = 2.84</code> (M/M/2).',
-          check: st => st.c === 1 && st.mu >= 20 && st.lam === 16,
-          feedback: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            return `c = ${st.c} (req. 1) · μ = ${st.mu}/h (req. ≥20) · λ = ${st.lam}/h (req. 16) · Lq = ${qRes.saturated ? '∞' : qRes.Lq.toFixed(2)}`;
-          }
+          goal: 'Encuentra la forma con el menor tiempo total, desde que el pedido llega hasta que sale.',
+          trial: {
+            label: 'Probar esta forma',
+            max: 2,
+            out: 'Suma los minutos en fila y los minutos en atención de cada forma.',
+            start: 'Hoy hay 2 bahías de 10 por hora y cada pedido tarda 16.7 minutos en total.',
+            run: st => { const w = solve(st).W_min; return { w, hit: Object.keys(CONF).every(id => solve({ ...st, conf: id }).W_min >= w) }; },
+            ok: t => t.hit,
+            text: (t, st) => `${confLine({ ...st, conf: t.x })} Hay una forma más rápida.`,
+            live: st => confLine(st),
+            after: (st, uiRef) => triggerBurstPulse(st, uiRef),
+          },
+          explain: {
+            q: 'Con cuatro bahías lentas la fila es más corta, pero los pedidos salen más tarde. ¿Por qué?',
+            options: [
+              { t: 'Porque cada pedido pasa más tiempo en atención', ok: true },
+              { t: 'Porque cuatro bahías lentas atienden menos en total', why: 'Cuatro bahías de 5 suman 20 por hora, igual que una de 20. Compara la parte azul de las barras.' },
+              { t: 'Porque los pedidos esperan más tiempo en la fila', why: 'En fila esperan 8.9 minutos, menos que los 12 de la bahía rápida. Compara la parte azul de las barras.' },
+            ],
+            concept: '<p>El tiempo total es la espera en fila más el tiempo de atención:</p><p class="cy-formula">W = Wq + 1 / μ</p><p>W es el tiempo total, Wq la espera en fila y μ los pedidos que una bahía atiende por hora. Por eso 1/μ es lo que dura una atención: con μ = 10 son 0.1 horas, o 6 minutos. Una bahía rápida gana en tiempo total, pero si se daña no queda ninguna otra.</p>',
+          },
+          apply: [
+            { q: 'En un banco se esperan 9 minutos en fila y cada cajero atiende 12 clientes por hora. ¿Cuántos minutos pasa un cliente en total?', unit: 'minutos', answer: 14, tol: 0.28, hint: 'Con 12 por hora, ¿cuántos minutos dura cada atención?', solution: '60 / 12 = 5 minutos de atención. 9 + 5 = 14 minutos.' },
+            { q: 'En un lavadero se esperan 10 minutos en fila y cada puesto lava 4 autos por hora. ¿Cuántos minutos pasa un auto en total?', unit: 'minutos', answer: 25, tol: 0.5, hint: 'Con 4 por hora, ¿cuántos minutos dura cada lavado?', solution: '60 / 4 = 15 minutos de lavado. 10 + 15 = 25 minutos.' },
+            { q: 'En una línea de soporte se esperan 6 minutos y cada agente resuelve 20 llamadas por hora. ¿Cuántos minutos dura todo para quien llama?', unit: 'minutos', answer: 9, tol: 0.18, hint: 'Con 20 por hora, ¿cuántos minutos dura cada llamada?', solution: '60 / 20 = 3 minutos de atención. 6 + 3 = 9 minutos.' },
+          ],
         },
         {
-          id: 'l3_rescate',
-          title: 'Rescatar una fila colapsada',
-          summary: 'Cuando ρ ≥ 100%, las llegadas superan la capacidad y la cola crece sin límite.',
-          body: `
-            <p>Si <code>λ ≥ c · μ</code>, el sistema es inestable: la tasa media de entrada iguala o excede la capacidad máxima de atención y la fila 3D se apila hasta el colapso.</p>
-            <p>Activa <strong>Rayos X</strong> para inspeccionar el enrutador Erlang-C y el bus subterráneo de la Ley de Little mientras abres una bahía adicional.</p>
-          `,
-          buttonLabel: 'Cargar sistema saturado (λ=20, μ=10, c=2)',
-          apply: (st) => {
-            st.lam = 20;
-            st.mu = 10;
-            st.c = 2;
+          id: 'c10_cuantas_bahias',
+          title: '¿Cuántas bahías abrir?',
+          story: '<p>En hora pico llegan <strong>22 pedidos por hora</strong> y cada bahía atiende 12. Abrir una bahía cuesta <strong>$20 por hora</strong>. Cada pedido que está en fila cuesta <strong>$5 por hora</strong> en reclamos y espacio. Hoy abren dos.</p>',
+          setup: st => loadCase(st, 2),
+          data: [['Llegan', '22 por hora'], ['Cada bahía atiende', '12 por hora'], ['Abrir una bahía', '$20 por hora'], ['Un pedido en fila', '$5 por hora']],
+          control: { key: 'c', label: 'Bahías abiertas', min: 1, max: 4, step: 1, format: v => bays(v) },
+          predict: {
+            q: 'Dos bahías atienden 24 por hora y llegan 22. ¿Abrirías una tercera?',
+            options: ['No, con dos alcanza y se ahorran $20', 'Sí, aunque pase parte del tiempo libre', 'Sí, y también una cuarta'],
+            actual: 'Conviene abrir la tercera. El total baja de $88 a $63 por hora. Con cuatro vuelve a subir a $81.',
           },
-          challengeTitle: 'Reto 3 · Estabiliza con Rayos X y más servidores',
-          challengeText: 'Con demanda alta (<code>λ ≥ 20 /h</code>), activa <strong>Rayos X</strong> y sube a <code>c ≥ 3</code> servidores para recuperar estabilidad con <strong><code>Wq ≤ 4.0 min</code></strong> y <strong><code>ρ &lt; 80%</code></strong>.',
-          check: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            const xrOn = (st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5;
-            return xrOn && st.lam >= 20 && st.c >= 3 && !qRes.saturated && qRes.Wq_min <= 4.0 && qRes.rho < 0.80;
+          goal: 'Encuentra cuántas bahías dan el menor costo total por hora: bahías más espera.',
+          trial: {
+            label: 'Probar una hora pico',
+            max: 3,
+            out: 'Compara cuánto baja el costo de la espera con los $20 de cada bahía.',
+            start: 'Con dos bahías el costo es de $88 por hora: $40 por las bahías y $48 por la espera.',
+            run: st => { const q = solve(st); const cost = q.saturated ? null : hourCost(q); return { cost, hit: cost != null && [1, 2, 3, 4].every(c => { const o = solve({ ...st, c }); return o.saturated || hourCost(o) >= cost; }) }; },
+            ok: t => t.hit,
+            text: (t, st) => `${costLine({ ...st, c: t.x })}${t.cost == null ? ' Hacen falta más bahías.' : ' Hay una opción más barata.'}`,
+            live: st => costLine(st),
+            after: (st, uiRef) => triggerBurstPulse(st, uiRef),
           },
-          feedback: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            const xrOn = ((st.xrT || 0) >= 0.5 || (st.xr || 0) >= 0.5) ? 'Sí ✓' : 'No';
-            const wqTxt = qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min`;
-            return `Rayos X: ${xrOn} · λ=${st.lam}/h (≥20) · c=${st.c} (≥3) · Wq=${wqTxt} (≤4.0) · ρ=${(qRes.rho * 100).toFixed(1)}% (<80%)`;
-          }
+          explain: {
+            q: 'Con tres bahías cada una pasa 39% del tiempo libre. ¿Por qué aun así cuesta menos que con dos?',
+            options: [
+              { t: 'Porque con tres bahías cada una atiende más rápido', why: 'Cada bahía sigue atendiendo 12 por hora. Mira qué parte del costo cambió entre dos y tres.' },
+              { t: 'Porque ese tiempo libre evita una espera más cara', ok: true },
+              { t: 'Porque llegan menos pedidos cuando hay tres abiertas', why: 'Siguen llegando 22 por hora. Mira qué parte del costo cambió entre dos y tres.' },
+            ],
+            concept: '<p>Abrir más bahías cuesta, y la fila también. Conviene agregar una mientras ahorre más espera de lo que cuesta.</p><p class="cy-formula">Costo = c · Cs + Lq · Cw</p><p>c son las bahías, Cs el costo por hora de cada una, Lq los pedidos en fila y Cw lo que cuesta por hora tener uno esperando. Lq sale de la espera: Lq = λ · Wq, los que llegan por hora por las horas que esperan. Esa relación es la <strong>ley de Little</strong>.</p>',
+          },
+          apply: [
+            { q: 'Una clínica paga $30 por hora por cada puesto y estima $8 por hora por cada persona en fila. Con 2 puestos hay 6 personas en fila; con 3 hay 1. ¿Cuánto cuesta por hora la opción más barata?', unit: '$ por hora', answer: 98, tol: 1.96, hint: 'Calcula puestos más fila para cada opción y quédate con la menor.', solution: 'Con 2: 60 + 48 = $108. Con 3: 90 + 8 = $98.' },
+            { q: 'Un taller paga $25 por hora por cada mecánico y estima $4 por hora por cada moto en fila. Con 3 mecánicos hay 5 motos en fila; con 4 hay 1. ¿Cuánto cuesta por hora la opción más barata?', unit: '$ por hora', answer: 95, tol: 1.9, hint: 'Calcula mecánicos más fila para cada opción y quédate con la menor.', solution: 'Con 3: 75 + 20 = $95. Con 4: 100 + 4 = $104.' },
+            { q: 'Un puerto paga $40 por hora por cada grúa y estima $10 por hora por cada camión en fila. Con 1 grúa hay 8 camiones en fila; con 2 hay 1. ¿Cuánto cuesta por hora la opción más barata?', unit: '$ por hora', answer: 90, tol: 1.8, hint: 'Calcula grúas más fila para cada opción y quédate con la menor.', solution: 'Con 1: 40 + 80 = $120. Con 2: 80 + 10 = $90.' },
+          ],
         },
         {
-          id: 'l4_capacidad',
-          title: 'Reto de diseño de capacidad',
-          summary: 'Cumple un acuerdo de nivel de servicio (SLA) de espera sin sobredimensionar.',
-          body: `
-            <p>Un centro de despacho recibe una demanda pico de <code>λ = 24 /h</code> con servidores de <code>μ = 10 /h</code>.</p>
-            <p>Cuidado: lograr un sistema estable (<code>ρ &lt; 100%</code>) no garantiza cumplir el acuerdo de espera rápida <code>Wq ≤ 5.0 min</code>. Prueba distintos valores de <code>c</code> en la comparativa y dimensiona las bahías necesarias.</p>
-          `,
-          buttonLabel: 'Cargar demanda pico (λ=24, μ=10, c=2)',
-          apply: (st) => {
-            st.lam = 24;
-            st.mu = 10;
-            st.c = 2;
+          id: 'c10_dos_decisiones',
+          title: '¿Más bahías o más velocidad?',
+          story: '<p>Ahora llegan <strong>27 pedidos por hora</strong> y la empresa promete entregarlos en 6 minutos. Hoy hay tres bahías de 10 por hora y cada pedido tarda 22 minutos en total. Se pueden abrir más bahías y también comprar equipos que las hacen más rápidas.</p>',
+          setup: st => loadCase(st, 3),
+          data: [['Llegan', '27 por hora'], ['Cada bahía', '$20 por hora'], ['Más velocidad', '$3 por bahía por cada pedido extra por hora']],
+          control: [
+            { key: 'c', label: 'Bahías abiertas', min: 1, max: 4, step: 1, format: v => bays(v) },
+            { key: 'mu', label: 'Cada bahía atiende', min: 10, max: 18, step: 1, format: v => `${v} por hora` },
+          ],
+          predict: {
+            q: '¿Se puede bajar de 6 minutos en total solo abriendo más bahías de 10 por hora?',
+            options: ['Sí, con cuatro bahías alcanza', 'Sí, pero harían falta más de cuatro', 'No, por muchas bahías que se abran'],
+            actual: 'No. Una bahía de 10 por hora tarda 6 minutos en atender cada pedido, aunque no haya fila.',
           },
-          challengeTitle: 'Reto 4 · Diseña la capacidad para SLA ≤ 5.0 min',
-          challengeText: 'Con <code>λ ≥ 24 /h</code> y <code>μ = 10 /h</code>, ajusta los servidores <code>c</code> hasta garantizar <strong><code>Wq ≤ 5.0 min</code></strong> y <strong><code>ρ ≤ 85%</code></strong>.',
-          check: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            return st.lam >= 24 && st.mu === 10 && !qRes.saturated && qRes.Wq_min <= 5.0 && qRes.rho <= 0.85;
+          goal: 'Logra que cada pedido tarde 6 minutos o menos en total, con un gasto máximo de $105 por hora.',
+          trial: {
+            label: 'Probar el plan',
+            max: 5,
+            out: 'Mira si lo que sobra es tiempo en fila o tiempo en atención, y usa la decisión que reduce esa parte.',
+            start: 'Hoy: 16.3 minutos en fila más 6 en atención, por $60 por hora.',
+            run: st => { const q = solve(st), cost = spend(st); return { w: q.saturated ? null : q.W_min, cost, hit: !q.saturated && q.W_min <= 6 && cost <= 105 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${planLine({ ...st, ...t.v })} ${t.w == null ? '' : t.w > 6 && t.cost > 105 ? 'Tarda más de 6 minutos y se pasa del gasto.' : t.w > 6 ? 'Tarda más de 6 minutos.' : 'Cumple el tiempo, pero se pasa del gasto.'}`,
+            live: st => planLine(st),
+            after: (st, uiRef) => triggerBurstPulse(st, uiRef),
           },
-          feedback: st => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            const wqTxt = qRes.saturated ? 'COLAPSO' : `${qRes.Wq_min.toFixed(1)} min`;
-            return `λ=${st.lam}/h (≥24) · μ=${st.mu}/h (=10) · c=${st.c} · Wq=${wqTxt} (≤5.0) · ρ=${(qRes.rho * 100).toFixed(1)}% (≤85%)`;
-          }
-        }
+          explain: {
+            q: '¿Qué reduce cada decisión?',
+            options: [
+              { t: 'Las dos reducen solo la espera en la fila', why: 'Deja 3 bahías y sube la velocidad: también se achica la parte azul de la barra, que es la atención.' },
+              { t: 'Abrir bahías reduce la fila; la velocidad reduce ambas', ok: true },
+              { t: 'Abrir bahías reduce ambas; la velocidad reduce la fila', why: 'Pon 4 bahías de 10 por hora: la parte azul de la barra sigue en 6 minutos.' },
+            ],
+            concept: '<p>Abrir bahías acorta la fila, pero no la atención. Por eso el tiempo total nunca baja de lo que dura una atención:</p><p class="cy-formula">W ≥ 1 / μ</p><p>W es el tiempo total y μ lo que atiende una bahía por hora. Primero revisa que 1/μ quepa en la meta. Después abre bahías hasta que la fila quepa en lo que sobra.</p>',
+          },
+          apply: [
+            { q: 'Una farmacia promete 6 minutos en total. La fila toma 3 minutos y no se puede reducir. ¿Cuántos clientes por hora debe atender cada puesto?', unit: 'por hora', answer: 20, tol: 0.4, hint: '¿Cuántos minutos quedan para la atención? Luego calcula cuántas caben en 60 minutos.', solution: 'Quedan 6 − 3 = 3 minutos. 60 / 3 = 20 clientes por hora.' },
+            { q: 'Una cocina promete 6 minutos en total. La fila toma 2 minutos y no se puede reducir. ¿Cuántos platos por hora debe sacar cada cocinero?', unit: 'por hora', answer: 15, tol: 0.3, hint: '¿Cuántos minutos quedan para cocinar? Luego calcula cuántos platos caben en 60 minutos.', solution: 'Quedan 6 − 2 = 4 minutos. 60 / 4 = 15 platos por hora.' },
+            { q: 'Un taller promete 15 minutos en total. La fila toma 5 minutos y no se puede reducir. ¿Cuántas llantas por hora debe cambiar cada mecánico?', unit: 'por hora', answer: 6, tol: 0.12, hint: '¿Cuántos minutos quedan para el cambio? Luego calcula cuántos caben en 60 minutos.', solution: 'Quedan 15 − 5 = 10 minutos. 60 / 10 = 6 llantas por hora.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c10_fila_ocupacion', name: 'Utilización y fila', formula: 'ρ = λ / (c · μ)', note: 'Parte del tiempo ocupada. Con una sola bahía, la fila es ρ² / (1 − ρ).' },
+            { id: 'c10_rapida_o_varias', name: 'Tiempo total', formula: 'W = Wq + 1 / μ', note: 'Espera en fila más lo que dura una atención.' },
+            { id: 'c10_cuantas_bahias', name: 'Costo por hora', formula: 'c · Cs + Lq · Cw', note: 'Bahías abiertas más pedidos en fila. Lq = λ · Wq es la ley de Little.' },
+            { id: 'c10_dos_decisiones', name: 'Límite de la velocidad', formula: 'W ≥ 1 / μ', note: 'Abrir bahías quita fila, no tiempo de atención.' },
+          ]);
+        }
         const qRes = solveMMC(st.lam, st.mu, st.c);
         const wqText = qRes.saturated ? '∞ (colapso)' : `${qRes.Wq_min.toFixed(1)} min`;
         const lqText = qRes.saturated ? '∞' : qRes.Lq.toFixed(2);
@@ -1247,6 +1457,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const qRes = solveMMC(st.lam, st.mu, st.c);
         if (qRes.saturated) {
           return `<strong>Sistema saturado (ρ = ${(qRes.rho * 100).toFixed(1)}% ≥ 100%):</strong> llegan <code>${qRes.lam} u/h</code> pero las <code>${qRes.c}</code> bahías activas solo atienden <code>${qRes.c * qRes.mu} u/h</code>. La fila no alcanza estado estacionario y crece indefinidamente (<code>Lq → ∞</code>, <code>Wq → ∞</code>).`;
@@ -1260,119 +1471,112 @@
         return `<strong>Operación estable (ρ = ${(qRes.rho * 100).toFixed(1)}%):</strong> el colchón de capacidad ociosa (<code>${(100 - qRes.rho * 100).toFixed(1)}%</code>) absorbe la variabilidad de llegadas. La cola media es de apenas <strong>${qRes.Lq.toFixed(2)}</strong> unidades y la espera es <strong>${qRes.Wq_min.toFixed(1)} min</strong> (total en sistema <code>W = ${qRes.W_min.toFixed(1)} min</code>).`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => {
+        if (!isGuided(st)) return buildLiveDiagrams(st);
+        return st.cy.step === 0 ? buildWaitChart(st) : st.cy.step === 2 ? buildCostChart(st) : buildTimeBars(st);
+      },
 
       quiz: [
         {
-          id: 'q1_nolineal',
-          q: '¿Por qué la longitud promedio de cola Lq se dispara violentamente cuando la utilización ρ pasa de 80% a 95%?',
-          options: [
-            'Porque en M/M/c aparece el denominador (1 − ρ), que cae a la cuarta parte al pasar de 80% a 95% y multiplica el atraso aleatorio.',
-            'Porque al llegar al 90% los servidores reducen su velocidad nominal μ a la mitad automáticamente.',
-            'Porque la fila aumenta de forma estrictamente lineal con ρ hasta llegar a 100%.'
-          ],
-          answer: 0,
-          explain: 'En Erlang-C, Lq = P(espera) · ρ / (1 − ρ). Al pasar ρ de 0.80 a 0.95, (1 − ρ) se reduce de 0.20 a 0.05 (4 veces menos holgura) y además sube P(espera), multiplicando Lq unas 6 veces.'
-        },
-        {
-          id: 'q2_little',
-          q: 'Según la Ley de Little (Lq = λ · Wq), si a una estación estable llegan λ = 20 pedidos/hora y cada pedido espera en fila un promedio de Wq = 9 minutos (0.15 h), ¿cuántos pedidos hay en fila Lq en promedio?',
-          options: [
-            'Lq = 1.5 pedidos.',
-            'Lq = 3.0 pedidos.',
-            'Lq = 12.0 pedidos.'
-          ],
+          id: 'c10_q1_little',
+          q: 'Entras a una panadería y ves 5 personas en fila, lo normal a esa hora. Llegan 20 por hora. ¿Cuánto esperarás, más o menos?',
+          options: ['4 minutos', '15 minutos', '25 minutos'],
           answer: 1,
-          explain: 'Por la Ley de Little, Lq = λ · Wq = (20 pedidos/h) × (9/60 h) = 20 × 0.15 = 3.0 pedidos promedio en cola, válida sin importar la distribución.'
+          explain: 'La espera es la fila dividida entre las llegadas: 5 / 20 = 0.25 horas, o 15 minutos. Es la ley de Little.',
         },
         {
-          id: 'q3_mm1_mmc',
-          q: 'Comparamos con igual capacidad total (20 u/h) y λ = 16/h (ρ = 80%): un súper-servidor M/M/1 (c=1, μ=20) frente a dos paralelos M/M/2 (c=2, μ=10). ¿Qué es correcto?',
-          options: [
-            'M/M/2 tiene menos unidades esperando en cola (Lq = 2.84 vs 3.20), aunque M/M/1 tiene menor tiempo de servicio 1/μ y menor tiempo total W.',
-            'M/M/1 siempre tiene menor Lq porque un solo servidor nunca forma fila única.',
-            'Ambos tienen exactamente el mismo Lq, Wq y W porque su utilización ρ = 80% es idéntica.'
-          ],
+          id: 'c10_q2_meta_ocupacion',
+          q: 'Un gerente quiere que sus cajeros estén ocupados el 98% del tiempo para no desperdiciar sueldo. ¿Qué le pasará?',
+          options: ['Atenderá igual y gastará menos', 'La fila crecerá solo un poco', 'Tendrá filas muy largas'],
+          answer: 2,
+          explain: 'Con 98% de ocupación casi no hay tiempo libre para recuperar un atraso. La fila crece como 1/(1 − ρ): pasa de 5 con 80% a 50 con 98%.',
+        },
+        {
+          id: 'c10_q3_que_mejorar',
+          q: 'En una oficina casi no hay fila, pero cada trámite dura 25 minutos y la gente se queja. ¿Qué ayuda?',
+          options: ['Hacer más corto cada trámite', 'Abrir otras dos ventanillas', 'Citar a menos personas por hora'],
           answer: 0,
-          explain: 'En M/M/2, P(espera) = 71.1% frente al 80.0% de M/M/1, por lo que Lq = 2.84 < 3.20 y Wq = 10.7 < 12.0 min. Sin embargo, el súper-servidor atiende en 3 min vs 6 min, dando W = 15.0 min vs 16.7 min.'
-        }
+          explain: 'Las ventanillas y las citas solo reducen la fila, que ya es corta. El tiempo que molesta es el de la atención.',
+        },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Compuerta de llegadas (λ)',
-          role: 'Dosifica el flujo entrante Poisson de unidades a razón λ por hora; en Rayos X muestra el mecanismo rotativo.',
-          focus: (st, uiRef) => {
-            uiRef.camTo(62, 34);
-            uiRef.flash(`Compuerta de llegadas: tasa λ = ${st.lam} unidades/h`);
-          }
+          name: 'Compuerta de llegadas',
+          role: 'Por aquí entran los pedidos. Su rótulo dice cuántos llegan por hora, en promedio.',
+          focus: (st, uiRef) => { uiRef.camTo(62, 34); uiRef.flash(`Llegan ${st.lam} pedidos por hora`); },
         },
         {
           badge: '02',
-          name: 'Fila única serpenteante (Lq)',
-          role: 'Carril con cintas separadoras que agrupa unidades en espera (verde-azul ≤80%, ámbar ≤92%, rojo >92%).',
+          name: 'Fila única',
+          role: 'Cada caja es un pedido en espera. Verde: ocupación hasta 80%. Ámbar: hasta 92%. Rojo: más de 92%.',
           focus: (st, uiRef) => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
+            const q = seenQ(st);
             uiRef.camTo(48, 36);
-            uiRef.flash(qRes.saturated ? 'Fila saturada: Lq → ∞ (12 bloques apilados)' : `Fila única: Lq = ${qRes.Lq.toFixed(2)} · Wq = ${qRes.Wq_min.toFixed(1)} min`);
-          }
+            uiRef.flash(q.saturated ? 'La fila crece sin límite' : `En promedio hay ${q.Lq.toFixed(1)} pedidos en fila`);
+          },
         },
         {
           badge: '03',
-          name: 'Enrutador Erlang y Ley de Little',
-          role: 'Asigna la unidad de cabecera al primer servidor libre; en Rayos X revela el bus Lq = λ·Wq bajo el piso.',
-          focus: (st, uiRef) => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
-            uiRef.camTo(45, 38);
-            uiRef.flash(`Enrutador Erlang-C: P(esperar) = ${(qRes.P_wait * 100).toFixed(1)}% hacia ${st.c} bahías`);
-          }
+          name: 'Repartidor',
+          role: 'Envía el primer pedido de la fila a la primera bahía que se desocupa.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 38); uiRef.flash('Del primero de la fila a la primera bahía libre'); },
         },
         {
           badge: '04',
-          name: 'Bahías de servicio (S1–S4)',
-          role: 'Hasta 4 servidores paralelos (μ c/u). Las bahías inactivas cierran con cortina metálica y candado.',
+          name: 'Bahías de atención',
+          role: 'Hasta cuatro puestos que trabajan a la vez. Las cerradas tienen cortina y candado.',
           focus: (st, uiRef) => {
-            const qRes = solveMMC(st.lam, st.mu, st.c);
+            const q = solve(st);
             uiRef.camTo(28, 32);
-            uiRef.flash(`Bahías activas: c = ${st.c} de 4 · capacidad ${st.c * st.mu}/h · ρ = ${(qRes.rho * 100).toFixed(1)}%`);
-          }
+            uiRef.flash(`${bays(q.c)} de ${q.mu} pedidos por hora`);
+          },
         },
         {
           badge: '05',
-          name: 'Tablero digital y Rayos X',
-          role: 'Pórtico aéreo con ρ%, Wq y c serv., más baliza de estado y vista interna en Rayos X.',
+          name: 'Tablero',
+          role: 'Muestra las bahías abiertas, qué parte del tiempo están ocupadas y cuánto se espera en fila.',
           focus: (_st, uiRef) => {
             uiRef.camTo(35, 34);
             uiRef.setXR(true);
-            uiRef.flash('Rayos X activo: dosificador λ, bus Ley de Little, enrutador y barras térmicas ρ');
-          }
-        }
+            uiRef.flash('Rayos X: bajo el piso, los sensores marcan los puestos ocupados de la fila');
+          },
+        },
       ],
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    // En los pasos se resalta lo que se está decidiendo, no el resultado
+    const guidedLabels = st => [
+      { at: [15, 61, 25], text: 'LLEGADAS', on: st.cy.step === 0 },
+      { at: [48, 56, 12], text: 'FILA', on: false },
+      { at: [67, 34, 17], text: 'REPARTIDOR', on: false },
+      { at: [98, 22, 29], text: 'BAHÍAS', on: st.cy.step > 0 },
+    ];
     const sceneWithXR = xrWrap(makeQueueScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: Q_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const qRes = solveMMC(st.lam, st.mu, st.c);
         return [
           { at: [15, 61, 24.5], text: 'LLEGADAS λ', on: !!st.burst || st.lam >= 20 },
           { at: [48, 51.5, 11], text: 'FILA ÚNICA Lq', on: qRes.saturated || qRes.Lq >= 3 },
           { at: [67, 31.5, 11], text: 'ENRUTADOR ERLANG', on: !!st.burst || qRes.c > 1 },
-          { at: [60, 18, 22],   text: 'BAHÍAS c', on: qRes.rho > 0.80 },
+          { at: [98, 18, 22],   text: 'BAHÍAS c', on: qRes.rho > 0.80 },
           { at: [52, 40, 6.2],  text: 'LEY DE LITTLE', on: true },
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const qRes = solveMMC(st.lam, st.mu, st.c);
         return [
           { at: [15, 61, 25],   text: 'LLEGADAS λ', on: !!st.burst },
           { at: [48, 56, 12],   text: 'FILA ÚNICA Lq', on: qRes.saturated || qRes.Lq >= 3 },
           { at: [67, 34, 17],   text: 'ENRUTADOR ERLANG', on: !!st.burst },
-          { at: [58, 22, 29],   text: 'BAHÍAS c', on: qRes.rho > 0.80 },
+          { at: [98, 22, 29],   text: 'BAHÍAS c', on: qRes.rho > 0.80 },
           { at: [52, 42, 7.5],  text: 'LEY DE LITTLE', on: true },
         ];
       },
@@ -1382,7 +1586,7 @@
       mountEl: '#cf-mount',
       fig: '10',
       turn: 'full',
-      title: 'Estación de Colas M/M/1 vs. M/M/c',
+      title: 'Centro de despacho con fila única',
       credit: false,
       palette: 'cobalt',
       size: [Q_W, Q_D, Q_H],
@@ -1398,6 +1602,17 @@
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const q = seenQ(st);
+          const small = true;
+          const total = { label: `Total con ${bays(q.c)}`, value: q.saturated ? 'Sin límite' : min1(q.W_min) };
+          return [
+            [{ label: `Espera con ${q.lam} por hora`, value: min1(q.Wq_min) }, { label: 'Pedidos en fila', value: q.Lq.toFixed(1), small }],
+            [total, { label: 'De eso, en fila', value: min1(q.Wq_min), small }],
+            [{ label: `Costo con ${bays(q.c)}`, value: q.saturated ? 'Sin límite' : `$${Math.round(hourCost(q))}` }, { label: 'Pedidos en fila', value: q.saturated ? 'Sin límite' : q.Lq.toFixed(1), small }],
+            [total, { label: 'Gasto por hora', value: `$${spend(q)}`, small }],
+          ][st.cy.step];
+        }
         const qRes = solveMMC(st.lam, st.mu, st.c);
         return [
           { label: "UTILIZACIÓN <span style='text-transform:none'>ρ</span>", value: `${(qRes.rho * 100).toFixed(1)}%` },
@@ -1474,11 +1689,14 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: bajo el piso, los sensores marcan los puestos ocupados de la fila.';
       const qRes = solveMMC(st.lam, st.mu, st.c);
       const lqStr = qRes.saturated ? '∞ (saturado)' : qRes.Lq.toFixed(2);
       const wqStr = qRes.saturated ? '∞' : `${qRes.Wq_min.toFixed(1)} min`;
       return `Rayos X activo: compuerta dosificadora Poisson (λ=${qRes.lam}/h), sensores de ocupación en fila (Lq=${lqStr}), enrutador Erlang-C hacia ${qRes.c} bahías, barras térmicas de utilización (ρ=${(qRes.rho * 100).toFixed(1)}%) y bus subterráneo Ley de Little (Wq=${wqStr}).`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.13, height: 0.74 });
 
     if (window.__lab) window.__lab.sync();
   })();

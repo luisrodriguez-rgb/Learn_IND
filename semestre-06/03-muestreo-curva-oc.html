@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Muestreo de Aceptación y Curva OC — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .oc-extra-head {
       display: flex;
@@ -99,6 +100,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -192,6 +194,33 @@
       const dRef = Math.round(n * p);
       return { n, c, pPct, p, paAQL, alpha, beta, paLot, aoq, nDef100, dRef };
     }
+
+    /* ---------- Ciclo guiado (shared/lab-cycle.js) ----------
+       La bandeja y el límite siguen al control. El resultado (piezas malas, brazo y luces) aparece solo
+       cuando el plan que se ve ya se probó. */
+    const { guided: isGuided, veiled: isVeiled, narrow: isNarrow } = LabCycle;
+    const CASES = [
+      { n_sample: 20, c_accept: 0, p_lot: 5 },
+      { n_sample: 50, c_accept: 0, p_lot: 2 },
+      { n_sample: 40, c_accept: 2, p_lot: 10 },
+      { n_sample: 70, c_accept: 3, p_lot: 2 },
+    ];
+    const NO_LOTS = { lotsRun: 0, lotsAcc: 0, lastD: null, lastDecision: null, pulse: null };
+    const seenSt = st => (isVeiled(st) ? { ...st, ...CASES[st.cy.step], ...(st.cy.last ? st.cy.last.v : {}) } : st);
+    // Malas que trae una muestra típica del lote que se ve. En el paso 1 la muestra sale perfecta
+    const typicalD = st => (st.cy.step === 0 ? 0 : Math.round(st.n_sample * CASES[st.cy.step].p_lot / 100));
+    const typicalOut = st => (typicalD(st) <= st.c_accept ? 'ACEPTADO' : 'RECHAZADO');
+    function guidedView(st) {
+      const seen = seenSt(st);
+      const tried = !isVeiled(st) || (st.cy.last && seen.n_sample === st.n_sample && seen.c_accept === st.c_accept);
+      const ok = typicalOut(st) === 'ACEPTADO';
+      return {
+        ...st, ...NO_LOTS, pulse: st.pulse, p_lot: CASES[st.cy.step].p_lot, plain: true, untried: !tried,
+        ...(tried ? { lastD: typicalD(st), lastDecision: typicalOut(st), lotsRun: 1, lotsAcc: ok ? 1 : 0 } : {}),
+      };
+    }
+    // true acepta, false rechaza, null si el plan no se ha probado
+    const accepts = (st, oc) => (st.untried ? null : st.lastDecision ? st.lastDecision === 'ACEPTADO' : oc.paLot >= 0.5);
 
     /* ---------- Generador LCG reproducible ---------- */
     function seedForPlan(n, c, pPct) {
@@ -337,6 +366,9 @@
     // En Rayos X revela matriz 5x5x4 = 100 piezas con exactamente nDef100 rojas!
     const LOT_DEF_ORDER = Array.from({ length: 100 }, (_, i) => (i * 37 + 13) % 100);
 
+    const pTxt = oc => (oc.plain ? `${oc.pPct}% MALAS` : `p=${oc.pPct.toFixed(1)}%`);
+    const bads = v => `${v} ${v === 1 ? 'MALA' : 'MALAS'}`;
+
     function renderLotCrate(oc, k) {
       const x0 = 14, x1 = 32, y0 = 28, y1 = 48, z0 = 8.5, z1 = 30.5;
       const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
@@ -369,24 +401,24 @@
         // Precinto superior (+z)
         if (vis([0, 0, 1])) {
           det += shape([[21.5, y0 + 0.1, z1 + 0.08], [24.5, y0 + 0.1, z1 + 0.08], [24.5, y1 - 0.1, z1 + 0.08], [21.5, y1 - 0.1, z1 + 0.08]], '#f4e8c1', 0.65);
-          det += txTop(23, 38, z1 + 0.18, k > 0.5 ? `p=${oc.pPct.toFixed(1)}%` : 'LOTE p=?', 2.5, INK, 800);
+          det += txTop(23, 38, z1 + 0.18, k > 0.5 ? pTxt(oc) : oc.plain ? 'LOTE' : 'LOTE p=?', 2.5, INK, 800);
         }
         // Rótulo frente (+y)
         if (vis([0, 1, 0])) {
           det += shape([[16, y1 + 0.12, 13], [30, y1 + 0.12, 13], [30, y1 + 0.12, 26], [16, y1 + 0.12, 26]], '#fbf7ea', 0.85);
           det += txY(23, y1 + 0.25, 22.2, 'LOTE', 2.8, INK, 800);
-          det += txY(23, y1 + 0.25, 18.0, k > 0.5 ? `p=${oc.pPct.toFixed(1)}%` : 'OCULTO', 2.45, k > 0.5 ? '#8c2a19' : '#6c6558', 800);
+          det += txY(23, y1 + 0.25, 18.0, k > 0.5 ? pTxt(oc) : oc.plain ? 'CERRADO' : 'OCULTO', 2.45, k > 0.5 ? '#8c2a19' : '#6c6558', 800);
           det += line([[18, y1 + 0.25, 15.2], [28, y1 + 0.25, 15.2]], 1.0);
         }
         // Rótulo trasero (-y)
         if (vis([0, -1, 0])) {
           det += shape([[16, y0 - 0.12, 13], [30, y0 - 0.12, 13], [30, y0 - 0.12, 26], [16, y0 - 0.12, 26]], '#fbf7ea', 0.85);
-          det += txNegY(23, y0 - 0.25, 20.5, k > 0.5 ? `p=${oc.pPct.toFixed(1)}%` : 'LOTE N', 2.5, INK, 800);
+          det += txNegY(23, y0 - 0.25, 20.5, k > 0.5 ? pTxt(oc) : 'LOTE N', 2.5, INK, 800);
         }
         // Costado izquierdo (-x)
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.12, 31, 14], [x0 - 0.12, 45, 14], [x0 - 0.12, 45, 25], [x0 - 0.12, 31, 25]], '#fbf7ea', 0.8);
-          det += txNegX(x0 - 0.25, 38, 19.5, k > 0.5 ? `p=${oc.pPct.toFixed(1)}%` : 'SELLADO', 2.25, INK, 800);
+          det += txNegX(x0 - 0.25, 38, 19.5, k > 0.5 ? pTxt(oc) : 'SELLADO', 2.25, INK, 800);
         }
         // Costado derecho (+x)
         if (vis([1, 0, 0])) {
@@ -434,8 +466,8 @@
         if (vis([0, 1, 0])) {
           // Placa frontal (+y=52) con display LED y botón verde de inspección
           det += shape([[45, y1 + 0.14, 7], [65, y1 + 0.14, 7], [65, y1 + 0.14, 15.5], [45, y1 + 0.14, 15.5]], '#1d2a26', 0.95);
-          det += txY(55, y1 + 0.28, 12.2, `MUESTRA n=${oc.n}`, 2.5, '#8af0ae', 800);
-          const dLabel = st.lastD != null ? `d=${st.lastD} (${st.lastDecision === 'ACEPTADO' ? 'OK' : 'NG'})` : `E[d]=${oc.dRef} · c=${oc.c}`;
+          det += txY(55, y1 + 0.28, 12.2, oc.plain ? `REVISA ${oc.n}` : `MUESTRA n=${oc.n}`, 2.5, '#8af0ae', 800);
+          const dLabel = oc.plain ? (st.untried ? 'SIN REVISAR' : `SALEN ${bads(st.lastD)}`) : st.lastD != null ? `d=${st.lastD} (${st.lastDecision === 'ACEPTADO' ? 'OK' : 'NG'})` : `E[d]=${oc.dRef} · c=${oc.c}`;
           det += txY(55, y1 + 0.28, 8.6, dLabel, 2.25, '#f4b829', 700);
           // Botón físico en el frente (+y)
           const bA = on(PY(y1 + 0.15), ellUV(69, 11.2, 1.8, 1.8, 14));
@@ -499,11 +531,11 @@
         const row = i % rows;
         const px = gx1 - col * dx;
         const py = gy1 - row * dy;
-        const isDef = i < dCount;
+        const isDef = !st.untried && i < dCount;
         dots.push({
           at: [px, py, 20.1],
           isDef,
-          svg: puckDot([px, py, 20.1], rad * (isDef ? 1.12 : 0.96), isDef ? '#e2483d' : '#43c25c', isDef ? 0.85 : 0.6)
+          svg: puckDot([px, py, 20.1], rad * (isDef ? 1.12 : 0.96), st.untried ? '#c9c3b4' : isDef ? '#e2483d' : '#43c25c', isDef ? 0.85 : 0.6)
         });
       }
       dots.sort((a, b) => depthOf(a.at) - depthOf(b.at));
@@ -545,7 +577,7 @@
     function renderComparatorRelay(st, oc, k) {
       const x0 = 66.5, x1 = 72.5, y0 = 31, y1 = 45, z0 = 39, z1 = 47;
       const pts8 = ptsOfBox(x0, y0, z0, x1, y1, z1);
-      const isAcc = st.lastDecision ? (st.lastDecision === 'ACEPTADO') : (oc.paLot >= 0.5);
+      const isAcc = accepts(st, oc);
 
       const renderInternalRelay = () => {
         let ins = '';
@@ -562,19 +594,19 @@
         let det = '';
         if (vis([0, 1, 0])) {
           det += shape([[67.2, y1 + 0.14, 40.2], [71.8, y1 + 0.14, 40.2], [71.8, y1 + 0.14, 45.8], [67.2, y1 + 0.14, 45.8]], '#1d2a26', 0.85);
-          det += txY(69.5, y1 + 0.28, 42.3, `d≤${oc.c}`, 2.35, isAcc ? '#8af0ae' : '#ff8a80', 800);
+          det += txY(69.5, y1 + 0.28, 42.3, oc.plain ? `≤ ${oc.c}` : `d≤${oc.c}`, 2.35, isAcc == null ? '#cfe9f0' : isAcc ? '#8af0ae' : '#ff8a80', 800);
         }
         if (vis([0, -1, 0])) {
           det += shape([[67.2, y0 - 0.14, 40.2], [71.8, y0 - 0.14, 40.2], [71.8, y0 - 0.14, 45.8], [67.2, y0 - 0.14, 45.8]], '#1d2a26', 0.85);
-          det += txNegY(69.5, y0 - 0.28, 42.3, `d≤${oc.c}`, 2.35, isAcc ? '#8af0ae' : '#ff8a80', 800);
+          det += txNegY(69.5, y0 - 0.28, 42.3, oc.plain ? `≤ ${oc.c}` : `d≤${oc.c}`, 2.35, isAcc == null ? '#cfe9f0' : isAcc ? '#8af0ae' : '#ff8a80', 800);
         }
         if (vis([1, 0, 0])) {
           det += shape([[x1 + 0.14, 33, 40.5], [x1 + 0.14, 43, 40.5], [x1 + 0.14, 43, 45.5], [x1 + 0.14, 33, 45.5]], '#1d2a26', 0.85);
-          det += tx(x1 + 0.28, 38, 42.2, `c = ${oc.c}`, 2.4, '#f4b829', 800);
+          det += tx(x1 + 0.28, 38, 42.2, oc.plain ? `MÁX ${oc.c}` : `c = ${oc.c}`, 2.4, '#f4b829', 800);
         }
         if (vis([-1, 0, 0])) {
           det += shape([[x0 - 0.14, 33, 40.5], [x0 - 0.14, 43, 40.5], [x0 - 0.14, 43, 45.5], [x0 - 0.14, 33, 45.5]], '#1d2a26', 0.85);
-          det += txNegX(x0 - 0.28, 38, 42.2, `c = ${oc.c}`, 2.4, '#f4b829', 800);
+          det += txNegX(x0 - 0.28, 38, 42.2, oc.plain ? `MÁX ${oc.c}` : `c = ${oc.c}`, 2.4, '#f4b829', 800);
         }
         return alpha < 1 ? `<g opacity="${f(alpha)}">${det}</g>` : det;
       };
@@ -616,14 +648,14 @@
     }
 
     function renderDiverterGate(st, oc) {
-      const isAcc = st.lastDecision ? (st.lastDecision === 'ACEPTADO') : (oc.paLot >= 0.5);
+      const isAcc = accepts(st, oc);
       // En XY: -y apunta al muelle superior verde (y=21.5); +y apunta al muelle inferior rojo (y=54.5)
-      const angle = isAcc ? -38 : 38;
+      const angle = isAcc == null ? 0 : isAcc ? -38 : 38;
       let s = '';
       // Base de plataforma Y en z=18.5..19.1
       s += cyl(80.5, 38, 18.5, 19.6, 4.2, M_STEEL, toneI, 0.85, 18);
       // Brazo desviador pivotante (largo 10.5 desde x=75.5, y=38)
-      s += rotatedArmZ(75.5, 38, 11.5, 1.15, 19.6, 22.8, angle, isAcc ? M_EMERALD : M_TOMATO);
+      s += rotatedArmZ(75.5, 38, 11.5, 1.15, 19.6, 22.8, angle, isAcc == null ? M_STEEL : isAcc ? M_EMERALD : M_TOMATO);
       // Rieles guía hacia los muelles (sub-ramales)
       s += rod([83.5, 34, 17.8], [89, 24.5, 16.5], 0.8, M_STEEL, toneI, 0.65, 0.8, 10);
       s += rod([83.5, 42, 17.8], [89, 51.5, 16.5], 0.8, M_STEEL, toneI, 0.65, 0.8, 10);
@@ -691,11 +723,35 @@
       return s;
     }
 
+    /* Orden de dibujo: byDepth compara de a dos y con tantas piezas dejaba las cajas rechazadas detrás de su
+       muelle. Aquí cada caja espera a todas las que quedan detrás de ella. */
+    function drawOrder(parts) {
+      const behind = (p, q) => { // true si p debe dibujarse antes que q
+        let yes = false;
+        for (let k = 0; k < 3; k++) {
+          const pLow = p.box[1][k] <= q.box[0][k] + 1e-6, qLow = q.box[1][k] <= p.box[0][k] + 1e-6;
+          if (!pLow && !qLow) continue;
+          if ((pLow && CAM_V[k] >= 0) || (qLow && CAM_V[k] < 0)) yes = true;
+          else return false; // los ejes no coinciden: ninguna tapa a la otra
+        }
+        return yes;
+      };
+      const depth = p => depthOf(boxMid(p.box));
+      const left = parts.slice().sort((a, b) => depth(a) - depth(b));
+      let out = '';
+      while (left.length) {
+        const i = left.findIndex(p => !left.some(q => q !== p && behind(q, p)));
+        out += left.splice(Math.max(0, i), 1)[0].svg;
+      }
+      return out;
+    }
+
     /* ---------- Escena 3D completa ---------- */
-    function makeSamplingScene(st, palMat) {
+    function makeSamplingScene(st0, palMat) {
+      const st = isGuided(st0) ? guidedView(st0) : st0;
       const k = ease(st.xr || 0);
-      const oc = computeOC(st);
-      const isAcc = st.lastDecision ? (st.lastDecision === 'ACEPTADO') : (oc.paLot >= 0.5);
+      const oc = { ...computeOC(st), plain: st.plain };
+      const isAcc = accepts(st, oc);
       const lotsRun = st.lotsRun || 0;
       const lotsAcc = st.lotsAcc || 0;
       const lotsRej = Math.max(0, lotsRun - lotsAcc);
@@ -799,10 +855,10 @@
       parts.push({
         box: [[66.5, 25, 34], [72.5, 51, 39]],
         svg: box(66.5, 25, 34, 72.5, 51, 39, M_STEEL, tone, 0.95)
-          + (vis([0, 1, 0]) ? txY(69.5, 51.2, 35.8, `c=${oc.c}`, 2.35, INK, 800) : '')
-          + (vis([0, -1, 0]) ? txNegY(69.5, 24.8, 35.8, `c=${oc.c}`, 2.35, INK, 800) : '')
-          + (vis([1, 0, 0]) ? tx(72.7, 38, 35.8, `UMBRAL c = ${oc.c}`, 2.4, INK, 800) : '')
-          + (vis([-1, 0, 0]) ? txNegX(66.3, 38, 35.8, `UMBRAL c = ${oc.c}`, 2.4, INK, 800) : '')
+          + (vis([0, 1, 0]) ? txY(69.5, 51.2, 35.8, oc.plain ? `≤ ${oc.c}` : `c=${oc.c}`, 2.35, INK, 800) : '')
+          + (vis([0, -1, 0]) ? txNegY(69.5, 24.8, 35.8, oc.plain ? `≤ ${oc.c}` : `c=${oc.c}`, 2.35, INK, 800) : '')
+          + (vis([1, 0, 0]) ? tx(72.7, 38, 35.8, oc.plain ? `HASTA ${bads(oc.c)}` : `UMBRAL c = ${oc.c}`, 2.4, INK, 800) : '')
+          + (vis([-1, 0, 0]) ? txNegX(66.3, 38, 35.8, oc.plain ? `HASTA ${bads(oc.c)}` : `UMBRAL c = ${oc.c}`, 2.4, INK, 800) : '')
       });
 
       // Caja del Relé Comparador d ≤ c arriba del travesaño (z=39..47)
@@ -826,7 +882,7 @@
       // Muelle Superior Verde ACEPTAR (d ≤ c) (x=89..115, y=12..31)
       parts.push({
         box: [[89, 12, 4], [115, 31, 16.5]],
-        svg: renderDockBase(89, 12, 115, 31, true, 'ACEPTAR', `d ≤ ${oc.c}`)
+        svg: renderDockBase(89, 12, 115, 31, true, 'ACEPTAR', oc.plain ? `HASTA ${oc.c}` : `d ≤ ${oc.c}`)
       });
       parts.push({
         box: [[94, 15, 16.5], [108, 27, 33.5]],
@@ -844,7 +900,7 @@
       // Muelle Inferior Rojo RECHAZAR (d > c) (x=89..115, y=45..64)
       parts.push({
         box: [[89, 45, 4], [115, 64, 16.5]],
-        svg: renderDockBase(89, 45, 115, 64, false, 'RECHAZAR', `d > ${oc.c}`)
+        svg: renderDockBase(89, 45, 115, 64, false, 'RECHAZAR', oc.plain ? `MÁS DE ${oc.c}` : `d > ${oc.c}`)
       });
       parts.push({
         box: [[94, 49, 16.5], [108, 61, 33.5]],
@@ -856,7 +912,7 @@
       });
       parts.push({
         box: [[109, 58, 30], [114, 63, 35]],
-        svg: renderBeaconHead(111.5, 60.5, !isAcc, false)
+        svg: renderBeaconHead(111.5, 60.5, isAcc === false, false)
       });
 
       // Pulso breve animado al inspeccionar 1 lote (~600 ms)
@@ -889,9 +945,113 @@
         });
       }
 
-      s += byDepth(parts);
+      s += drawOrder(parts);
       return s;
     }
+
+    /* ---------- Cuentas, gráficas y frases de los pasos guiados ---------- */
+    const GOOD = 0.02, BAD = 0.10;           // lote bueno y lote malo de los pasos 2 a 4
+    const pass5 = n => 100 * Pa(n, 0, 0.05); // paso 1: de cada 100 lotes con 5% de malas, cuántos pasan
+    const errs = v => ({ a: 100 * (1 - Pa(v.n_sample, v.c_accept, GOOD)), b: 100 * Pa(v.n_sample, v.c_accept, BAD) });
+    // Paso 4: $2 por pieza, $300 por lote bueno rechazado y $2,000 por lote malo aceptado. 9 de cada 10 lotes son buenos
+    const costOf = v => { const e = errs(v); const parts = [2 * v.n_sample, 0.9 * e.a * 3, 0.1 * e.b * 20].map(Math.round); return { parts, total: parts[0] + parts[1] + parts[2] }; };
+    const per100 = v => (v < 0.05 ? 'casi 0' : v >= 10 ? String(Math.round(v)) : v.toFixed(1));
+    const pieces = v => `${v} ${v === 1 ? 'mala' : 'malas'}`;
+    const plan = v => `${v.n_sample} piezas y ${v.c_accept ? `hasta ${pieces(v.c_accept)}` : 'ninguna mala permitida'}`;
+    const M = 'font-family="ui-monospace,Menlo,monospace"';
+
+    // Paso 1: lotes con 5% de malas que pasan según las piezas revisadas
+    function buildPassChart(st) {
+      const { stage, trials, reveal } = st.cy;
+      const color = '#3b74b8';
+      const ns = reveal ? [20, st.n_sample] : stage === 0 ? [] : [20, ...trials.map(t => t.v.n_sample)];
+      return LabCycle.chart({
+        title: 'Lotes con 5% de malas que pasan la revisión',
+        label: ns.length ? ns.map(n => `${n} piezas, ${per100(pass5(n))} de cada 100`).join('; ') : 'Sin pruebas todavía',
+        x: { min: 0, max: 125, ticks: [0, 20, 40, 60, 80, 100, 120], label: 'piezas revisadas' },
+        y: { min: 0, max: 62, ticks: [0, 20, 40, 60], fmt: v => String(v) },
+        series: reveal ? [{ color, points: Array.from({ length: 115 }, (_, i) => [i + 6, pass5(i + 6)]) }] : [],
+        hline: [{ at: 10, color: '#0d6e52', text: 'meta: 10 de cada 100' }],
+        dots: [...new Set(ns)].map((n, i, a) => ({ x: n, y: pass5(n), color: n === 20 ? '#231e16' : reveal ? '#f4b829' : color, text: n === 20 ? 'hoy' : String(n), strong: n !== 20 && i === a.length - 1 })),
+      });
+    }
+
+    // Paso 2: los dos errores según las malas permitidas
+    function buildErrorChart(st) {
+      const { stage, trials, reveal } = st.cy;
+      const at = c => errs({ n_sample: 50, c_accept: c });
+      const cs = reveal ? [st.c_accept] : stage === 0 ? [] : [...new Set([0, ...trials.map(t => t.v.c_accept)])];
+      const all = [0, 1, 2, 3, 4, 5, 6];
+      return LabCycle.chart({
+        title: 'Errores de cada 100 lotes, según las malas permitidas',
+        label: cs.map(c => `${pieces(c)}: ${per100(at(c).a)} buenos rechazados y ${per100(at(c).b)} malos aceptados`).join('; ') || 'Sin pruebas todavía',
+        x: { min: -0.4, max: 6.4, ticks: all, label: 'malas permitidas' },
+        y: { min: 0, max: 80, ticks: [0, 20, 40, 60, 80], fmt: v => String(v) },
+        series: reveal ? [{ color: '#c07a1c', points: all.map(c => [c, at(c).a]) }, { color: '#d6453a', points: all.map(c => [c, at(c).b]) }] : [],
+        legend: [{ name: 'Buenos rechazados', color: '#c07a1c' }, { name: 'Malos aceptados', color: '#d6453a' }],
+        dots: cs.flatMap(c => [{ x: c, y: at(c).a, color: '#c07a1c', strong: true }, { x: c, y: at(c).b, color: '#d6453a', strong: true }]),
+      });
+    }
+
+    // Paso 3, al resolver: probabilidad de aceptar un lote según su porcentaje de malas
+    function buildCurve(st) {
+      const curve = v => Array.from({ length: 76 }, (_, i) => [i / 5, 100 * Pa(v.n_sample, v.c_accept, i / 500)]);
+      const e = errs(st);
+      return LabCycle.chart({
+        title: 'Lotes aceptados de cada 100, según lo que traen',
+        label: `Con ${plan(st)} se acepta el ${per100(100 - e.a)}% de los lotes buenos y el ${per100(e.b)}% de los malos`,
+        x: { min: 0, max: 15, ticks: [0, 5, 10, 15].map(v => [v, `${v}%`]), label: 'malas en el lote' },
+        y: { min: 0, max: 112, ticks: [0, 25, 50, 75, 100], fmt: v => String(v) },
+        series: [{ name: 'Antes', color: '#b9b2a2', points: curve(CASES[2]) }, { name: 'Ahora', color: '#3b74b8', points: curve(st) }],
+        vline: [{ at: 2, color: '#5d6672', text: 'bueno' }, { at: 10, color: '#5d6672', text: 'malo' }],
+        dots: [{ x: 2, y: 100 - e.a, color: '#c07a1c', strong: true }, { x: 10, y: e.b, color: '#d6453a', strong: true }],
+      });
+    }
+
+    // Pasos 3 y 4: una fila por plan probado
+    function buildPlanBars(st) {
+      const { step, trials, reveal } = st.cy;
+      const same = (a, b) => a.n_sample === b.n_sample && a.c_accept === b.c_accept;
+      let list = [CASES[step], ...trials.map(t => t.v), ...(reveal ? [st] : [])].filter((v, i, a) => a.findIndex(o => same(o, v)) === i);
+      if (list.length > 5) list = [list[0], ...list.slice(-4)];
+      const W = isNarrow() ? 380 : 740, x0 = isNarrow() ? 74 : 150, x1 = W - (isNarrow() ? 40 : 70), top = step === 2 ? 24 : 10;
+      const rowH = step === 2 ? 40 : 32, yB = top + list.length * rowH, H = yB + 42;
+      const max = step === 2 ? 60 : 300;
+      const X = v => x0 + Math.min(1, v / max) * (x1 - x0);
+      const T = (x, y, t, o = '') => `<text x="${x.toFixed(1)}" y="${y}" ${M} font-size="11.5" ${o}>${t}</text>`;
+      const rows = list.map((v, i) => {
+        const y = top + i * rowH;
+        const name = T(x0 - 8, y + (step === 2 ? 18 : 14), isNarrow() ? `${v.n_sample} / ${v.c_accept}` : `${v.n_sample} pzas, hasta ${v.c_accept}`, `text-anchor="end" fill="#231e16"`);
+        if (step === 2) {
+          const e = errs(v);
+          return name + [[e.a, '#c07a1c'], [e.b, '#d6453a']].map(([val, col], k) => {
+            const w = X(val) - x0, yy = y + k * 15;
+            const tx = val <= 8 ? X(8) + 6 : X(val) + 6; // el número no cae sobre la línea de la meta
+            return `<rect x="${x0}" y="${yy}" width="${Math.max(1.5, w).toFixed(1)}" height="12" fill="${col}"/>${T(tx, yy + 10, per100(val), 'font-weight="700" fill="#231e16"')}`;
+          }).join('');
+        }
+        const c = costOf(v);
+        let acc = 0;
+        return name + c.parts.map((p, k) => { const a = X(acc); acc += p; return `<rect x="${a.toFixed(1)}" y="${y}" width="${Math.max(0, X(acc) - a).toFixed(1)}" height="20" fill="${['#3b74b8', '#c07a1c', '#d6453a'][k]}"/>`; }).join('')
+          + T(X(acc) + 6, y + 14, `$${c.total}`, 'font-weight="700" fill="#231e16"');
+      }).join('');
+      const goal = step === 2 ? `<line x1="${X(8)}" x2="${X(8)}" y1="16" y2="${yB}" stroke="#0d6e52" stroke-width="1.6" stroke-dasharray="4 3"/>${T(X(8) + 5, 14, 'máximo: 8', 'font-weight="700" fill="#0d6e52"')}` : '';
+      const names = step === 2 ? [['Buenos rechazados', '#c07a1c'], ['Malos aceptados', '#d6453a']] : [['Revisar', '#3b74b8'], ['Buenos rechazados', '#c07a1c'], ['Malos aceptados', '#d6453a']];
+      let lx = isNarrow() ? 6 : x0 + 4;
+      const leg = names.map(([t, col]) => { const s = `<circle cx="${lx + 4}" cy="${H - 14}" r="4.5" fill="${col}"/>${T(lx + 12, H - 10, t, 'fill="#231e16"')}`; lx += 12 + t.length * 7 + 12; return s; }).join('');
+      return `<div class="cy-chart-head"><span class="cy-chart-title">${step === 2 ? 'Errores de cada 100 lotes, por plan' : 'Costo por lote de cada plan'}</span></div>
+        <svg class="cy-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${list.map(v => { const e = errs(v); return `${plan(v)}: ${step === 2 ? `${per100(e.a)} buenos rechazados y ${per100(e.b)} malos aceptados` : `$${costOf(v).total}`}`; }).join('; ')}">
+          <line x1="${x0}" x2="${x0}" y1="${top - 4}" y2="${yB}" stroke="#857d6e"/>${goal}${rows}${leg}</svg>`;
+    }
+
+    const passLine = st => `Con <strong>${st.n_sample}</strong> piezas, pasan <strong>${per100(pass5(st.n_sample))} de cada 100</strong> lotes con 5% de malas. Revisar cuesta <strong>$${2 * st.n_sample}</strong>.`;
+    const errLine = st => { const e = errs(st); return `Con ${plan(st)}: se rechazan <strong>${per100(e.a)}</strong> de cada 100 lotes buenos y se aceptan <strong>${per100(e.b)}</strong> de cada 100 malos.`; };
+    const costLine = st => {
+      const c = costOf(st), [i, a, b] = c.parts;
+      return `Con ${plan(st)}: $${i} por revisar + $${a} por buenos rechazados + $${b} por malos aceptados = <strong>$${c.total} por lote</strong>.`;
+    };
+    const loadCase = (st, i) => { pulseAnimId++; Object.assign(st, CASES[i], NO_LOTS); };
+    const inspect = (st, uiRef) => triggerInspectPulse(st, typicalOut(st), uiRef);
 
     /* ---------- Estado Inicial ---------- */
     const initState = {
@@ -1102,8 +1262,9 @@
       semester: 'Semestre 6 · IO II y Control de Calidad',
       stepLabel: 'Pieza 3 de 3',
       title: 'Muestreo de Aceptación y Curva OC',
-      subtitle: 'Diseña planes de inspección (n, c) y equilibra el riesgo del productor (α en AQL) frente al riesgo del consumidor (β en LTPD).',
-      intuition: 'Inspeccionar una muestra nunca da certeza absoluta: un lote bueno en AQL (Nivel de Calidad Aceptable) puede rechazarse por mala suerte (riesgo α) y un lote malo en LTPD (Porcentaje Defectuoso Tolerable del Lote) puede colarse (riesgo β). Solo aumentar el tamaño de muestra n vuelve más vertical y discriminante la Curva OC.',
+      subtitle: 'Decide si aceptas un lote entero mirando solo unas cuantas piezas, y cuánto te puedes equivocar.',
+      cycle: true,
+      freeSetup: st => { pulseAnimId++; Object.assign(st, { n_sample: 40, c_accept: 2, p_lot: 4 }, NO_LOTS); st.seed = seedForPlan(40, 2, 4); },
       prev: { label: 'Pieza 11 · SPC, Cp y Cpk', href: '02-spc-capacidad.html' },
       next: { label: 'Pieza 13 · Push vs. Pull y TOC', href: '../semestre-07/01-push-pull-toc.html' },
       getUI: () => ui,
@@ -1154,121 +1315,178 @@
 
       lessons: [
         {
-          id: 'l1_oculto',
-          title: 'El lote oculto vs. la muestra',
-          summary: 'El proveedor envía un porcentaje p oculto, pero tú decides con una muestra n.',
-          body: `
-            <p>En recepción de materiales, inspeccionar el 100% de miles de piezas suele ser lento y costoso. Por eso aplicas un <strong>plan (n, c)</strong>: extraes <code>n</code> unidades al azar y aceptas el lote solo si los defectuosos observados cumplen <code>d ≤ c</code>.</p>
-            <p>Sin embargo, el azar puede hacer que en una muestra de <code>n = 40</code> salga un número <code>d</code> distinto a la proporción real <code>p</code> guardada dentro del lote cerrado.</p>
-          `,
-          buttonLabel: 'Cargar lote oculto (n = 40, c = 2, p = 4.0%)',
-          apply: (st, uiRef) => {
-            st.n_sample = 40;
-            st.c_accept = 2;
-            st.p_lot = 4.0;
-            st.lotsRun = 0;
-            st.lotsAcc = 0;
-            st.lastD = null;
-            st.lastDecision = null;
-            st.pulse = null;
-            st.seed = seedForPlan(40, 2, 4.0);
-            if (uiRef) uiRef.setXR(false, true);
+          id: 'c12_muestra_buena',
+          title: '¿Una muestra buena garantiza un lote bueno?',
+          story: '<p>Llega un lote de miles de piezas y no se pueden revisar todas. Se toman <strong>20 piezas al azar</strong>. Si ninguna sale mala, el lote se acepta.</p><p>El cliente no quiere lotes con 5 piezas malas de cada 100. Para saber si la revisión los detiene, se prueba con lotes así.</p>',
+          setup: st => loadCase(st, 0),
+          data: [['Lote de prueba', '5% de malas'], ['Se acepta si', 'ninguna sale mala'], ['Revisar', '$2 por pieza']],
+          control: { key: 'n_sample', label: 'Piezas revisadas', min: 10, max: 120, step: 5, format: v => `${v} piezas` },
+          predict: {
+            q: 'Un lote trae 5% de malas. ¿Cada cuánto saldrá una muestra de 20 piezas sin ninguna mala?',
+            options: ['Casi nunca', 'Más o menos 1 de cada 3 veces', 'Casi siempre'],
+            actual: 'Más o menos 1 de cada 3 veces: 36 de cada 100 lotes así pasaron la revisión.',
           },
-          challengeTitle: 'Reto 1 · Compara lote real y muestra',
-          challengeText: 'Activa <strong>Rayos X</strong> para revelar una sección representativa de 100 piezas dentro del lote grande (<code>N ≫ n</code>) y pulsa <strong>Inspeccionar 1 lote</strong> para observar qué decide el comparador <code>d ≤ c</code>.',
-          check: st => (st.xr || 0) >= 0.6 && (st.lotsRun || 0) >= 1,
-          feedback: st => `Rayos X: ${(st.xr || 0) >= 0.6 ? 'Activo ✓' : 'Inactivo (actívalo)'} · Lotes inspeccionados: ${st.lotsRun || 0}/1`
+          goal: 'Haz que pasen como máximo 10 de cada 100 lotes con 5% de malas, sin gastar más de $100 por lote.',
+          trial: {
+            label: 'Revisar los lotes',
+            max: 4,
+            out: 'Más piezas detienen más lotes, pero cada una cuesta $2. Busca un punto intermedio.',
+            start: 'Hoy, con 20 piezas: pasan 36 de cada 100 lotes con 5% de malas y revisar cuesta $40.',
+            run: st => { const pass = pass5(st.n_sample), cost = 2 * st.n_sample; return { pass, cost, hit: pass <= 10 && cost <= 100 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${passLine({ ...st, ...t.v })} ${t.pass > 10 ? 'Todavía pasan demasiados.' : 'Se detienen suficientes, pero la revisión sale muy cara.'}`,
+            live: passLine,
+            after: inspect,
+          },
+          explain: {
+            q: '¿Por qué pasaban tantos lotes con 5% de malas?',
+            options: [
+              { t: 'Porque al revisar se pasaron por alto piezas malas', why: 'La cuenta supone que toda pieza mala que cae en la muestra se detecta.' },
+              { t: 'Porque es fácil que en 20 piezas no caiga ninguna mala', ok: true },
+              { t: 'Porque esos lotes traían menos malas de lo anunciado', why: 'Todos los lotes de prueba traían 5% de malas. Lo que cambió fue cuántas piezas se miraron.' },
+            ],
+            concept: '<p>Cada pieza tomada al azar sale buena con probabilidad 1 − p. Para que el lote pase, deben salir buenas todas:</p><p class="cy-formula">Pa = (1 − p)ⁿ</p><p>Pa es la probabilidad de aceptar el lote, p la parte de piezas malas y n las piezas revisadas. Con 5% y 20 piezas da 0.95²⁰ = 36%. Una muestra sin fallas reduce la duda, pero no la elimina.</p>',
+          },
+          apply: [
+            { q: 'Una caja trae 10% de focos fundidos. Pruebas 2 al azar. ¿Qué probabilidad hay de que los dos enciendan?', unit: '%', answer: 81, tol: 1, hint: 'Multiplica la probabilidad de que uno encienda por sí misma, una vez por foco.', solution: '0.90 × 0.90 = 0.81, o 81%.' },
+            { q: 'El 20% de los boletos de una rifa tienen premio. Compras 2. ¿Qué probabilidad hay de no ganar nada?', unit: '%', answer: 64, tol: 1, hint: 'Primero calcula la probabilidad de que un boleto no tenga premio.', solution: '0.80 × 0.80 = 0.64, o 64%.' },
+            { q: 'La mitad de las semillas de un saco no germina. Siembras 3. ¿Qué probabilidad hay de que germinen las tres?', unit: '%', answer: 12.5, tol: 0.5, hint: 'Multiplica la probabilidad de que una germine, una vez por semilla.', solution: '0.5 × 0.5 × 0.5 = 0.125, o 12.5%.' },
+          ],
         },
         {
-          id: 'l2_severo',
-          title: 'La trampa del plan severo (c = 0)',
-          summary: 'Exigir cero defectos en la muestra castiga con α > 40% a lotes buenos en AQL.',
-          body: `
-            <p>El <strong>AQL</strong> (<em>Acceptable Quality Level</em> o Nivel de Calidad Aceptable, aquí <code>2.0%</code>) fija el estándar que un proveedor cumplidor entrega normalmente.</p>
-            <p>Si el cliente exige <code>c = 0</code> en <code>n = 40</code>, la probabilidad de hallar cero defectos es apenas <code>0.98⁴⁰ = 44.6%</code>, disparando el <strong>riesgo del productor α = 55.4%</strong>: ¡más de la mitad de lotes buenos se rechazan por azar!</p>
-          `,
-          buttonLabel: 'Cargar escenario AQL 2% con c = 2',
-          apply: (st) => {
-            st.n_sample = 40;
-            st.c_accept = 2;
-            st.p_lot = 2.0;
-            st.lotsRun = 0;
-            st.lotsAcc = 0;
-            st.lastD = null;
-            st.lastDecision = null;
-            st.seed = seedForPlan(40, 2, 2.0);
+          id: 'c12_cero_defectos',
+          title: '¿Exigir cero malas es lo más seguro?',
+          story: '<p>Ahora se revisan 50 piezas. Un <strong>lote bueno</strong> es el que trae 2% de malas, como se pactó con el proveedor. Un <strong>lote malo</strong> trae 10%.</p><p>El jefe pide rechazar el lote si aparece una sola pieza mala. El proveedor reclama que le devuelven lotes buenos.</p>',
+          setup: st => loadCase(st, 1),
+          data: [['Muestra', '50 piezas'], ['Lote bueno', '2% de malas'], ['Lote malo', '10% de malas']],
+          control: { key: 'c_accept', label: 'Malas permitidas en la muestra', min: 0, max: 6, step: 1, format: v => (v ? `hasta ${v}` : 'ninguna') },
+          predict: {
+            q: 'Si no se permite ninguna mala en 50 piezas, ¿qué pasa con los lotes buenos?',
+            options: ['Se aceptan casi todos', 'Se rechaza 1 de cada 10', 'Se rechazan más de la mitad'],
+            actual: 'Se rechazan más de la mitad: 64 de cada 100 lotes buenos.',
           },
-          challengeTitle: 'Reto 2 · Prueba la severidad extrema',
-          challengeText: 'Baja manualmente el deslizador de aceptación a <code>c = 0</code> manteniendo <code>n ≥ 30</code> y observa cómo el riesgo del productor <strong><code>α</code> supera el 40%</strong> en AQL (2%).',
-          check: st => Number(st.c_accept) === 0 && Number(st.n_sample) >= 30 && computeOC(st).alpha > 0.40,
-          feedback: st => {
-            const oc = computeOC(st);
-            return `c = ${oc.c} (req. 0) · n = ${oc.n} (req. ≥ 30) · Riesgo α(2%) = ${(oc.alpha * 100).toFixed(1)}% (meta > 40%)`;
-          }
+          goal: 'Rechaza como máximo 10 de cada 100 lotes buenos y acepta como máximo 15 de cada 100 malos.',
+          trial: {
+            label: 'Probar el límite',
+            max: 3,
+            out: 'Al subir el límite un error baja y el otro sube. Busca dónde caben los dos.',
+            start: 'Hoy, sin permitir ninguna: se rechazan 64 de cada 100 lotes buenos y se aceptan 0.5 de cada 100 malos.',
+            run: st => { const e = errs(st); return { ...e, hit: e.a <= 10 && e.b <= 15 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${errLine({ ...st, ...t.v })} ${t.a > 10 ? 'Se devuelven demasiados lotes buenos.' : 'Se aceptan demasiados lotes malos.'}`,
+            live: errLine,
+            after: inspect,
+          },
+          explain: {
+            q: '¿Por qué exigir cero malas rechaza tantos lotes buenos?',
+            options: [
+              { t: 'Porque 50 piezas son muy pocas para decidir', why: 'Con las mismas 50 piezas y otro límite, los buenos rechazados bajaron mucho.' },
+              { t: 'Porque el proveedor empeora cuando se le exige', why: 'Los lotes buenos siempre trajeron 2% de malas. Solo cambió el límite.' },
+              { t: 'Porque un lote bueno también trae algunas malas', ok: true },
+            ],
+            concept: '<p>Toda revisión por muestra tiene dos errores posibles:</p><p class="cy-formula">α = 1 − Pa(lote bueno)</p><p class="cy-formula">β = Pa(lote malo)</p><p>Pa es la probabilidad de aceptar. α es el <strong>riesgo del productor</strong>: que le rechacen un lote bueno. β es el <strong>riesgo del consumidor</strong>: recibir uno malo. Con la misma muestra, permitir más malas baja α y sube β.</p>',
+          },
+          apply: [
+            { q: 'Una aduana revisó 200 envíos en regla y detuvo 14 por error. ¿Cuál es el riesgo del productor?', unit: '%', answer: 7, tol: 0.14, hint: 'Divide los envíos detenidos por error entre los que estaban en regla.', solution: '14 / 200 = 0.07, o 7%.' },
+            { q: 'Un filtro de correo recibió 50 mensajes peligrosos y dejó pasar 6. ¿Cuál es el riesgo del consumidor?', unit: '%', answer: 12, tol: 0.24, hint: 'Divide los mensajes peligrosos que pasaron entre todos los peligrosos.', solution: '6 / 50 = 0.12, o 12%.' },
+            { q: 'Una lechería entrega 300 lotes buenos al año y el riesgo del productor es 4%. ¿Cuántos le rechazarán en promedio?', unit: 'lotes', answer: 12, tol: 0.24, hint: 'El riesgo del productor es la parte de los lotes buenos que se rechaza.', solution: '300 × 0.04 = 12 lotes al año.' },
+          ],
         },
         {
-          id: 'l3_beta',
-          title: 'Reducir el riesgo del consumidor β',
-          summary: 'Aumenta n para volver más vertical la Curva OC y frenar lotes malos en LTPD.',
-          body: `
-            <p>El <strong>LTPD</strong> (<em>Lot Tolerance Percent Defective</em>, aquí <code>10.0%</code>) representa un lote malo que no debería llegar al cliente. Con <code>(n = 40, c = 2)</code>, su probabilidad de colarse es <strong><code>β = 22.3%</code></strong>.</p>
-            <p>Si solo bajas <code>c</code>, arruinas <code>α</code>. Para reducir <code>β</code> protegiendo al productor, debes aumentar el tamaño de muestra <code>n</code> y calibrar <code>c</code>.</p>
-          `,
-          buttonLabel: 'Cargar lote malo LTPD = 10% (n = 40, c = 2)',
-          apply: (st) => {
-            st.n_sample = 40;
-            st.c_accept = 2;
-            st.p_lot = 10.0;
-            st.lotsRun = 0;
-            st.lotsAcc = 0;
-            st.lastD = null;
-            st.lastDecision = null;
-            st.seed = seedForPlan(40, 2, 10.0);
+          id: 'c12_muestra_o_limite',
+          title: '¿Una muestra más grande o un límite distinto?',
+          story: '<p>El plan actual revisa <strong>40 piezas y permite 2 malas</strong>. Al proveedor le gusta, porque casi no le rechazan lotes buenos. Al cliente no: recibe 22 de cada 100 lotes malos. Hay tiempo para revisar hasta 90 piezas.</p>',
+          setup: st => loadCase(st, 2),
+          data: [['Lote bueno', '2% de malas'], ['Lote malo', '10% de malas'], ['Tiempo', 'hasta 90 piezas']],
+          control: [
+            { key: 'n_sample', label: 'Piezas revisadas', min: 10, max: 90, step: 10, format: v => `${v} piezas` },
+            { key: 'c_accept', label: 'Malas permitidas', min: 0, max: 6, step: 1, format: v => (v ? `hasta ${v}` : 'ninguna') },
+          ],
+          predict: {
+            q: 'Hay que aceptar menos lotes malos sin rechazar muchos buenos. ¿Qué se debe cambiar?',
+            options: ['Solo las malas permitidas', 'Solo las piezas revisadas', 'Las dos cosas'],
+            actual: 'Las dos cosas. Cambiar solo una baja un error y sube el otro.',
           },
-          challengeTitle: 'Reto 3 · Baja β manteniendo α controlado',
-          challengeText: 'Sube <code>n</code> y ajusta <code>c</code> hasta reducir el riesgo del consumidor a <strong><code>β ≤ 10.0%</code></strong> (en LTPD 10%) conservando <strong><code>α ≤ 8.0%</code></strong> (en AQL 2%).',
-          check: st => {
-            const oc = computeOC(st);
-            return oc.beta <= 0.10 + 1e-9 && oc.alpha <= 0.08 + 1e-9;
+          goal: 'Rechaza como máximo 8 de cada 100 lotes buenos y acepta como máximo 8 de cada 100 malos.',
+          trial: {
+            label: 'Probar el plan',
+            max: 6,
+            out: 'Aumenta primero las piezas y luego ajusta las malas permitidas para repartir los dos errores.',
+            start: 'Hoy: se rechazan 4.6 de cada 100 lotes buenos y se aceptan 22 de cada 100 malos.',
+            run: st => { const e = errs(st); return { ...e, hit: e.a <= 8 && e.b <= 8 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${errLine({ ...st, ...t.v })} ${t.a > 8 && t.b > 8 ? 'Los dos errores son altos: esta muestra dice poco.' : t.a > 8 ? 'Se rechazan demasiados buenos.' : 'Se aceptan demasiados malos.'}`,
+            live: errLine,
+            after: inspect,
           },
-          feedback: st => {
-            const oc = computeOC(st);
-            return `β(10%) = ${(oc.beta * 100).toFixed(1)}% (meta ≤ 10.0%) · α(2%) = ${(oc.alpha * 100).toFixed(1)}% (meta ≤ 8.0%)`;
-          }
+          explain: {
+            q: '¿Qué aporta cada decisión?',
+            options: [
+              { t: 'Más piezas distinguen mejor; el límite reparte los errores', ok: true },
+              { t: 'Más piezas bajan los dos errores aunque el límite siga igual', why: 'Deja el límite en 2 y sube de 40 a 80 piezas: los buenos rechazados pasan de 4.6 a 22.' },
+              { t: 'Un límite más alto baja los dos errores a la vez', why: 'Deja 40 piezas y sube el límite: los malos aceptados aumentan.' },
+            ],
+            concept: '<p>Un plan se resume en su <strong>curva OC</strong>: para cada porcentaje de malas en el lote, la probabilidad de aceptarlo.</p><p class="cy-formula">Pa(p) = P(D ≤ c)</p><p>D son las malas que salen en n piezas revisadas y c las permitidas. Con más piezas la curva cae más rápido entre los lotes buenos y los malos. Al subir n hay que subir también c, para que un lote bueno siga cabiendo.</p>',
+          },
+          apply: [
+            { q: 'Un laboratorio acepta demasiados frascos malos, pero casi no rechaza buenos. Puede analizar el doble de muestras. ¿Qué le conviene?', options: ['Más muestras y un límite algo más alto', 'Las mismas muestras y un límite más alto', 'Las mismas muestras y no permitir fallas'], answer: 0, hint: 'Piensa qué cambio distingue mejor y cuál solo pasa el error de un lado al otro.', solution: 'Más muestras distinguen mejor. El límite sube un poco para no castigar a los lotes buenos.' },
+            { q: 'Una imprenta no puede revisar más hojas, pero quiere rechazar menos tirajes buenos. ¿Qué puede hacer y qué pierde?', options: ['Bajar el límite y aceptar más tirajes malos', 'Subir el límite y aceptar más tirajes malos', 'Subir el límite sin perder nada a cambio'], answer: 1, hint: 'Con la misma muestra, mover el límite baja un error y sube el otro.', solution: 'Un límite más alto rechaza menos tirajes buenos, pero también deja pasar más malos.' },
+            { q: 'Un almacén revisaba 50 cajas y permitía 2 dañadas. Ahora revisa 100 y todavía permite 2. ¿Qué pasará con los envíos buenos?', options: ['Se rechazarán menos que antes', 'Se rechazarán igual que antes', 'Se rechazarán más que antes'], answer: 2, hint: 'En el doble de cajas aparecen más o menos el doble de dañadas.', solution: 'En 100 cajas aparecen cerca del doble de dañadas, así que es más fácil pasar de 2.' },
+          ],
         },
         {
-          id: 'l4_discriminante',
-          title: 'Reto de Plan Discriminante Balanceado',
-          summary: 'Construye una Curva OC empinada que proteja simultáneamente a ambos.',
-          body: `
-            <p>En diseño industrial de planes de muestreo (como MIL-STD-105E / ISO 2859), se buscan pares <code>(n, c)</code> cuya Curva OC caiga casi vertical entre el <strong>AQL = 2.0%</strong> y el <strong>LTPD = 10.0%</strong>.</p>
-            <p>Activa <strong>Rayos X</strong> si quieres ver cómo el sensor óptico y el comparador <code>d ≤ c</code> desvían lotes según tu plan.</p>
-          `,
-          buttonLabel: 'Cargar punto de partida (n = 50, c = 2)',
-          apply: (st) => {
-            st.n_sample = 50;
-            st.c_accept = 2;
-            st.p_lot = 5.0;
-            st.lotsRun = 0;
-            st.lotsAcc = 0;
-            st.lastD = null;
-            st.lastDecision = null;
-            st.seed = seedForPlan(50, 2, 5.0);
+          id: 'c12_costo',
+          title: '¿Cuánto conviene revisar si cuesta dinero?',
+          story: '<p>Otro cliente compra piezas baratas. Hoy usa un plan de <strong>70 piezas y hasta 3 malas</strong>, que casi no se equivoca. Le cuesta $168 por lote, sumando la revisión y los errores.</p><p>De cada 10 lotes que llegan, 9 son buenos (2% de malas) y 1 es malo (10%).</p>',
+          setup: st => loadCase(st, 3),
+          data: [['Revisar', '$2 por pieza'], ['Rechazar uno bueno', '$300'], ['Aceptar uno malo', '$2,000']],
+          control: [
+            { key: 'n_sample', label: 'Piezas revisadas', min: 10, max: 120, step: 10, format: v => `${v} piezas` },
+            { key: 'c_accept', label: 'Malas permitidas', min: 0, max: 6, step: 1, format: v => (v ? `hasta ${v}` : 'ninguna') },
+          ],
+          predict: {
+            q: '¿Qué muestra dará el costo total más bajo?',
+            options: ['Una más grande, porque se equivoca menos', 'Una más pequeña, aunque se equivoque más', 'La de 70 piezas, porque ya casi no falla'],
+            actual: 'Una más pequeña. Con 30 piezas y 1 mala permitida el costo baja a $130, aunque haya más errores.',
           },
-          challengeTitle: 'Reto 4 · Plan discriminante simultáneo',
-          challengeText: 'Diseña un plan <code>(n, c)</code> altamente discriminante que logre simultáneamente <strong><code>α ≤ 5.0%</code> (en AQL 2%)</strong> y <strong><code>β ≤ 6.0%</code> (en LTPD 10%)</strong>.',
-          check: st => {
-            const oc = computeOC(st);
-            return oc.alpha <= 0.05 + 1e-9 && oc.beta <= 0.06 + 1e-9;
+          goal: 'Encuentra un plan que cueste $137 o menos por lote.',
+          trial: {
+            label: 'Calcular el costo',
+            max: 6,
+            out: 'Mira qué parte de la barra es la más larga y cambia la decisión que la reduce.',
+            start: 'Hoy: $140 por revisar, $14 por buenos rechazados y $14 por malos aceptados.',
+            run: st => { const c = costOf(st); return { total: c.total, parts: c.parts, hit: c.total <= 137 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${costLine({ ...st, ...t.v })} ${['Lo que más pesa es la revisión.', 'Lo que más pesa son los buenos rechazados.', 'Lo que más pesa son los malos aceptados.'][t.parts.indexOf(Math.max(...t.parts))]}`,
+            live: costLine,
+            after: inspect,
           },
-          feedback: st => {
-            const oc = computeOC(st);
-            return `Plan (${oc.n}, ${oc.c}): α = ${(oc.alpha * 100).toFixed(1)}% (meta ≤ 5.0%) · β = ${(oc.beta * 100).toFixed(1)}% (meta ≤ 6.0%)`;
-          }
-        }
+          explain: {
+            q: '¿Por qué la muestra más grande no fue la más barata?',
+            options: [
+              { t: 'Porque con más piezas se aceptan más lotes malos', why: 'Al subir solo las piezas, la parte roja de la barra se achica.' },
+              { t: 'Porque revisar costó más que los errores que evitó', ok: true },
+              { t: 'Porque una muestra grande no detecta más errores', why: 'Sí detecta más: los errores casi desaparecen, pero la parte azul crece $2 por pieza.' },
+            ],
+            concept: '<p>El plan más preciso no siempre conviene. Se comparan los costos de revisar y de equivocarse:</p><p class="cy-formula">Costo = n · Ci + B · α · Cr + (1 − B) · β · Ca</p><p>n son las piezas revisadas, Ci lo que cuesta cada una y B la parte de lotes buenos. α y β son los dos riesgos. Cr es el costo de rechazar un lote bueno y Ca el de aceptar uno malo.</p>',
+          },
+          apply: [
+            { q: 'Un taller revisa 50 piezas a $1 cada una. El 80% de los lotes son buenos. Rechaza el 5% de los buenos ($200 cada uno) y acepta el 10% de los malos ($1,000 cada uno). ¿Cuánto cuesta en promedio cada lote?', unit: '$ por lote', answer: 78, tol: 1.5, hint: 'Suma tres partes: revisar, buenos rechazados y malos aceptados. En cada error multiplica también por la parte de lotes de ese tipo.', solution: '50 + 0.80 × 0.05 × 200 + 0.20 × 0.10 × 1,000 = 50 + 8 + 20 = $78.' },
+            { q: 'Una tienda revisa 20 prendas a $2 cada una. La mitad de los envíos son buenos. Rechaza el 10% de los buenos ($100 cada uno) y acepta el 20% de los malos ($500 cada uno). ¿Cuánto cuesta en promedio cada envío?', unit: '$ por envío', answer: 95, tol: 1.9, hint: 'Suma tres partes: revisar, buenos rechazados y malos aceptados. En cada error multiplica también por la parte de envíos de ese tipo.', solution: '40 + 0.50 × 0.10 × 100 + 0.50 × 0.20 × 500 = 40 + 5 + 50 = $95.' },
+            { q: 'Un hospital revisa 100 guantes a $1 cada uno. El 90% de los lotes son buenos. Rechaza el 2% de los buenos ($500 cada uno) y acepta el 10% de los malos ($3,000 cada uno). ¿Cuánto cuesta en promedio cada lote?', unit: '$ por lote', answer: 139, tol: 2.8, hint: 'Suma tres partes: revisar, buenos rechazados y malos aceptados. En cada error multiplica también por la parte de lotes de ese tipo.', solution: '100 + 0.90 × 0.02 × 500 + 0.10 × 0.10 × 3,000 = 100 + 9 + 30 = $139.' },
+          ],
+        },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c12_muestra_buena', name: 'Aceptar sin ninguna mala', formula: 'Pa = (1 − p)ⁿ', note: 'p es la parte de piezas malas del lote y n las piezas revisadas.' },
+            { id: 'c12_cero_defectos', name: 'Los dos riesgos', formula: 'α = 1 − Pa(bueno) · β = Pa(malo)', note: 'α: rechazar un lote bueno. β: aceptar uno malo.' },
+            { id: 'c12_muestra_o_limite', name: 'Curva OC', formula: 'Pa(p) = P(D ≤ c)', note: 'D son las malas que salen en la muestra y c las permitidas.' },
+            { id: 'c12_costo', name: 'Costo por lote', formula: 'n · Ci + B · α · Cr + (1 − B) · β · Ca', note: 'Revisar, más los buenos rechazados, más los malos aceptados.' },
+          ]);
+        }
         const oc = computeOC(st);
         return `
           <div class="formula-box">
@@ -1315,6 +1533,7 @@
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return ''; // el resultado de cada prueba sale junto al control
         const oc = computeOC(st);
         let note = '';
         if (oc.c === 0) {
@@ -1339,106 +1558,87 @@
         return note;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => {
+        if (!isGuided(st)) return buildLiveDiagrams(st);
+        const { step, reveal } = st.cy;
+        return step === 0 ? buildPassChart(st) : step === 1 ? buildErrorChart(st) : step === 2 && reveal ? buildCurve(st) : buildPlanBars(st);
+      },
 
       quiz: [
         {
-          id: 'q1_riesgos',
-          q: '¿Qué representa exactamente el riesgo del consumidor β en una Curva OC?',
-          options: [
-            'La probabilidad de rechazar un lote bueno cuya calidad cumple el AQL (2%).',
-            'La probabilidad de aceptar por azar un lote malo cuya proporción defectuosa alcanza el LTPD (10%).',
-            'El porcentaje fijo de defectos que se acepta sin inspeccionar ninguna pieza.'
-          ],
+          id: 'c12_q1_certeza',
+          q: 'Abres 10 huevos de un camión y todos están bien. ¿Qué puedes afirmar?',
+          options: ['Que ningún huevo del camión está malo', 'Que muchos malos es poco probable', 'Que hay exactamente 10 huevos buenos'],
           answer: 1,
-          explain: 'El riesgo del consumidor β = Pa(LTPD) mide el Error Tipo II: aceptar un lote de mala calidad porque en la muestra de tamaño n salieron d ≤ c defectuosos por azar.'
+          explain: 'La muestra hace poco probable que haya muchos malos, pero no descarta que haya algunos. Con 5% de malos, 10 huevos salen todos bien 6 de cada 10 veces.',
         },
         {
-          id: 'q2_efecto_n',
-          q: 'Si duplicas el tamaño de muestra n (de 40 a 80) manteniendo la misma proporción c/n (de c=2 a c=4), ¿cómo cambia la Curva OC?',
-          options: [
-            'Se vuelve más vertical alrededor de c/n, bajando tanto α como β (plan más discriminante).',
-            'Se vuelve completamente horizontal en Pa = 50% para todo porcentaje p.',
-            'Desplaza la curva hacia la derecha, aceptando lotes con mayor porcentaje defectuoso.'
-          ],
+          id: 'c12_q2_cero',
+          q: 'Un sensor da una lectura errónea 1 de cada 100 veces. La alarma suena si hay un solo error en 100 lecturas. ¿Cada cuánto sonará sin motivo?',
+          options: ['En casi ninguna ronda', 'En 1 de cada 100 rondas', 'En más de la mitad'],
+          answer: 2,
+          explain: 'La probabilidad de 100 lecturas sin ningún error es 0.99¹⁰⁰ = 37%. En el 63% de las rondas suena sin que pase nada malo.',
+        },
+        {
+          id: 'c12_q3_cuanto',
+          q: 'Revisar una pieza la destruye y es cara. Aceptar un lote malo cuesta muy poco. ¿Qué plan conviene?',
+          options: ['Una muestra pequeña', 'Una muestra muy grande', 'Revisar el lote completo'],
           answer: 0,
-          explain: 'Al aumentar n manteniendo c/n ≈ 5%, la variabilidad muestral relativa disminuye y la Curva OC se empina alrededor del 5%, separando mejor los lotes buenos (AQL) de los malos (LTPD).'
+          explain: 'Cuando equivocarse sale barato y revisar sale caro, una muestra pequeña tiene el menor costo total.',
         },
-        {
-          id: 'q3_cero_def',
-          q: 'Un cliente propone n = 50 y c = 0 para un proveedor cumplidor con AQL = 1.5%. ¿Cuál es el riesgo aproximado α de rechazar injustamente un lote bueno?',
-          options: [
-            'α ≈ 1.5%, exactamente igual al porcentaje defectuoso pactado del proveedor.',
-            'α ≈ 53.0%, porque la probabilidad de hallar cero defectos es 0.985⁵⁰ ≈ 47.0%.',
-            'α = 0.0%, ya que un lote con 1.5% de defectos nunca produce defectos en n = 50.'
-          ],
-          answer: 1,
-          explain: 'Con c = 0, basta 1 defecto en n = 50 para rechazar el lote: Pa(1.5%) = 0.985⁵⁰ ≈ 47.0%, por lo que α = 1 − 0.470 ≈ 53.0%.'
-        }
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Lote entrante en pallet',
-          role: 'Caja cerrada de un lote grande (N ≫ n, régimen Binomial) con tasa real oculta p%; en Rayos X muestra una sección representativa de 100 piezas.',
-          focus: (st, uiRef) => {
-            const oc = computeOC(st);
-            uiRef.camTo(62, 36);
-            uiRef.flash(`Lote grande N ≫ n (tasa real p = ${oc.pPct.toFixed(1)}% · ${oc.nDef100}% est. en sección)`);
-          }
+          name: 'Lote cerrado',
+          role: 'Caja con miles de piezas. No se sabe cuántas malas trae. Con Rayos X se ven 100 de ellas.',
+          focus: (_st, uiRef) => { uiRef.camTo(62, 36); uiRef.flash('Un lote de miles de piezas, sin abrir'); },
         },
         {
           badge: '02',
-          name: 'Mesa de muestra (n)',
-          role: 'Bandeja central donde se inspeccionan n piezas extraídas del lote y se destacan los d defectuosos en rojo.',
-          focus: (st, uiRef) => {
-            const oc = computeOC(st);
-            uiRef.camTo(45, 35);
-            uiRef.flash(`Mesa de inspección: muestra n = ${oc.n} piezas`);
-          }
+          name: 'Mesa de revisión',
+          role: 'Cada punto es una pieza tomada al azar. Las rojas salieron malas.',
+          focus: (st, uiRef) => { uiRef.camTo(45, 35); uiRef.flash(`Se revisan ${st.n_sample} piezas`); },
         },
         {
           badge: '03',
-          name: 'Umbral físico c y comparador',
-          role: 'Compuerta graduada c (0..6), sensor óptico de defectos d y relé comparador d ≤ c arriba del pórtico.',
-          focus: (st, uiRef) => {
-            const oc = computeOC(st);
-            uiRef.camTo(38, 34);
-            uiRef.flash(`Compuerta física calibrada en c = ${oc.c} (acepta si d ≤ ${oc.c})`);
-          }
+          name: 'Límite de malas',
+          role: 'La compuerta sube con las malas permitidas. Un contador compara las que salieron con el límite.',
+          focus: (st, uiRef) => { uiRef.camTo(38, 34); uiRef.flash(`Se acepta con ${pieces(Math.round(st.c_accept))} como máximo`); },
         },
         {
           badge: '04',
-          name: 'Desviador y muelles OK / NG',
-          role: 'Brazo desviador motorizado hacia el muelle verde ACEPTAR (d ≤ c) o el muelle rojo RECHAZAR (d > c).',
-          focus: (st, uiRef) => {
-            const oc = computeOC(st);
-            uiRef.camTo(22, 34);
-            uiRef.flash(`Muelles: ${st.lotsAcc || 0} aceptados / ${(st.lotsRun || 0) - (st.lotsAcc || 0)} rechazados · Pa=${(oc.paLot * 100).toFixed(1)}%`);
-          }
+          name: 'Brazo y muelles',
+          role: 'El brazo envía el lote al muelle verde si se acepta y al rojo si se rechaza.',
+          focus: (_st, uiRef) => { uiRef.camTo(22, 34); uiRef.flash('Verde: aceptado. Rojo: rechazado'); },
         },
         {
           badge: '05',
-          name: 'Interior del sistema (Rayos X)',
-          role: 'Destapa el lote oculto p%, los haces ópticos del sensor d, el relé comparador y el actuador del desviador.',
-          focus: (_st, uiRef) => {
-            uiRef.camTo(48, 37);
-            uiRef.setXR(true);
-            uiRef.flash('Rayos X: cuadrícula real p% en lote, haces ópticos y relé d ≤ c');
-          }
-        }
-      ]
+          name: 'Interior del equipo',
+          role: 'Con Rayos X se ven el contenido del lote, el contador y el motor del brazo.',
+          focus: (_st, uiRef) => { uiRef.camTo(48, 37); uiRef.setXR(true); uiRef.flash('Rayos X: contenido del lote, contador y motor'); },
+        },
+      ],
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
+    // En los pasos se resalta lo que se está decidiendo, no el resultado
+    const guidedLabels = st => [
+      { at: [23, 38, 26], text: 'LOTE', on: false },
+      { at: [55, 38, 21], text: 'MUESTRA', on: st.cy.step !== 1 },
+      { at: [69.5, 38, 37], text: 'LÍMITE', on: st.cy.step > 0 },
+      { at: [102, 21.5, 22], text: 'ACEPTADOS', on: false },
+      { at: [102, 54.5, 22], text: 'RECHAZADOS', on: false },
+    ];
     const sceneWithXR = xrWrap(makeSamplingScene, {
       inline: true,
       getSt: () => (ui ? ui.st : initState),
       B: STN_BOUNDS,
       inside: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const oc = computeOC(st);
-        const isAcc = st.lastDecision ? (st.lastDecision === 'ACEPTADO') : (oc.paLot >= 0.5);
+        const isAcc = accepts(st, oc);
         return [
           { at: [23, 38, 22], text: `LOTE OCULTO ${oc.pPct.toFixed(1)}%`, on: true },
           { at: [55, 38, 21], text: `MUESTRA n=${oc.n}`, on: !!st.pulse || st.lastD != null },
@@ -1449,8 +1649,9 @@
         ];
       },
       surface: st => {
+        if (isGuided(st)) return guidedLabels(st);
         const oc = computeOC(st);
-        const isAcc = st.lastDecision ? (st.lastDecision === 'ACEPTADO') : (oc.paLot >= 0.5);
+        const isAcc = accepts(st, oc);
         return [
           { at: [23, 38, 26], text: `LOTE OCULTO ${oc.pPct.toFixed(1)}%`, on: false },
           { at: [55, 38, 21], text: `MUESTRA n=${oc.n}`, on: st.lastD != null },
@@ -1465,7 +1666,7 @@
       mountEl: '#cf-mount',
       fig: '12',
       turn: 'full',
-      title: 'Estación de Muestreo de Aceptación y Curva OC',
+      title: 'Revisión de lotes por muestra',
       credit: false,
       palette: 'mustard',
       size: [STN_W, STN_D, STN_H],
@@ -1479,6 +1680,16 @@
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const seen = seenSt(st), e = errs(seen), small = true, { step, stage } = st.cy;
+          const hide = v => (stage === 0 && step < 2 ? '?' : v); // es lo que se está prediciendo
+          if (step === 0) return [{ label: 'Pasan de cada 100', value: hide(per100(pass5(seen.n_sample))) }, { label: 'Costo de revisar', value: `$${2 * seen.n_sample}`, small }];
+          if (step === 3) return [{ label: 'Costo por lote', value: `$${costOf(seen).total}` }, { label: 'Malos aceptados de cada 100', value: per100(e.b), small }];
+          return [
+            { label: 'Buenos rechazados de cada 100', value: hide(per100(e.a)) },
+            { label: 'Malos aceptados de cada 100', value: hide(per100(e.b)), small: step === 1 },
+          ];
+        }
         const oc = computeOC(st);
         return [
           { label: "PROB. ACEPTAR <span style='text-transform:none'>Pa(p)</span>", value: `${(oc.paLot * 100).toFixed(1)}%` },
@@ -1511,9 +1722,7 @@
         mesa: (st, _el, uiRef) => inspectOneLot(st, uiRef),
         umbral: (st, _el, uiRef) => {
           st.c_accept = (Math.round(Number(st.c_accept)) + 1) % 7;
-          if (st.lastD != null) {
-            st.lastDecision = st.lastD <= st.c_accept ? 'ACEPTADO' : 'RECHAZADO';
-          }
+          Object.assign(st, NO_LOTS); // el historial era de otro plan, igual que al mover el deslizador
           const oc = computeOC(st);
           uiRef.flash(`Umbral físico c = ${oc.c} · α=${(oc.alpha * 100).toFixed(1)}% · β=${(oc.beta * 100).toFixed(1)}%`);
         },
@@ -1536,9 +1745,12 @@
 
     xrMount(() => ui, st => {
       if (st.xr <= 0.5) return '';
+      if (isGuided(st)) return 'Rayos X: 100 piezas del lote, el contador de malas y el motor del brazo.';
       const oc = computeOC(st);
       return `Rayos X activo: el lote grande (N ≫ n) muestra sección p=${oc.pPct.toFixed(1)}%, el sensor óptico cuenta d en la muestra n=${oc.n} y el comparador d ≤ ${oc.c} acciona el desviador.`;
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.13, height: 0.74 });
 
     if (window.__lab) window.__lab.sync();
   })();
