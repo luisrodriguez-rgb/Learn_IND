@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR — Learn Ingeniería Industrial</title>
   <link rel="stylesheet" href="../shared/lab-shell.css">
+  <link rel="stylesheet" href="../shared/lab-cycle.css">
   <style>
     .rel-extra-head {
       display: flex;
@@ -109,6 +110,7 @@
 
   <script src="../shared/iso-core.js"></script>
   <script src="../shared/lab-shell.js"></script>
+  <script src="../shared/lab-cycle.js"></script>
   <script>
   (() => {
     /* ============================================================
@@ -143,7 +145,17 @@
        ============================================================ */
 
     const HOURS_MONTH = 720;
-    const PF_H = 120;
+    const PF_H = 48;        // horas entre el primer síntoma (P) y la falla (F)
+    const P_H = 120;        // en la curva de ejemplo, el síntoma aparece a las 120 h
+    const F_H = P_H + PF_H;
+
+    /* Costos: iguales para todas las políticas */
+    const COST_FAIL = 4200;     // repuesto urgente y personal extra, por falla
+    const COST_PLAN = 1400;     // el mismo cambio, programado
+    const COST_STOP = 450;      // por hora detenida
+    const COST_ROUND = 300;     // por ronda de inspección
+    const COST_SENSORS = 950;   // alquiler mensual de los sensores
+    const PLAN_TIME = 1 / 3;    // un cambio programado tarda la tercera parte
 
     const SC_W = 132;
     const SC_D = 80;
@@ -164,20 +176,20 @@
 
     const POLICIES = {
       correctivo: {
-        label: 'Correctivo (RTF)',
-        short: 'Correctivo RTF',
+        label: 'Correctivo',
+        short: 'Correctivo',
         col: '#d6453a',
         mat: M_ALERT,
       },
       preventivo: {
-        label: 'Preventivo (PM)',
-        short: 'Preventivo PM',
+        label: 'Preventivo',
+        short: 'Preventivo',
         col: '#cf891d',
         mat: M_AMBER,
       },
       predictivo: {
-        label: 'Predictivo CBM',
-        short: 'Predictivo CBM',
+        label: 'Predictivo',
+        short: 'Predictivo',
         col: '#24573e',
         mat: M_GOOD,
       },
@@ -187,149 +199,146 @@
     const snapVal = (v, step, lo, hi) => clampVal(Math.round(Number(v) / step) * step, lo, hi);
     const fmtInt = v => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
+    /* Duración de la pieza: distribución de Weibull.
+       R(t) = exp(−(t/η)^β), con η = MTBF / Γ(1 + 1/β).
+       β = 1: falla al azar (exponencial). β > 1: se desgasta. */
+    function gammaFn(z) {
+      const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+      const y = z - 1;
+      let s = c[0];
+      for (let i = 1; i < 9; i++) s += c[i] / (y + i);
+      const t = y + 7.5;
+      return Math.sqrt(2 * Math.PI) * Math.pow(t, y + 0.5) * Math.exp(-t) * s;
+    }
+    const survive = (t, mtbf, beta) => Math.exp(-Math.pow(t / (mtbf / gammaFn(1 + 1 / beta)), beta));
+
+    // Horas de trabajo por pieza si se cambia a la edad T: integral de R(t) entre 0 y T (Simpson)
+    function meanLifeTo(T, mtbf, beta) {
+      const n = 240, h = T / n;
+      let s = 1 + survive(T, mtbf, beta);
+      for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * survive(i * h, mtbf, beta);
+      return (s * h) / 3;
+    }
+
+    // Con inspecciones que atrapan una fracción c de las fallas: probabilidad de llegar a t sin
+    // ninguna falla imprevista. S(t) = R(t) + c·∫ f(u)·S(t−u) du, resuelta hora por hora.
+    const cbmCache = {};
+    function cbmCurve(mtbf, beta, c) {
+      const key = `${mtbf}|${beta}|${c.toFixed(4)}`;
+      if (cbmCache[key]) return cbmCache[key];
+      const N = 240, R = [], S = [1];
+      for (let i = 0; i <= N; i++) R.push(survive(i, mtbf, beta));
+      for (let n = 1; n <= N; n++) {
+        let acc = R[n];
+        for (let j = 1; j <= n; j++) acc += c * (R[j - 1] - R[j]) * (j === 1 ? S[n - 1] / 2 : (S[n - j] + S[n - j + 1]) / 2);
+        S.push(acc / (1 - (c * (R[0] - R[1])) / 2));
+      }
+      return (cbmCache[key] = S);
+    }
+
     function computeRel(st) {
       const policy = POLICIES[st.policy] ? st.policy : 'correctivo';
       const mtbfBase = st.mtbf_h != null ? snapVal(st.mtbf_h, 20, 60, 300) : 120;
       const mttrBase = st.mttr_h != null ? snapVal(st.mttr_h, 2, 4, 36) : 18;
-      const tMision = st.t_mision != null ? snapVal(st.t_mision, 24, 24, 240) : 72;
+      const tMision = st.horas != null ? st.horas : st.t_mision != null ? snapVal(st.t_mision, 24, 24, 240) : 72;
       const inspH = st.insp_h != null ? snapVal(st.insp_h, 12, 12, 144) : 96;
+      const beta = st.beta != null ? snapVal(st.beta, 0.5, 1, 4) : 3;
+      const edadH = st.edad_h != null ? snapVal(st.edad_h, 10, 20, 240) : 80;
 
-      const pfCapture = inspH <= 60 ? 1.0 : Math.max(0.2, 1.0 - (inspH - 60) / 100);
+      // La ronda llega en cualquier momento de la ventana P–F: atrapa todo si el intervalo cabe en ella
+      const pfCapture = Math.min(1, PF_H / inspH);
+      const mttrPlan = mttrBase * PLAN_TIME;
 
-      let mtbfEff = mtbfBase;
-      let mttrEff = mttrBase;
+      // Un ciclo va desde que se pone una pieza nueva hasta que se cambia
+      let upCycle = mtbfBase; // horas de trabajo por pieza
+      let pFail = 1;          // fracción de piezas que falla sin aviso
+      let relAt = t => survive(t, mtbfBase, beta);
       if (policy === 'preventivo') {
-        mtbfEff = mtbfBase * 1.65;
-        mttrEff = Math.max(2, mttrBase * 0.65);
+        upCycle = meanLifeTo(edadH, mtbfBase, beta);
+        pFail = 1 - survive(edadH, mtbfBase, beta);
+        relAt = t => Math.pow(1 - pFail, Math.floor(t / edadH)) * survive(t % edadH, mtbfBase, beta);
       } else if (policy === 'predictivo') {
-        mtbfEff = mtbfBase * (1 + 1.6 * pfCapture);
-        mttrEff = Math.max(1.5, mttrBase * (1 - 0.60 * pfCapture));
+        pFail = 1 - pfCapture;
+        const S = cbmCurve(mtbfBase, beta, pfCapture);
+        relAt = t => S[clampVal(Math.round(t), 0, 240)];
       }
+      const mtbfEff = pFail > 1e-9 ? upCycle / pFail : Infinity; // entre fallas imprevistas
+      const mttrEff = pFail * mttrBase + (1 - pFail) * mttrPlan;  // duración media de cada parada
+      const availPct = (upCycle / (upCycle + mttrEff)) * 100;
+      const relPct = relAt(tMision) * 100;
+      const cycles = HOURS_MONTH / (upCycle + mttrEff);
+      const failMonth = cycles * pFail;
+      const planMonth = cycles * (1 - pFail);
+      const downH = cycles * mttrEff;
+      const inspCostMonth = policy === 'predictivo' ? COST_SENSORS + (HOURS_MONTH / inspH) * COST_ROUND : 0;
+      const costMonth = failMonth * COST_FAIL + planMonth * COST_PLAN + downH * COST_STOP + inspCostMonth;
 
-      const availPct = (mtbfEff / (mtbfEff + mttrEff)) * 100;
-      const lam = 1 / mtbfEff;
-      const relPct = Math.exp(-lam * tMision) * 100;
-      const failMonth = HOURS_MONTH / (mtbfEff + mttrEff);
-      const downH = failMonth * mttrEff;
-
-      let costMonth = 0;
-      let inspCostMonth = 0;
-      if (policy === 'correctivo') {
-        costMonth = failMonth * 4200 + downH * 450;
-      } else if (policy === 'preventivo') {
-        costMonth = 1800 + failMonth * 2400 + downH * 380;
-      } else {
-        inspCostMonth = (HOURS_MONTH / inspH) * 45;
-        costMonth = 950 + inspCostMonth + failMonth * (1400 + (1 - pfCapture) * 2800) + downH * (260 + (1 - pfCapture) * 190);
-      }
-
-      const baseFail = HOURS_MONTH / (mtbfBase + mttrBase);
-      const baseDown = baseFail * mttrBase;
-      const costBase = baseFail * 4200 + baseDown * 450;
-      const relBasePct = Math.exp(-(1 / mtbfBase) * tMision) * 100;
+      const baseCycles = HOURS_MONTH / (mtbfBase + mttrBase);
+      const costBase = baseCycles * (COST_FAIL + mttrBase * COST_STOP);
+      const relBaseAt = t => survive(t, mtbfBase, beta);
 
       return {
-        policy,
-        mtbfBase,
-        mttrBase,
-        tMision,
-        inspH,
-        inspCostMonth,
-        pfCapture,
-        mtbfEff,
-        mttrEff,
-        availPct,
-        lam,
-        relPct,
-        relBasePct,
-        failMonth,
-        downH,
-        costMonth,
-        costBase,
-        ruleOk: inspH <= PF_H / 2,
+        policy, mtbfBase, mttrBase, tMision, inspH, beta, edadH, inspCostMonth, pfCapture, mttrPlan,
+        upCycle, pFail, mtbfEff, mttrEff, availPct, relAt, relBaseAt, relPct,
+        relBasePct: relBaseAt(tMision) * 100,
+        failMonth, planMonth, downH, costMonth, costBase,
+        ruleOk: inspH <= PF_H,
       };
     }
+    const fmtMtbf = v => (isFinite(v) ? `${fmtInt(v)} h` : 'sin fallas');
+    const kMil = v => `$${fmtInt(Math.round(v / 100) * 100)}`;
 
-    /* Curva física P-F en función de t (0..240h): P en t=80h, F en t=200h (PF_H=120h) */
-    function pfConditionAt(tH) {
-      if (tH <= 80) {
-        return 98 - (tH / 80) * 10; // 98% -> 88% (meseta sana)
-      }
-      if (tH <= 200) {
-        const u = (tH - 80) / PF_H;
-        return 88 - 76 * Math.pow(u, 1.55); // desplome P->F de 88% a 12%
-      }
-      const u2 = (tH - 200) / 40;
-      return Math.max(0, 12 * (1 - u2)); // colapso funcional total en F
+    /* Ciclo guiado (shared/lab-cycle.js): hasta resolver el experimento, la torre y el carro
+       muestran la última prueba y la máquina no lleva colores de alarma. */
+    const { guided: isGuided } = LabCycle;
+    function viewRel(st) {
+      const now = computeRel(st);
+      if (!isGuided(st)) return now;
+      const { step, last, reveal } = st.cy;
+      const rel = computeRel(reveal || !last ? st : { ...st, ...last.v });
+      rel.g = true;
+      rel.blank = !last && !reveal;
+      rel.step = step;
+      rel.scr = [`${now.tMision} h`, `CAMBIO ${now.edadH}h`, `RONDA ${now.inspH}h`, `REPARA ${now.mttrBase}h`][step];
+      return rel;
     }
+    const isBad = (rel, sim) => sim.atF || (!rel.g && !sim.active && rel.policy === 'correctivo');
+    const isDoubt = (rel, sim) => !isBad(rel, sim) && ((sim.atP && !sim.captured)
+      || (!rel.g && !sim.active && (rel.policy === 'preventivo' || (rel.policy === 'predictivo' && !rel.ruleOk))));
+
+    /* Curva de ejemplo de una pieza (0..240 h): síntoma P a las 120 h, falla F a las 168 h */
+    function pfConditionAt(tH) {
+      if (tH <= P_H) return 98 - (tH / P_H) * 10;
+      if (tH <= F_H) return 88 - 76 * Math.pow((tH - P_H) / PF_H, 1.55);
+      return Math.max(0, 12 * (1 - (tH - F_H) / 40));
+    }
+
+    // Peor caso de la inspección: el síntoma aparece justo después de una ronda
+    const detectAt = rel => (rel.policy === 'predictivo' ? (rel.ruleOk ? P_H + rel.inspH : null)
+      : rel.policy === 'preventivo' ? (rel.edadH < F_H ? rel.edadH : null) : null);
 
     /* Estado de simulación finita P->F (~3.2 s) */
     function getSimMetrics(st, rel) {
       const phase = st.simPhase != null ? clampVal(st.simPhase, 0, 1) : null;
       if (phase == null) {
-        const condSteady = rel.policy === 'correctivo'
-          ? 76
-          : rel.policy === 'preventivo'
-            ? 88
-            : rel.ruleOk ? 96 : 84;
-        return {
-          active: false,
-          phase: 0,
-          tHours: 0,
-          condPct: condSteady,
-          atP: false,
-          atF: rel.policy === 'correctivo',
-          captured: false,
-          rotorAngle: 0,
-          pistonPhase: 0.35,
-          sev: rel.policy === 'correctivo' ? 0.85 : rel.policy === 'preventivo' ? 0.35 : (rel.ruleOk ? 0.08 : 0.42),
-        };
+        return { active: false, phase: 0, tHours: 0, condPct: 0, atP: false, atF: false, captured: false, rotorAngle: 0, pistonPhase: 0.35 };
       }
-
       const tHours = phase * 240;
-      let condPct = pfConditionAt(tHours);
-      let captured = false;
-      let atP = tHours >= 80 && tHours < 200;
-      let atF = tHours >= 200;
-
-      // En predictivo con captura segura (insp <= 60h), detecta en el intervalo posterior a P (80 + inspH/2 <= 140h)
-      if (rel.policy === 'predictivo') {
-        const tDetect = Math.min(188, 80 + rel.inspH * 0.72);
-        if (rel.pfCapture >= 0.99) {
-          if (tHours >= tDetect) {
-            captured = true;
-            atF = false;
-            const rec = clampVal((tHours - tDetect) / 55, 0, 1);
-            condPct = pfConditionAt(tDetect) + ease(rec) * (96 - pfConditionAt(tDetect));
-          }
-        } else if (tHours >= tDetect && rel.pfCapture >= 0.55) {
-          captured = true;
-          atF = false;
-          const rec = clampVal((tHours - tDetect) / 70, 0, 1);
-          condPct = pfConditionAt(tDetect) + ease(rec) * (88 - pfConditionAt(tDetect));
-        }
-      } else if (rel.policy === 'preventivo') {
-        const tPM = 176;
-        if (tHours >= tPM) {
-          captured = true;
-          atF = false;
-          const rec = clampVal((tHours - tPM) / 48, 0, 1);
-          condPct = pfConditionAt(tPM) + ease(rec) * (92 - pfConditionAt(tPM));
-        }
-      }
-
-      const sev = clampVal((96 - condPct) / 96, 0.05, 1);
+      const tDetect = detectAt(rel);
+      const captured = tDetect != null && tHours >= tDetect;
+      const condPct = captured
+        ? pfConditionAt(tDetect) + ease(clampVal((tHours - tDetect) / 45, 0, 1)) * (96 - pfConditionAt(tDetect))
+        : pfConditionAt(tHours);
       return {
         active: true,
         phase,
         tHours,
         condPct,
-        atP,
-        atF,
+        atP: !captured && tHours >= P_H && tHours < F_H,
+        atF: !captured && tHours >= F_H,
         captured,
         rotorAngle: phase * Math.PI * 10,
         pistonPhase: 0.5 + 0.5 * Math.sin(phase * Math.PI * 10),
-        sev,
       };
     }
 
@@ -595,7 +604,7 @@
       }
 
       // Eje + bridas + elastómero interno
-      const spiderMat = (rel.policy === 'correctivo' || sim.atF) ? M_ALERT : M_AMBER;
+      const spiderMat = isBad(rel, sim) ? M_ALERT : M_AMBER;
       const cParts = [
         { box: [[38.2, cy - 1.8, cz - 1.8], [40.2, cy + 1.8, cz + 1.8]], svg: cylX(38.2, 40.2, cy, cz, 1.8, M_STEEL, toneI, 0.75, 14) },
         { box: [[40.2, cy - 3.9, cz - 3.9], [42.0, cy + 3.9, cz + 3.9]], svg: cylX(40.2, 42.0, cy, cz, 3.9, M_STEEL, toneI, 0.85, 16) },
@@ -627,8 +636,8 @@
     // 4. Caja de Rodamiento Central (x=49..66, y=21..41, z=8.5..30.5)
     function renderBearing(rel, sim, palMat, k) {
       const cy = 31, cz = 21.5;
-      const isFault = rel.policy === 'correctivo' || sim.atF;
-      const isWarn = !isFault && (sim.atP || !rel.ruleOk || rel.policy === 'preventivo');
+      const isFault = isBad(rel, sim);
+      const isWarn = isDoubt(rel, sim);
       const faultCol = isFault ? '#e2483d' : isWarn ? '#f4b829' : '#43c25c';
 
       const bearingInternals = () => {
@@ -672,7 +681,7 @@
           crackSvg += `<path d="${pd([[57.5, cy - 1.4, cz + 3.9], [57.5, cy - 0.3, cz + 4.9], [57.5, cy + 1.1, cz + 4.1]], false)}" fill="none" stroke="${faultCol}" stroke-width="1.4" stroke-linecap="round"/>`;
         }
         // Haz óptico/diagnóstico desde el puente CBM (z=30.5 -> z=25.2)
-        const beamCol = rel.policy === 'predictivo' && !sim.atF ? '#43c25c' : rel.policy === 'preventivo' && !sim.atF ? '#f4b829' : '#e2483d';
+        const beamCol = faultCol;
         crackSvg += `<path d="${pd([[57.5, cy, 30.5], [57.5, cy, cz + 3.8]], false)}" fill="none" stroke="${beamCol}" stroke-width="3.0" stroke-opacity="0.45" stroke-linecap="round"/>`
           + `<path d="${pd([[57.5, cy, 30.5], [57.5, cy, cz + 3.8]], false)}" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/>`;
 
@@ -721,11 +730,11 @@
             // Indicador frontal/trasero de condición del rodamiento
             if (vis([0, 1, 0])) {
               s += shape([[53.5, 39.2, 19.2], [61.5, 39.2, 19.2], [61.5, 39.2, 23.6], [53.5, 39.2, 23.6]], '#1d2a26', 0.75);
-              s += txY(57.5, 39.35, 20.6, isFault ? 'FALLO F' : isWarn ? 'ALERTA P' : 'ROD. OK', 1.75, faultCol, 800);
+              s += txY(57.5, 39.35, 20.6, isFault ? 'FALLA F' : isWarn ? 'AVISO P' : 'ROD. OK', 1.75, faultCol, 800);
             }
             if (vis([0, -1, 0])) {
               s += shape([[53.5, 22.8, 19.2], [61.5, 22.8, 19.2], [61.5, 22.8, 23.6], [53.5, 22.8, 23.6]], '#1d2a26', 0.75);
-              s += txNegY(57.5, 22.65, 20.6, isFault ? 'FALLO F' : isWarn ? 'ALERTA P' : 'ROD. OK', 1.75, faultCol, 800);
+              s += txNegY(57.5, 22.65, 20.6, isFault ? 'FALLA F' : isWarn ? 'AVISO P' : 'ROD. OK', 1.75, faultCol, 800);
             }
             return s;
           })(),
@@ -737,8 +746,8 @@
 
     // 5. Puente de Sensores CBM (x=50.5..64.5, y=22.5..39.5, z=30.5..48)
     function renderCBMBridge(rel, sim, k) {
-      const isAlertF = rel.policy === 'correctivo' || sim.atF;
-      const isPrev = rel.policy === 'preventivo' && !sim.atF;
+      const isAlertF = isBad(rel, sim);
+      const isPrev = isDoubt(rel, sim);
       const beamMat = isAlertF ? M_ALERT : isPrev ? M_AMBER : M_GOOD;
       const beamHex = isAlertF ? '#e2483d' : isPrev ? '#f4b829' : '#43c25c';
 
@@ -778,10 +787,10 @@
                 + hullInk(pts8, 1.3);
             }
             if (vis([0, 1, 0])) {
-              s += txY(57.5, 37.65, 34.6, 'CBM P-F', 1.65, beamHex, 800);
+              s += txY(57.5, 37.65, 34.6, 'SENSORES', 1.65, beamHex, 800);
             }
             if (vis([0, -1, 0])) {
-              s += txNegY(57.5, 24.35, 34.6, 'CBM P-F', 1.65, beamHex, 800);
+              s += txNegY(57.5, 24.35, 34.6, 'SENSORES', 1.65, beamHex, 800);
             }
             return s;
           })(),
@@ -900,26 +909,29 @@
       const cx = 110.5, cy = 27.0;
 
       // Altura unificada: [0..100%] en simulación P->F (anillos P=88%, F=12%), [50..100%] en reposo (anillos 95%, 98.5%)
-      const pctShow = sim.active ? sim.condPct : rel.availPct;
-      const barColMat = sim.active
+      const full = rel.g && rel.step === 0; // paso 1: la barra va de 0 a 100 máquinas
+      const calm = rel.g && !sim.active;
+      const pctShow = sim.active ? sim.condPct : full ? rel.relPct : rel.availPct;
+      const topTxt = sim.active ? `${Math.round(sim.condPct)}%` : rel.blank ? '?' : full ? `${Math.round(rel.relPct)}` : `${rel.availPct.toFixed(1)}%`;
+      const barColMat = calm ? M_BLUE : sim.active
         ? (pctShow >= 88 ? M_GOOD : pctShow > 12 ? M_AMBER : M_ALERT)
         : (pctShow >= 95 ? M_GOOD : pctShow >= 88 ? M_AMBER : M_ALERT);
-      const barColHex = sim.active
+      const barColHex = calm ? '#f4b829' : sim.active
         ? (pctShow >= 88 ? '#8af0ae' : pctShow > 12 ? '#f4b829' : '#ff9b8f')
         : (pctShow >= 95 ? '#8af0ae' : pctShow >= 88 ? '#f4b829' : '#ff9b8f');
       const zBot = 14.5, zTop = 58.0;
       const spanZ = zTop - zBot - 1.5;
       const zFillSim = sim.active
         ? zBot + clampVal(sim.condPct / 100, 0.05, 1.0) * spanZ
-        : zBot + clampVal((rel.availPct - 50) / 50, 0.08, 1.0) * spanZ;
+        : zBot + (rel.blank ? 0.04 : full ? clampVal(rel.relPct / 100, 0.04, 1) : clampVal((rel.availPct - 50) / 50, 0.08, 1.0)) * spanZ;
 
       // Pedestal (z=4..14)
       let pedSvg = '';
       const pedPts = ptsOfBox(x0, y0, 4, x1, y1, 14);
       const pedFaces = alpha => {
         let det = '';
-        const aTxt = sim.active ? `COND ${Math.round(sim.condPct)}%` : `DISP ${rel.availPct.toFixed(1)}%`;
-        const rTxt = `R(${rel.tMision}) ${rel.relPct.toFixed(1)}%`;
+        const aTxt = sim.active ? `ESTADO ${topTxt}` : full ? (rel.blank ? '? DE 100' : `${topTxt} DE 100`) : `DISP. ${topTxt}`;
+        const rTxt = rel.g ? aTxt : `R(${rel.tMision}) ${rel.relPct.toFixed(1)}%`;
         if (vis([0, 1, 0])) {
           det += shape([[x0 + 1.8, y1 + 0.14, 5.5], [x1 - 1.8, y1 + 0.14, 5.5], [x1 - 1.8, y1 + 0.14, 12.4], [x0 + 1.8, y1 + 0.14, 12.4]], '#1d2a26', 0.85);
           det += txY(cx, y1 + 0.28, 7.6, aTxt, 2.05, barColHex, 800);
@@ -958,15 +970,15 @@
       }
       colSvg += `<g opacity="${f(k > 0.02 ? 1 - 0.34 * k : 0.93)}">${cyl(cx, cy, zBot, zFillSim, 4.4, barColMat, toneI, 0.9, 16)}</g>`;
       colSvg += `<g opacity="${f(0.22 * (1 - 0.45 * k))}">${loft(Aglass, Bglass, nr => mix(toneI(nr, CLEAR), '#ffffff', 0.36), false)}</g>`;
-      colSvg += `<path d="${pd(ringWC)}" fill="none" stroke="${sim.active ? '#cf891d' : '#24573e'}" stroke-width="1.25" stroke-dasharray="2.5 2"/>`;
-      colSvg += `<path d="${pd(ring95)}" fill="none" stroke="${sim.active ? '#c8281e' : '#cf891d'}" stroke-width="1.05" stroke-dasharray="2 2"/>`;
+      if (!calm) colSvg += `<path d="${pd(ringWC)}" fill="none" stroke="${sim.active ? '#cf891d' : '#24573e'}" stroke-width="1.25" stroke-dasharray="2.5 2"/>`;
+      if (!calm) colSvg += `<path d="${pd(ring95)}" fill="none" stroke="${sim.active ? '#c8281e' : '#cf891d'}" stroke-width="1.05" stroke-dasharray="2 2"/>`;
       colSvg += hullInk([...Aglass, ...Bglass], 1.15);
 
       // Corona superior y domo baliza (z=58.5..66)
       let capSvg = cyl(cx, cy, 58.5, 61.8, 7.0, DARK, toneI, 0.95, 20)
         + cyl(cx, cy, 61.8, 66.0, 2.6, barColMat, toneI, 0.9, 14);
       if (vis([0, 0, 1])) {
-        capSvg += txTop(cx, cy, 62.0, sim.active ? `${Math.round(sim.condPct)}%` : `${rel.availPct.toFixed(1)}%`, 2.6, '#fbfaf3', 800);
+        capSvg += txTop(cx, cy, 62.0, topTxt, 2.6, '#fbfaf3', 800);
       }
 
       return act('torre', pedSvg + colSvg + capSvg);
@@ -996,8 +1008,9 @@
       }
 
       // Pantalla frontal / trasera de Costo y MTBF/MTTR
-      const cTxt = `$${fmtInt(rel.costMonth)}/m  MTTR ${rel.mttrEff.toFixed(1)}h`;
-      const cCol = rel.policy === 'predictivo' ? '#8af0ae' : rel.policy === 'preventivo' ? '#f4b829' : '#ff9b8f';
+      const cTxt = !rel.g ? `$${fmtInt(rel.costMonth)}/MES`
+        : rel.step === 0 ? '100 COMPRESORES' : rel.step === 3 ? `FALLAS/MES ${rel.blank ? '?' : rel.failMonth.toFixed(1)}` : `COSTO ${rel.blank ? '?' : `${kMil(rel.costMonth)}/MES`}`;
+      const cCol = rel.g ? '#f4b829' : rel.policy === 'predictivo' ? '#8af0ae' : rel.policy === 'preventivo' ? '#f4b829' : '#ff9b8f';
       if (vis([0, 1, 0])) {
         out += shape([[35, y1 + 0.14, 8.2], [69, y1 + 0.14, 8.2], [69, y1 + 0.14, 13.6], [35, y1 + 0.14, 13.6]], '#1d2a26', 0.8);
         out += txY(52, y1 + 0.28, 9.8, cTxt, 2.0, cCol, 800);
@@ -1011,7 +1024,7 @@
       out += box(35, 53.5, 15.2, 51, 60.5, 20.4, M_STEEL, toneI, 0.85);
       if (vis([0, 1, 0])) {
         out += shape([[36.5, 60.62, 16.0], [49.5, 60.62, 16.0], [49.5, 60.62, 19.6], [36.5, 60.62, 19.6]], '#1d2a26', 0.65);
-        out += txY(43, 60.75, 17.0, `INSP ${rel.inspH}h`, 1.75, rel.ruleOk ? '#8af0ae' : '#ff9b8f', 800);
+        out += txY(43, 60.75, 17.0, rel.g ? rel.scr : rel.policy === 'preventivo' ? `CAMBIO ${rel.edadH}h` : `RONDA ${rel.inspH}h`, 1.75, rel.g ? '#f4b829' : rel.ruleOk ? '#8af0ae' : '#ff9b8f', 800);
       }
       // Rodamiento nuevo de repuesto listo en bandeja
       out += cyl(61.5, 57.0, 15.2, 17.6, 3.2, M_BLUE, toneI, 0.75, 14);
@@ -1023,7 +1036,7 @@
     /* ---------- Escena 3D Completa ---------- */
     function makeRelScene(st, palMat) {
       const k = ease(st.xr || 0);
-      const rel = computeRel(st);
+      const rel = viewRel(st);
       const sim = getSimMetrics(st, rel);
 
       let s = '';
@@ -1078,6 +1091,9 @@
       mttr_h: 18,
       t_mision: 72,
       insp_h: 96,
+      beta: 3,
+      edad_h: 80,
+      horas: null,
       simPhase: null,
     };
 
@@ -1103,18 +1119,18 @@
         pfPts.push(`${xOfH(hv).toFixed(1)},${yOfCond(pfConditionAt(hv)).toFixed(1)}`);
       }
 
-      const xPtP = xOfH(80);
-      const yPtP = yOfCond(pfConditionAt(80));
-      const xPtF = xOfH(200);
-      const yPtF = yOfCond(pfConditionAt(200));
+      const xPtP = xOfH(P_H);
+      const yPtP = yOfCond(pfConditionAt(P_H));
+      const xPtF = xOfH(F_H);
+      const yPtF = yOfCond(pfConditionAt(F_H));
 
       // Barras verticales según política: solo CBM en predictivo, hito PM en preventivo o libre en correctivo
       const inspCol = rel.ruleOk ? '#24573e' : '#c8281e';
       const inspLines = [];
       if (rel.policy === 'predictivo') {
-        for (let ih = rel.inspH; ih < tMaxPlot; ih += rel.inspH) {
+        for (let ih = P_H % rel.inspH || rel.inspH; ih < tMaxPlot; ih += rel.inspH) {
           const ix = xOfH(ih);
-          const insidePF = ih >= 80 && ih <= 200;
+          const insidePF = ih >= P_H && ih <= F_H;
           inspLines.push(`
             <line x1="${ix.toFixed(1)}" y1="${py0}" x2="${ix.toFixed(1)}" y2="${py1}"
                   stroke="${inspCol}" stroke-width="${insidePF ? '1.35' : '0.95'}"
@@ -1122,7 +1138,7 @@
           `);
         }
       } else if (rel.policy === 'preventivo') {
-        const ixPm = xOfH(176);
+        const ixPm = xOfH(rel.edadH);
         inspLines.push(`<line x1="${ixPm.toFixed(1)}" y1="${py0}" x2="${ixPm.toFixed(1)}" y2="${py1}" stroke="#c98916" stroke-width="1.4" stroke-dasharray="4 2.5"/>`);
       }
 
@@ -1131,18 +1147,18 @@
       if (rel.policy === 'correctivo') {
         policyMarkSvg = `<circle cx="${xPtF.toFixed(1)}" cy="${yPtF.toFixed(1)}" r="4.2" fill="#e2483d" stroke="#231e16" stroke-width="1.2"/>
           <rect x="${(xPtF - 52).toFixed(1)}" y="${(yPtF + 3).toFixed(1)}" width="45" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
-          <text x="${(xPtF - 8).toFixed(1)}" y="${(yPtF + 11.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#8c2a19">RTF en F</text>`;
+          <text x="${(xPtF - 8).toFixed(1)}" y="${(yPtF + 11.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#8c2a19">falla en F</text>`;
       } else if (rel.policy === 'preventivo') {
-        const xPM = xOfH(176), yPM = yOfCond(pfConditionAt(176));
+        const xPM = xOfH(rel.edadH), yPM = yOfCond(pfConditionAt(rel.edadH));
         policyMarkSvg = `<circle cx="${xPM.toFixed(1)}" cy="${yPM.toFixed(1)}" r="3.8" fill="#f4b829" stroke="#231e16" stroke-width="1.2"/>
           <rect x="${(xPM - 42).toFixed(1)}" y="${(yPM - 15).toFixed(1)}" width="36" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
-          <text x="${(xPM - 7).toFixed(1)}" y="${(yPM - 6.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#7c4e0d">PM fijo</text>`;
+          <text x="${(xPM - 7).toFixed(1)}" y="${(yPM - 6.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.5" font-weight="800" fill="#7c4e0d">cambio</text>`;
       } else {
-        const tDet = Math.min(188, 80 + rel.inspH * 0.72);
+        const tDet = Math.min(F_H, P_H + rel.inspH);
         const xDet = xOfH(tDet), yDet = yOfCond(pfConditionAt(tDet));
         policyMarkSvg = `<circle cx="${xDet.toFixed(1)}" cy="${yDet.toFixed(1)}" r="4.0" fill="${inspCol}" stroke="#231e16" stroke-width="1.2"/>
-          <rect x="${(xDet + 5).toFixed(1)}" y="${(yDet - 14).toFixed(1)}" width="54" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
-          <text x="${(xDet + 7).toFixed(1)}" y="${(yDet - 6).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="7.4" font-weight="800" fill="${inspCol}">CBM (${Math.round(rel.pfCapture * 100)}%)</text>`;
+          ${tDet > F_H - 8 ? '' : `<rect x="${(xDet + 5).toFixed(1)}" y="${(yDet - 14).toFixed(1)}" width="66" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
+          <text x="${(xDet + 7).toFixed(1)}" y="${(yDet - 6).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="7.4" font-weight="800" fill="${inspCol}">atrapa ${Math.round(rel.pfCapture * 100)}%</text>`}`;
       }
 
       // Marcador animado si corre simulación P->F
@@ -1162,10 +1178,10 @@
       const yOfRel = pct => ry1 - clampVal(pct / 100, 0, 1) * rH;
 
       const ptsBaseRel = [], ptsEffRel = [];
-      for (let i = 0; i <= 50; i++) {
-        const hv = (i / 50) * tMaxPlot;
-        const rBase = Math.exp(-hv / rel.mtbfBase) * 100;
-        const rEff = Math.exp(-hv / rel.mtbfEff) * 100;
+      for (let i = 0; i <= 120; i++) {
+        const hv = (i / 120) * tMaxPlot;
+        const rBase = rel.relBaseAt(hv) * 100;
+        const rEff = rel.relAt(hv) * 100;
         const xStr = xOfRT(hv).toFixed(1);
         ptsBaseRel.push(`${xStr},${yOfRel(rBase).toFixed(1)}`);
         ptsEffRel.push(`${xStr},${yOfRel(rEff).toFixed(1)}`);
@@ -1184,19 +1200,15 @@
       const pillX = misAnchor === 'end' ? lblX - pillW : misAnchor === 'start' ? lblX : lblX - pillW / 2;
 
       const badgeOk = rel.availPct >= 97;
-      const badgeText = rel.policy === 'predictivo' && rel.ruleOk
-        ? `CBM 100% captura P–F · A = ${rel.availPct.toFixed(1)}% · $${fmtInt(rel.costMonth)}/mes`
-        : rel.policy === 'correctivo'
-          ? `Reactivo RTF · $${fmtInt(rel.costMonth)}/mes (${rel.downH.toFixed(0)}h paro)`
-          : `${pol.short} · A = ${rel.availPct.toFixed(1)}% · Captura P–F ${Math.round(rel.pfCapture * 100)}%`;
+      const badgeText = `${pol.short} · disponible ${rel.availPct.toFixed(1)}% · $${fmtInt(rel.costMonth)}/mes`;
 
       return `
         <div class="rel-extra-head">
-          <span class="rel-extra-title">Curva <span style="text-transform:none">P–F</span> (Inspección <span style="text-transform:none">CBM</span>) &amp; Confiabilidad <span style="text-transform:none">R(t) = e<sup>−t/MTBF</sup></span></span>
+          <span class="rel-extra-title">Síntomas de la pieza y probabilidad de no fallar</span>
           <span class="rel-extra-badge ${badgeOk ? '' : 'warn'}">${badgeText}</span>
         </div>
 
-        <svg class="rel-svg" viewBox="0 0 740 248" role="img" aria-label="Curva P-F con intervalos de inspección a la izquierda y curva exponencial de confiabilidad R(t) a la derecha">
+        <svg class="rel-svg" viewBox="0 0 740 248" role="img" aria-label="Curva P-F con intervalos de inspección a la izquierda y probabilidad de no fallar a la derecha">
           <defs>
             <clipPath id="rel-pf-clip">
               <rect x="${px0}" y="${py0}" width="${pW}" height="${pH}"/>
@@ -1208,8 +1220,8 @@
 
           <!-- PANEL IZQUIERDO: Curva P-F (x: 10..356) -->
           <rect x="10" y="8" width="346" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">CURVA P–F (CONDICIÓN FÍSICA vs. HORAS)</text>
-          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">${rel.policy === 'predictivo' ? `Ventana P–F = ${PF_H}h · Inspección = ${rel.inspH}h (${rel.ruleOk ? '≤ PF/2 ✓' : '> PF/2 !'})` : rel.policy === 'preventivo' ? 'Preventivo PM · intervención fija calendario t = 176 h' : 'Correctivo RTF · sin inspección previa, opera hasta F (200 h)'}</text>
+          <text x="20" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">UNA PIEZA: ESTADO SEGÚN LAS HORAS</text>
+          <text x="20" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">${rel.policy === 'predictivo' ? `Ronda cada ${rel.inspH} h, en el peor caso` : rel.policy === 'preventivo' ? `Se cambia a las ${rel.edadH} h` : 'Sin inspección: trabaja hasta fallar'}</text>
 
           <line x1="${px0}" y1="${py0}" x2="${px0}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
           <line x1="${px0}" y1="${py1}" x2="${px1}" y2="${py1}" stroke="#857d6e" stroke-width="1"/>
@@ -1217,13 +1229,13 @@
           <text x="${px0 - 5}" y="${(yOfCond(50) + 3).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">50%</text>
           <text x="${px0 - 5}" y="${py0 + 6}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" fill="#6c6558">100%</text>
 
-          ${[0, 80, 140, 200, 240].map(ht => `
+          ${[0, 60, 120, 168, 240].map(ht => `
             <line x1="${xOfH(ht).toFixed(1)}" y1="${py1}" x2="${xOfH(ht).toFixed(1)}" y2="${py1 + 3}" stroke="#857d6e" stroke-width="0.9"/>
             <text x="${xOfH(ht).toFixed(1)}" y="${py1 + 13}" text-anchor="${ht === 240 ? 'end' : ht === 0 ? 'start' : 'middle'}" font-family="ui-monospace,Menlo,monospace" font-size="7.8" fill="#6c6558">${ht}h</text>
           `).join('')}
 
           <g clip-path="url(#rel-pf-clip)">
-            <!-- Zona sombreada de ventana P-F (80h..200h) -->
+            <!-- Zona sombreada de ventana P-F (120 h a 168 h) -->
             <rect x="${xPtP.toFixed(1)}" y="${py0}" width="${(xPtF - xPtP).toFixed(1)}" height="${pH}" fill="#f4b829" fill-opacity="0.14"/>
             <!-- Barras verticales de inspección CBM -->
             ${inspLines.join('')}
@@ -1238,21 +1250,21 @@
 
           <!-- Etiquetas claras P, F y regla PF/2 con halo legible -->
           <rect x="${(xPtP - 47).toFixed(1)}" y="${(yPtP + 5).toFixed(1)}" width="42" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
-          <text x="${(xPtP - 7).toFixed(1)}" y="${(yPtP + 13.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#7c4e0d">P (80h)</text>
+          <text x="${(xPtP - 7).toFixed(1)}" y="${(yPtP + 13.5).toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#7c4e0d">P ${P_H} h</text>
           <rect x="${(xPtF + 3).toFixed(1)}" y="${(yPtF - 17).toFixed(1)}" width="45" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.9"/>
-          <text x="${(xPtF + 5).toFixed(1)}" y="${(yPtF - 8.5).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#8c2a19">F (200h)</text>
-          <rect x="${(((xPtP + xPtF) / 2) - 46).toFixed(1)}" y="${py0 + 2}" width="92" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.86"/>
-          <text x="${((xPtP + xPtF) / 2).toFixed(1)}" y="${py0 + 10.5}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="#6c6558">Ventana P–F = 120 h</text>
+          <text x="${(xPtF + 5).toFixed(1)}" y="${(yPtF - 8.5).toFixed(1)}" text-anchor="start" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#8c2a19">F ${F_H} h</text>
+          <rect x="${(((xPtP + xPtF) / 2) - 28).toFixed(1)}" y="${py0 + 2}" width="56" height="11" rx="2" fill="#fbf9f3" fill-opacity="0.86"/>
+          <text x="${((xPtP + xPtF) / 2).toFixed(1)}" y="${py0 + 10.5}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" font-weight="800" fill="#6c6558">P–F = ${PF_H} h</text>
 
           <line x1="20" y1="217" x2="346" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
           <rect x="20" y="224" width="8" height="8" rx="1" fill="${rel.policy === 'predictivo' ? inspCol : (rel.policy === 'preventivo' ? '#c98916' : '#8c2a19')}"/>
-          <text x="32" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">${rel.policy === 'predictivo' ? `Inspección ${rel.inspH}h (${rel.ruleOk ? 'segura ≤60h' : 'riesgo >60h'})` : rel.policy === 'preventivo' ? 'Reemplazo fijo cada 176 h' : 'Sin inspección CBM · corre hasta F'}</text>
-          <text x="346" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="${rel.policy === 'predictivo' ? inspCol : '#6c6558'}">${rel.policy === 'predictivo' ? `CBM: $${fmtInt(rel.inspCostMonth)}/mes` : rel.policy === 'preventivo' ? 'PM calendario' : 'Reactivo RTF'}</text>
+          <text x="32" y="231" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="700" fill="#231e16">${rel.policy === 'predictivo' ? `Ronda cada ${rel.inspH} h` : rel.policy === 'preventivo' ? `Cambio a las ${rel.edadH} h` : 'Sin inspección'}</text>
+          <text x="346" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="7.9" font-weight="800" fill="${rel.policy === 'predictivo' ? inspCol : '#6c6558'}">${rel.policy === 'predictivo' ? `Rondas y sensores: $${fmtInt(rel.inspCostMonth)}/mes` : rel.policy === 'preventivo' ? `${Math.round(rel.pFail * 100)}% falla antes` : 'Correctivo'}</text>
 
           <!-- PANEL DERECHO: Confiabilidad R(t) (x: 374..730) -->
           <rect x="374" y="8" width="356" height="232" rx="4" fill="#fbf9f3" stroke="#d4cec0" stroke-width="1"/>
-          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">CONFIABILIDAD R(t) = e^(−t/MTBF) · 0..240 h</text>
-          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">MTBF eff = ${rel.mtbfEff.toFixed(0)} h · MTTR eff = ${rel.mttrEff.toFixed(1)} h · λ = ${(rel.lam * 1000).toFixed(2)}×10⁻³/h</text>
+          <text x="384" y="24" font-family="ui-monospace,Menlo,monospace" font-size="9.8" font-weight="800" fill="#231e16">PROBABILIDAD DE NO FALLAR EN t HORAS</text>
+          <text x="384" y="36" font-family="ui-monospace,Menlo,monospace" font-size="8.2" font-weight="600" fill="#6c6558">β = ${rel.beta} · entre fallas: ${fmtMtbf(rel.mtbfEff)} · parada: ${rel.mttrEff.toFixed(1)} h</text>
 
           <line x1="${rx0}" y1="${ry0}" x2="${rx0}" y2="${ry1}" stroke="#857d6e" stroke-width="1"/>
           <line x1="${rx0}" y1="${ry1}" x2="${rx1}" y2="${ry1}" stroke="#857d6e" stroke-width="1"/>
@@ -1287,21 +1299,112 @@
           <line x1="384" y1="217" x2="720" y2="217" stroke="#d4cec0" stroke-width="0.9"/>
           <rect x="384" y="224" width="8" height="8" rx="1" fill="${pol.col}"/>
           <text x="396" y="231" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="#231e16">Disp. A = ${rel.availPct.toFixed(1)}%</text>
-          <text x="556" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">--- Base RTF</text>
-          <text x="720" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="${rel.costMonth <= 8000 ? '#24573e' : '#8c2a19'}">Costo: $${fmtInt(rel.costMonth)}/mes</text>
+          <text x="556" y="231" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="7.6" fill="#6c6558">--- Correctivo</text>
+          <text x="720" y="231" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="8.0" font-weight="800" fill="${rel.costMonth <= rel.costBase ? '#24573e' : '#8c2a19'}">Costo: $${fmtInt(rel.costMonth)}/mes</text>
         </svg>
 
         <div class="rel-check-strip">
-          <div class="rel-check-pill ${rel.ruleOk && rel.policy === 'predictivo' ? 'ok' : rel.policy === 'correctivo' ? 'warn' : ''}">
-            <strong>${rel.policy === 'predictivo' ? 'Regla RCM (≤ PF/2) &amp; Paro Mensual' : 'Impacto de Política &amp; Paro Mensual'}</strong>
-            ${rel.failMonth.toFixed(2)} intervenciones/mes · ${rel.downH.toFixed(1)} h paro/mes · ${rel.policy === 'predictivo' ? `captura P–F ${Math.round(rel.pfCapture * 100)}% (costo rondas $${fmtInt(rel.inspCostMonth)}/mes)` : `${POLICIES[rel.policy].short} sin rondas CBM`}
+          <div class="rel-check-pill ${rel.policy === 'correctivo' ? 'warn' : ''}">
+            <strong>Paradas al mes</strong>
+            ${rel.failMonth.toFixed(1)} fallas · ${rel.planMonth.toFixed(1)} cambios programados · ${rel.downH.toFixed(1)} h detenida
           </div>
-          <div class="rel-check-pill ${rel.availPct >= 97 ? 'ok' : rel.availPct < 90 ? 'warn' : ''}">
-            <strong>Disponibilidad vs. Confiabilidad (<span class="sym">t=${rel.tMision}h</span>)</strong>
-            A = ${rel.availPct.toFixed(1)}% · R(${rel.tMision}h) = ${rel.relPct.toFixed(1)}% (base RTF ${rel.relBasePct.toFixed(1)}%) · ahorro $${fmtInt(Math.max(0, rel.costBase - rel.costMonth))}/mes
+          <div class="rel-check-pill ${rel.costMonth > rel.costBase + 1 ? 'warn' : rel.costMonth < rel.costBase - 1 ? 'ok' : ''}">
+            <strong>Frente a esperar la falla</strong>
+            Llega a ${rel.tMision} h: ${rel.relPct.toFixed(1)}% (correctivo ${rel.relBasePct.toFixed(1)}%) · ${rel.costMonth > rel.costBase + 1 ? 'cuesta' : 'ahorra'} $${fmtInt(Math.abs(rel.costBase - rel.costMonth))}/mes${rel.costMonth > rel.costBase + 1 ? ' más' : ''}
           </div>
         </div>
       `;
+    }
+
+    /* ---------- Pasos guiados: casos, textos y gráficas ---------- */
+    const caso = (st, extra) => Object.assign(st, {
+      policy: 'correctivo', mtbf_h: 120, mttr_h: 18, t_mision: 72, insp_h: 96, beta: 3, edad_h: 80, horas: null, simPhase: null,
+    }, extra);
+    const llegan = st => Math.round(computeRel(st).relPct);
+    const gastoPlan = st => ((st.mtbf_h - 120) / 20) * 4000 + ((24 - st.mttr_h) / 2) * 3000;
+
+    const horasLine = st => `A las <strong>${st.horas} h</strong> todavía funcionan <strong>${llegan(st)}</strong> de cada 100 máquinas.`;
+    const edadLine = st => {
+      const rel = computeRel(st);
+      return `Si cambias la pieza a las <strong>${rel.edadH} h</strong>, ${Math.round(rel.pFail * 100)} de cada 100 fallan antes del cambio y pagas <strong>${kMil(rel.costMonth)}</strong> al mes.`;
+    };
+    const rondaLine = st => {
+      const rel = computeRel(st);
+      return `Con una ronda cada <strong>${rel.inspH} h</strong> haces ${Math.round(HOURS_MONTH / rel.inspH)} al mes, atrapas <strong>${Math.round(rel.pfCapture * 100)}%</strong> de las fallas y pagas <strong>${kMil(rel.costMonth)}</strong> al mes.`;
+    };
+    const planLine = st => {
+      const rel = computeRel(st);
+      return `Cuesta <strong>$${fmtInt(gastoPlan(st))}</strong>. La máquina está disponible <strong>${rel.availPct.toFixed(1)}%</strong> del tiempo y falla <strong>${rel.failMonth.toFixed(1)}</strong> veces al mes.`;
+    };
+
+    const G = '#24573e', B = '#2c5899', GR = '#857d6e', NA = '#a84a10';
+    const kUsd = v => `$${v}k`;
+    const uniq = trials => [...new Set(trials.map(t => t.x))];
+
+    function horasChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = h => computeRel({ ...st, horas: h }).relPct;
+      const pts = Array.from({ length: 21 }, (_, i) => [i * 10, y(i * 10)]);
+      const seen = uniq(trials);
+      return LabCycle.chart({
+        title: 'Máquinas que siguen funcionando, de cada 100',
+        x: { min: 0, max: 205, ticks: [0, 50, 100, 150, 200].map(h => [h, `${h} h`]) },
+        y: { min: 0, max: 100, ticks: [0, 25, 50, 75, 100] },
+        series: reveal ? [{ color: B, points: pts }] : [],
+        dots: (reveal ? [100, st.horas] : seen).map((h, i, a) => ({ x: h, y: y(h), color: B, text: `${Math.round(y(h))}`, strong: i === a.length - 1 })),
+        hline: [{ at: 50, color: '#231e16', text: 'la mitad' }],
+        vline: [{ at: 100, color: GR, text: 'promedio: 100 h' }],
+      });
+    }
+
+    function edadChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = (h, beta) => computeRel({ ...st, edad_h: h, beta }).costMonth / 1000;
+      const hs = Array.from({ length: 23 }, (_, i) => 20 + i * 10);
+      return LabCycle.chart({
+        title: 'Costo al mes según la edad de cambio',
+        x: { min: 10, max: 245, ticks: [20, 60, 100, 140, 180, 220].map(h => [h, `${h} h`]) },
+        y: { min: 40, max: 120, ticks: [40, 60, 80, 100, 120], fmt: kUsd },
+        series: reveal ? [
+          { name: 'pieza que se desgasta', color: B, points: hs.map(h => [h, y(h, 3)]) },
+          { name: LabCycle.narrow() ? 'falla al azar' : 'pieza que falla al azar', color: NA, points: hs.map(h => [h, y(h, 1)]), dash: true },
+        ] : [],
+        legend: [...(reveal ? [{ name: LabCycle.narrow() ? 'con desgaste' : 'pieza que se desgasta', color: B }, { name: LabCycle.narrow() ? 'al azar' : 'pieza que falla al azar', color: NA }] : []), { name: LabCycle.narrow() ? 'sin cambio' : 'esperar a que falle', color: '#231e16' }],
+        dots: (reveal ? [st.edad_h] : uniq(trials)).map((h, i, a) => ({ x: h, y: y(h, 3), color: B, text: `$${y(h, 3).toFixed(1)}k`, strong: i === a.length - 1 })),
+        hline: [{ at: computeRel({ ...st, policy: 'correctivo' }).costMonth / 1000, color: '#231e16', text: '' }],
+      });
+    }
+
+    function rondaChart(st) {
+      const { trials, reveal } = st.cy;
+      const y = h => computeRel({ ...st, insp_h: h }).costMonth / 1000;
+      const hs = Array.from({ length: 12 }, (_, i) => 12 + i * 12);
+      return LabCycle.chart({
+        title: 'Costo al mes según el tiempo entre rondas',
+        x: { min: 6, max: 150, ticks: [12, 36, 60, 84, 108, 132].map(h => [h, `${h} h`]) },
+        y: { min: 20, max: 60, ticks: [20, 30, 40, 50, 60], fmt: kUsd },
+        series: reveal ? [{ color: B, points: hs.map(h => [h, y(h)]) }] : [],
+        dots: (reveal ? [st.insp_h] : uniq(trials)).map((h, i, a) => ({ x: h, y: y(h), color: B, text: `$${y(h).toFixed(1)}k`, strong: i === a.length - 1 })),
+        hline: [{ at: 30, color: '#231e16', text: 'meta: $30k' }],
+      });
+    }
+
+    function planChart(st) {
+      const { trials, reveal } = st.cy;
+      const at = v => { const r = computeRel({ ...st, ...v }); return [r.failMonth, r.availPct]; };
+      const all = [];
+      if (reveal) for (let m = 120; m <= 300; m += 20) for (let r = 8; r <= 24; r += 2) if (gastoPlan({ mtbf_h: m, mttr_h: r }) <= 36000) all.push(at({ mtbf_h: m, mttr_h: r }));
+      const cur = at(st);
+      return LabCycle.chart({
+        title: reveal ? 'Todos los planes de $36,000 o menos' : 'Resultado de cada plan',
+        x: { min: 2, max: 6, ticks: [2, 3, 4, 5, 6], label: LabCycle.narrow() ? 'fallas/mes' : 'fallas al mes' },
+        y: { min: 82, max: 98, ticks: [82, 86, 90, 94, 98], fmt: v => `${v}%` },
+        dots: reveal
+          ? [...all.map(p => ({ x: p[0], y: p[1], color: p[0] <= 4 && p[1] >= 93 ? G : '#b9b2a2' })), { x: cur[0], y: cur[1], color: '#f4b829', strong: true }]
+          : trials.map((t, i) => { const p = at(t.v); return { x: p[0], y: p[1], color: B, text: `${t.v.mtbf_h} h y ${t.v.mttr_h} h`, strong: i === trials.length - 1 }; }),
+        hline: [{ at: 93, color: '#231e16', text: reveal ? '' : 'disponible 93%' }],
+        vline: [{ at: 4, color: '#231e16', text: '4 fallas' }],
+      });
     }
 
     /* ---------- 1) Montar Panel Pedagógico (mountLab) ---------- */
@@ -1310,8 +1413,8 @@
       semester: 'Semestre 9–10 · Proyectos e Industria 4.0',
       stepLabel: 'Pieza 2 de 3',
       title: 'Confiabilidad y Mantenimiento: Curva P-F, MTBF y MTTR',
-      subtitle: 'Modela el paso de mantenimiento correctivo (RTF) a preventivo y predictivo CBM usando la curva P-F, MTBF y MTTR.',
-      intuition: 'Confiabilidad R(t) es no fallar durante la misión t (sube con MTBF); Disponibilidad A añade agilidad de reparación (MTTR). En lugar de operar hasta la rotura (RTF), el monitoreo basado en condición (CBM) inspecciona cada ≤ PF/2 para atajar fallas a tiempo.',
+      subtitle: 'Decide cuándo cambiar, revisar o reparar una máquina para que falle poco y cueste menos.',
+      cycle: true,
       prev: { label: 'Pieza 19 · VPN, TIR y Equilibrio', href: '01-vpn-tir-equilibrio.html' },
       next: { label: 'Pieza 21 · PLC, Sensores y SCADA', href: '03-automatizacion-plc-scada.html' },
       getUI: () => ui,
@@ -1319,307 +1422,348 @@
       params: [
         {
           key: 'mtbf_h',
-          label: 'MTBF base (h)',
+          label: 'Duración promedio (MTBF)',
           min: 60, max: 300, step: 20, unit: 'h',
           format: v => `${Math.round(v)} h`,
         },
         {
           key: 'mttr_h',
-          label: 'MTTR base (h)',
+          label: 'Reparación de una falla (MTTR)',
           min: 4, max: 36, step: 2, unit: 'h',
           format: v => `${Math.round(v)} h`,
         },
         {
           key: 't_mision',
-          label: 'Horizonte de misión (t)',
+          label: 'Trabajo sin parar (t)',
           min: 24, max: 240, step: 24, unit: 'h',
           format: v => `${Math.round(v)} h`,
         },
         {
           key: 'insp_h',
-          label: 'Intervalo inspección CBM P-F',
+          label: 'Tiempo entre rondas',
           min: 12, max: 144, step: 12, unit: 'h',
           format: v => `${Math.round(v)} h`,
         },
+        {
+          key: 'edad_h',
+          label: 'Edad de cambio preventivo',
+          min: 20, max: 240, step: 10, unit: 'h',
+          format: v => `${Math.round(v)} h`,
+        },
+        {
+          key: 'beta',
+          label: 'Desgaste de la pieza (β)',
+          min: 1, max: 4, step: 0.5,
+          format: v => (Number(v) === 1 ? '1 (al azar)' : `${v}`),
+        },
       ],
+
+      freeSetup: st => caso(st, {}),
 
       lessons: [
         {
-          id: 'l1_rtf_cost',
-          title: 'El costo oculto de operar hasta el fallo (RTF)',
-          summary: 'Compara el costo mensual y la disponibilidad del correctivo frente a estrategias planificadas.',
-          body: `
-            <p>En <strong>Mantenimiento Correctivo (RTF)</strong>, el compresor opera hasta sufrir el fallo funcional <code>F</code>. Con <code>MTBF = 120 h</code> y <code>MTTR = 18 h</code>, sufre más de <code>5</code> paradas imprevistas al mes (<code>~94 h</code> de lucro cesante) y su disponibilidad cae a <strong><code>87.0%</code></strong> (<code>~$64,174/mes</code>).</p>
-            <p>Cambia de política usando los botones sobre el diagrama 3D y observa cómo el costo mensual y las paradas no programadas caen drásticamente.</p>
-          `,
-          buttonLabel: 'Cargar caso base Correctivo (RTF)',
-          apply: (st, uiRef) => {
-            st.policy = 'correctivo';
-            st.mtbf_h = 120; st.mttr_h = 18; st.t_mision = 72; st.insp_h = 96;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Caso base RTF: A=87.0% · R(72h)=54.9% · ~$64,174/mes');
+          id: 'c20_llegar_al_promedio',
+          title: '¿Cuántas llegan al promedio?',
+          story: '<p>Una fábrica tiene 100 compresores iguales. Fallan <strong>al azar</strong>, por golpes de presión, y en promedio trabajan <strong>100 horas</strong> antes de fallar. Todos arrancan hoy al mismo tiempo.</p>',
+          setup: st => caso(st, { mtbf_h: 100, beta: 1, horas: 100 }),
+          data: [['Compresores', '100'], ['Promedio antes de fallar', '100 h'], ['Tipo de falla', 'al azar']],
+          control: { key: 'horas', label: 'Horas de trabajo', min: 10, max: 200, step: 10, format: v => `${v} h` },
+          predict: {
+            q: '¿Cuántos compresores llegan a 100 horas sin fallar?',
+            options: ['Casi todos', 'La mitad', 'Unos 37'],
+            actual: 'Llegan unos 37 de 100. La mitad ya falló cerca de las 70 horas.',
           },
-          challengeTitle: 'Reto 1 · Abandona el correctivo',
-          challengeText: 'Saca el activo del mantenimiento correctivo y alcanza al menos <strong><code>Disponibilidad A ≥ 95.0%</code></strong> mediante mantenimiento preventivo o predictivo.',
-          check: st => {
-            const rel = computeRel(st);
-            return rel.policy !== 'correctivo' && rel.availPct >= 95.0 - 1e-6;
+          goal: 'Encuentra a qué hora sigue funcionando la mitad: entre 45 y 55 de cada 100.',
+          trial: {
+            label: 'Hacerlos trabajar',
+            max: 4,
+            out: 'Compara cuántas quedaban con más y con menos horas.',
+            start: 'Elige cuántas horas trabajan y cuenta las que siguen funcionando.',
+            run: st => { const r = computeRel(st).relPct; return { r, hit: r >= 45 && r <= 55 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${horasLine({ ...st, horas: t.x })} ${t.r < 45 ? 'Ya falló más de la mitad.' : 'Todavía no falla la mitad.'}`,
+            live: horasLine,
           },
-          feedback: st => {
-            const rel = computeRel(st);
-            return `Política: ${POLICIES[rel.policy].short} · Disponibilidad A = ${rel.availPct.toFixed(1)}% (req. ≥ 95.0%) · Costo $${fmtInt(rel.costMonth)}/mes`;
+          explain: {
+            q: 'El promedio es 100 h, pero menos de la mitad llega a 100 h. ¿Por qué?',
+            options: [
+              { t: 'Porque se desgastan más rápido al final', why: 'Estas fallas son al azar: una máquina con 90 horas falla igual que una nueva. Mira qué pasa con las que no fallan pronto.' },
+              { t: 'Porque unas pocas duran mucho y suben el promedio', ok: true },
+              { t: 'Porque el promedio no cuenta las que fallan pronto', why: 'El promedio las cuenta todas. Las que fallan pronto lo bajan; mira qué lo sube.' },
+            ],
+            concept: '<p>El promedio de horas entre fallas se llama <strong>MTBF</strong>. Si las fallas llegan al azar, la fracción que sigue funcionando es la <strong>confiabilidad</strong>:</p><p class="cy-formula">R(t) = e^(−t / MTBF)</p><p>R es la confiabilidad, t las horas de trabajo y e vale 2.718. Cuando t es igual al MTBF, R = e⁻¹ = 0.37.</p>',
           },
+          apply: [
+            { q: 'Unas bombas fallan al azar cada 200 h en promedio. ¿Qué porcentaje trabaja 100 h sin fallar?', unit: '%', answer: 60.7, tol: 1.2, hint: 'Divide 100 entre 200 y calcula e elevado a menos ese número.', solution: 'e^(−100 / 200) = e^(−0.5) = 0.607, es decir, 60.7%.' },
+            { q: 'Unos faros fallan al azar cada 1,000 h en promedio. ¿Qué porcentaje trabaja 2,000 h sin fallar?', unit: '%', answer: 13.5, tol: 0.5, hint: 'Divide 2,000 entre 1,000 y calcula e elevado a menos ese número.', solution: 'e^(−2,000 / 1,000) = e^(−2) = 0.135, es decir, 13.5%.' },
+            { q: 'Unos sensores fallan al azar cada 500 h en promedio. ¿Qué porcentaje trabaja 50 h sin fallar?', unit: '%', answer: 90.5, tol: 1.8, hint: 'Divide 50 entre 500 y calcula e elevado a menos ese número.', solution: 'e^(−50 / 500) = e^(−0.1) = 0.905, es decir, 90.5%.' },
+          ],
         },
         {
-          id: 'l2_rcm_pf',
-          title: 'La regla de oro RCM: intervalo ≤ PF / 2',
-          summary: 'Asegura una captura 100% dentro de la ventana de degradación P–F de 120 horas.',
-          body: `
-            <p>Desde que aparece el fallo potencial <code>P</code> (detectable por vibración o pirómetro IR) hasta el fallo funcional <code>F</code> transcurre una ventana física <code>PF = 120 h</code> (5 días).</p>
-            <p>La regla de oro del <strong>Mantenimiento Centrado en Confiabilidad (RCM)</strong> fija el intervalo de inspección en <code>≤ PF / 2 = 60 h</code> para garantizar al menos dos lecturas antes del colapso. Con <code>insp = 96 h</code> la captura es solo <code>64%</code>; bájalo a <code>≤ 60 h</code> y observa el haz verde en el puente CBM.</p>
-          `,
-          buttonLabel: 'Cargar Correctivo (RTF · insp 96 h)',
-          apply: (st, uiRef) => {
-            st.policy = 'correctivo';
-            st.mtbf_h = 120; st.mttr_h = 18; st.t_mision = 72; st.insp_h = 96;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Correctivo (insp=96h): cambia a Predictivo CBM y calibra ≤ PF/2 sin sobre-inspeccionar');
+          id: 'c20_cambiar_antes',
+          title: '¿Cambiar la pieza antes de que falle?',
+          story: '<p>El rodamiento de un compresor <strong>se desgasta</strong>: mientras más horas lleva, más fácil falla. Dura 120 horas en promedio. Si falla de repente, la parada cuesta <strong>$12,300</strong>. Si lo cambias antes, con todo preparado, cuesta <strong>$4,100</strong>.</p>',
+          setup: st => caso(st, { policy: 'preventivo', edad_h: 200 }),
+          data: [['Dura en promedio', '120 h'], ['Falla de repente', '$12,300'], ['Cambio programado', '$4,100']],
+          control: { key: 'edad_h', label: 'Edad a la que se cambia', min: 20, max: 240, step: 10, format: v => `${v} h` },
+          predict: {
+            q: '¿Cuándo conviene cambiar el rodamiento?',
+            options: ['Lo más pronto posible, para que nunca falle', 'Unas horas antes de las 120 h', 'Solo cuando falle, para usarlo completo'],
+            actual: 'Conviene cambiarlo cerca de las 85 h. Demasiado pronto se gastan muchas piezas; demasiado tarde, falla casi siempre.',
           },
-          challengeTitle: 'Reto 2 · Captura 100% eficiente en curva P–F',
-          challengeText: 'Cambia a <strong><code>Predictivo CBM</code></strong> y fija el intervalo en el rango económico eficiente (<strong><code>36 ≤ insp ≤ 60 h</code></strong> para capturar el 100% sin rondas cada 12 h) logrando <strong><code>A ≥ 97.0%</code></strong>.',
-          check: st => {
-            const rel = computeRel(st);
-            return rel.policy === 'predictivo' && rel.inspH >= 36 && rel.inspH <= 60 && rel.availPct >= 97.0 - 1e-6;
+          goal: 'Baja el costo de mantenimiento a menos de $50,000 al mes.',
+          trial: {
+            label: 'Probar un mes',
+            max: 5,
+            out: 'Mira cuál de tus pruebas costó menos y busca cerca de ella.',
+            start: 'Elige a qué edad se cambia el rodamiento y mira cuánto cuesta el mes.',
+            run: st => { const r = computeRel(st); return { c: r.costMonth, p: r.pFail, hit: r.costMonth < 50000 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${edadLine({ ...st, edad_h: t.x })} ${t.p > 0.3 ? 'Muchas fallan antes de que las cambies.' : 'Casi no falla, pero cambias demasiadas piezas.'}`,
+            live: edadLine,
           },
-          feedback: st => {
-            const rel = computeRel(st);
-            return `Política: ${POLICIES[rel.policy].short} · Intervalo = ${rel.inspH} h (req. 36–60 h) · Rondas $${fmtInt(rel.inspCostMonth)}/mes · A = ${rel.availPct.toFixed(1)}% (≥ 97%)`;
+          explain: {
+            q: 'Si este rodamiento fallara al azar, sin desgastarse, ¿convendría cambiarlo antes?',
+            options: [
+              { t: 'No, porque la pieza nueva falla con la misma facilidad', ok: true },
+              { t: 'Sí, porque el cambio programado siempre cuesta menos', why: 'Cada cambio cuesta menos, pero harías más cambios sin evitar fallas. Mira la línea punteada de la gráfica.' },
+              { t: 'Sí, pero habría que cambiarlo mucho más temprano', why: 'La línea punteada muestra ese caso: mientras más temprano, más caro. Piensa si una pieza nueva sería mejor que la usada.' },
+            ],
+            concept: '<p>Cambiar una pieza a una edad fija se llama <strong>mantenimiento preventivo</strong>. Solo sirve si hay desgaste. El costo por hora es:</p><p class="cy-formula">C = (F · Cf + R · Cp) / horas por pieza</p><p>F es la fracción que falla antes del cambio, R = 1 − F la que llega, Cf el costo de una falla y Cp el del cambio programado. Las horas por pieza incluyen la parada. El desgaste se mide con β, de la <strong>distribución de Weibull</strong>: β = 1 es al azar y β mayor que 1 es desgaste.</p>',
           },
+          apply: [
+            { q: 'De cada 10 correas, 2 se rompen antes del cambio. Una rotura cuesta $1,000 y un cambio programado $250. ¿Cuánto cuesta cada correa en promedio?', unit: '$', answer: 400, tol: 8, hint: 'Multiplica cada costo por la fracción de correas que le corresponde y suma.', solution: '0.2 · 1,000 + 0.8 · 250 = 200 + 200 = $400.' },
+            { q: 'De cada 10 llantas de un camión, 1 revienta antes del cambio. Un reventón cuesta $2,000 y un cambio programado $400. ¿Cuánto cuesta cada llanta en promedio?', unit: '$', answer: 560, tol: 11, hint: 'Multiplica cada costo por la fracción de llantas que le corresponde y suma.', solution: '0.1 · 2,000 + 0.9 · 400 = 200 + 360 = $560.' },
+            { q: 'De cada 10 filtros, 3 se tapan antes del cambio. Un filtro tapado cuesta $600 y un cambio programado $100. ¿Cuánto cuesta cada filtro en promedio?', unit: '$', answer: 250, tol: 5, hint: 'Multiplica cada costo por la fracción de filtros que le corresponde y suma.', solution: '0.3 · 600 + 0.7 · 100 = 180 + 70 = $250.' },
+          ],
         },
         {
-          id: 'l3_rel_mission',
-          title: 'Confiabilidad en misión extendida (R(t) = e^-λt)',
-          summary: 'Aumenta el MTBF efectivo para sostener alta probabilidad de éxito en campañas largas.',
-          body: `
-            <p>La función exponencial de confiabilidad <code>R(t) = e^(−t / MTBF_eff)</code> decae rápidamente si la misión <code>t</code> se alarga sin elevar el <code>MTBF</code> efectivo.</p>
-            <p>Observa que reducir el <code>MTTR</code> mejora la disponibilidad <code>A</code>, pero <strong>NO cambia <code>R(t)</code></strong>: para proteger una campaña continua de <code>144 h</code> o más al <code>≥ 75%</code>, necesitas elevar el <code>MTBF</code> efectivo por encima de <code>501 h</code>.</p>
-          `,
-          buttonLabel: 'Probar misión larga (t = 144 h, MTBF = 120 h)',
-          apply: (st, uiRef) => {
-            st.policy = 'correctivo';
-            st.mtbf_h = 120; st.mttr_h = 18; st.t_mision = 144; st.insp_h = 60;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Misión t=144h en RTF: R(t)=30.1%. Activa CBM y sube MTBF base');
+          id: 'c20_cada_cuanto_revisar',
+          title: '¿Cada cuánto hay que revisar?',
+          story: '<p>El rodamiento avisa antes de fallar: empieza a vibrar <strong>48 horas antes</strong>. Un técnico puede medir la vibración en una ronda, y cada ronda cuesta <strong>$300</strong>. Si la nota a tiempo, el cambio se programa y cuesta $4,100. Si no, la falla cuesta $12,300.</p>',
+          setup: st => caso(st, { policy: 'predictivo', insp_h: 120 }),
+          data: [['Dura en promedio', '120 h'], ['Vibra antes de fallar', '48 h'], ['Cada ronda', '$300']],
+          control: { key: 'insp_h', label: 'Tiempo entre rondas', min: 12, max: 144, step: 12, format: v => `${v} h` },
+          predict: {
+            q: '¿Cada cuánto conviene hacer la ronda?',
+            options: ['Cada 12 h: mientras más, mejor', 'Cada 48 h, lo que dura el aviso', 'Cada 96 h, un poco antes de las 120 h'],
+            actual: 'Conviene cada 48 h. Con más tiempo entre rondas se escapan fallas; con menos, se pagan rondas que no atrapan nada nuevo.',
           },
-          challengeTitle: 'Reto 3 · Campaña crítica de 144+ horas',
-          challengeText: 'Mantén un horizonte de misión <strong><code>t ≥ 144 h</code></strong> y eleva el <code>MTBF</code> / estrategia hasta lograr <strong><code>Confiabilidad R(t) ≥ 75.0%</code></strong>.',
-          check: st => {
-            const rel = computeRel(st);
-            return rel.tMision >= 144 && rel.relPct >= 75.0 - 1e-6;
+          goal: 'Baja el costo a menos de $30,000 al mes.',
+          trial: {
+            label: 'Probar un mes',
+            max: 5,
+            out: 'Compara qué cambió más en tus pruebas: las rondas o las fallas que se escapan.',
+            start: 'Elige cada cuántas horas pasa el técnico.',
+            run: st => { const r = computeRel(st); return { c: r.costMonth, cap: r.pfCapture, hit: r.costMonth < 30000 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${rondaLine({ ...st, insp_h: t.x })} ${t.cap < 1 ? 'Algunas empiezan a vibrar y fallan entre dos rondas.' : 'No se escapa ninguna, pero pagas más rondas de las necesarias.'}`,
+            live: rondaLine,
+            after: (st, uiRef) => startPFSim(st, uiRef),
           },
-          feedback: st => {
-            const rel = computeRel(st);
-            return `t = ${rel.tMision} h (req. ≥ 144 h) · MTBF eff = ${Math.round(rel.mtbfEff)} h · R(t) = ${rel.relPct.toFixed(1)}% (req. ≥ 75.0%)`;
+          explain: {
+            q: '¿Por qué una ronda cada 96 h atrapa solo la mitad de las fallas?',
+            options: [
+              { t: 'Porque a las 96 h ya falló la mitad de los rodamientos', why: 'La ronda no depende de la edad de la pieza. Compara las 96 h con lo que dura la vibración.' },
+              { t: 'Porque el sensor solo reconoce la mitad de las vibraciones', why: 'Aquí el sensor siempre reconoce la vibración si está presente. Piensa en cuándo pasa el técnico.' },
+              { t: 'Porque la vibración dura 48 h y puede caber entre dos rondas', ok: true },
+            ],
+            concept: '<p>El tiempo entre el primer síntoma (P) y la falla (F) se llama <strong>ventana P–F</strong>. La fracción de fallas que se atrapa es:</p><p class="cy-formula">captura = PF / T, máximo 1</p><p>PF es la ventana y T el tiempo entre rondas: 48 / 96 = 50%. En la práctica se suele usar la mitad de la ventana, porque una medición puede fallar. Inspeccionar para decidir cuándo cambiar se llama <strong>mantenimiento predictivo</strong>.</p>',
           },
+          apply: [
+            { q: 'Un ascensor hace ruido 30 días antes de fallar. Lo revisan cada 40 días. ¿Qué porcentaje de las fallas detectan a tiempo?', unit: '%', answer: 75, tol: 1.5, hint: 'Divide lo que dura el aviso entre el tiempo entre revisiones.', solution: '30 / 40 = 0.75, es decir, 75%.' },
+            { q: 'Una tubería gotea 10 días antes de romperse. La revisan cada 25 días. ¿Qué porcentaje de las roturas detectan a tiempo?', unit: '%', answer: 40, tol: 0.8, hint: 'Divide lo que dura el aviso entre el tiempo entre revisiones.', solution: '10 / 25 = 0.40, es decir, 40%.' },
+            { q: 'Un freno chirría 600 km antes de fallar. Lo revisan cada 1,000 km. ¿Qué porcentaje de las fallas detectan a tiempo?', unit: '%', answer: 60, tol: 1.2, hint: 'Divide lo que dura el aviso entre la distancia entre revisiones.', solution: '600 / 1,000 = 0.60, es decir, 60%.' },
+          ],
         },
         {
-          id: 'l4_world_class',
-          title: 'Clase Mundial: disponibilidad ≥ 98.5% y bajo costo',
-          summary: 'Integra CBM (≤ 60 h), mejora de confiabilidad (MTBF) y mantenimiento ágil (MTTR).',
-          body: `
-            <p>Las plantas de clase mundial atacan los dos frentes simultáneamente: <strong>ingeniería de confiabilidad</strong> para espaciar fallos (<code>MTBF</code> alto + monitoreo <code>CBM ≤ 60 h</code>) y <strong>mantenibilidad</strong> con repuestos listos y diagnóstico previo para reducir el <code>MTTR</code>.</p>
-            <p>Combina ambos ejes hasta superar <code>98.5%</code> de disponibilidad con un presupuesto mensual inferior a <code>$8,000/mes</code>.</p>
-          `,
-          buttonLabel: 'Cargar escenario inicial a optimizar',
-          apply: (st, uiRef) => {
-            st.policy = 'preventivo';
-            st.mtbf_h = 120; st.mttr_h = 20; st.t_mision = 72; st.insp_h = 72;
-            st.simPhase = null;
-            if (uiRef) uiRef.flash('Activa Predictivo CBM (insp ≤ 60h), sube MTBF y reduce MTTR');
+          id: 'c20_fallar_o_reparar',
+          title: '¿Fallar menos o reparar más rápido?',
+          story: '<p>El compresor falla cada 120 h y tarda 24 h en repararse. Cada falla, además, arruina el lote que se estaba produciendo. Tienes <strong>$36,000</strong> para comprar mejores piezas, que alargan el tiempo entre fallas, o repuestos y herramientas, que acortan la reparación.</p>',
+          setup: st => caso(st, { mttr_h: 24 }),
+          data: [['20 h más entre fallas', '$4,000'], ['2 h menos de reparación', '$3,000'], ['Límite', '$36,000']],
+          control: [
+            { key: 'mtbf_h', label: 'Horas entre fallas', min: 120, max: 300, step: 20, format: v => `${v} h` },
+            { key: 'mttr_h', label: 'Horas de reparación', min: 8, max: 24, step: 2, format: v => `${v} h` },
+          ],
+          predict: {
+            q: '¿Qué plan logra una máquina disponible 93% del tiempo y con pocas fallas?',
+            options: ['Una parte del dinero en cada cosa', 'Todo en mejores piezas', 'Todo en reparar más rápido'],
+            actual: 'Hay que repartir. Solo con piezas no se llega a 93%, y reparar más rápido no quita ninguna falla.',
           },
-          challengeTitle: 'Reto 4 · Operación Clase Mundial',
-          challengeText: 'Combina <strong><code>Predictivo CBM</code></strong> con <strong><code>insp ≤ 60 h</code></strong>, alto <code>MTBF</code> y bajo <code>MTTR</code> hasta lograr <strong><code>A ≥ 98.5%</code></strong> y <strong><code>Costo ≤ $8,000/mes</code></strong>.',
-          check: st => {
-            const rel = computeRel(st);
-            return rel.policy === 'predictivo' && rel.inspH <= 60 && rel.availPct >= 98.5 - 1e-6 && rel.costMonth <= 8000 + 1e-6;
+          goal: 'Llega a 93% de disponibilidad con 4 fallas al mes o menos, sin pasar de $36,000.',
+          trial: {
+            label: 'Probar este plan',
+            max: 5,
+            out: 'Mira qué decisión bajó las fallas y cuál subió más la disponibilidad.',
+            start: 'Elige las dos mejoras y mira cómo trabaja la máquina.',
+            run: st => { const r = computeRel(st), g = gastoPlan(st); return { a: r.availPct, n: r.failMonth, g, hit: g <= 36000 && r.availPct >= 93 && r.failMonth <= 4 }; },
+            ok: t => t.hit,
+            text: (t, st) => `${planLine({ ...st, ...t.v })} ${t.g > 36000 ? 'Pasa del límite de $36,000.' : t.n > 4 && t.a < 93 ? 'Falta disponibilidad y sobran fallas.' : t.n > 4 ? 'Todavía falla demasiado.' : 'Le falta disponibilidad.'}`,
+            live: st => `${planLine(st)}${gastoPlan(st) > 36000 ? ' Pasa del límite de $36,000.' : ''}`,
           },
-          feedback: st => {
-            const rel = computeRel(st);
-            return `CBM (${rel.inspH}h ≤60) · A = ${rel.availPct.toFixed(1)}% (req. ≥ 98.5%) · Costo = $${fmtInt(rel.costMonth)}/mes (req. ≤ $8,000)`;
+          explain: {
+            q: '¿Por qué no bastó con reparar más rápido?',
+            options: [
+              { t: 'Porque sube la disponibilidad, pero no evita fallas', ok: true },
+              { t: 'Porque la disponibilidad solo depende de las fallas', why: 'También depende de la reparación. Mira cuánto subió cuando acortaste las horas.' },
+              { t: 'Porque una reparación rápida daña más la máquina', why: 'En este caso la máquina queda igual de bien. Mira cuál de las dos metas no se movió.' },
+            ],
+            concept: '<p>La <strong>disponibilidad</strong> es la parte del tiempo en que la máquina puede trabajar:</p><p class="cy-formula">A = MTBF / (MTBF + MTTR)</p><p>MTBF son las horas promedio entre fallas y MTTR las horas promedio de reparación. Con 180 y 12: 180 / 192 = 93.8%. Bajar el MTTR sube A, pero la confiabilidad, es decir, la probabilidad de no fallar, solo depende de la duración de la pieza.</p>',
           },
+          apply: [
+            { q: 'Un servidor falla cada 95 días y tarda 5 días en volver. ¿Qué porcentaje del tiempo está disponible?', unit: '%', answer: 95, tol: 1, hint: 'Divide el tiempo entre fallas entre el ciclo completo: trabajo más reparación.', solution: '95 / (95 + 5) = 0.95, es decir, 95%.' },
+            { q: 'Una ambulancia trabaja 180 h entre averías y pasa 20 h en el taller. ¿Qué porcentaje del tiempo está disponible?', unit: '%', answer: 90, tol: 1, hint: 'Divide el tiempo entre averías entre el ciclo completo: trabajo más taller.', solution: '180 / (180 + 20) = 0.90, es decir, 90%.' },
+            { q: 'Una impresora trabaja 40 h entre atascos graves y tarda 10 h en arreglarse. ¿Qué porcentaje del tiempo está disponible?', unit: '%', answer: 80, tol: 1, hint: 'Divide el tiempo entre atascos entre el ciclo completo: trabajo más arreglo.', solution: '40 / (40 + 10) = 0.80, es decir, 80%.' },
+          ],
         },
       ],
 
-      formulaHTML: st => {
+      formulaHTML: (st, cycle) => {
+        if (isGuided(st)) {
+          return LabCycle.formulas(cycle, [
+            { id: 'c20_llegar_al_promedio', name: 'Confiabilidad con fallas al azar', formula: 'R(t) = e^(−t / MTBF)', note: 'Fracción que sigue funcionando después de t horas.' },
+            { id: 'c20_cambiar_antes', name: 'Costo por hora con cambio a edad fija', formula: 'C = (F · Cf + R · Cp) / horas por pieza', note: 'F falla antes del cambio y R llega al cambio.' },
+            { id: 'c20_cada_cuanto_revisar', name: 'Fallas atrapadas en las rondas', formula: 'captura = PF / T, máximo 1', note: 'PF es lo que dura el aviso y T el tiempo entre rondas.' },
+            { id: 'c20_fallar_o_reparar', name: 'Disponibilidad', formula: 'A = MTBF / (MTBF + MTTR)', note: 'Parte del tiempo en que la máquina puede trabajar.' },
+          ]);
+        }
         const rel = computeRel(st);
-        const capPct = Math.round(rel.pfCapture * 100);
+        const eta = rel.mtbfBase / gammaFn(1 + 1 / rel.beta);
+        const lifeTxt = rel.policy === 'preventivo'
+          ? `Se cambia a las <code>${rel.edadH} h</code>. Horas de trabajo por pieza: <code>∫ R(t) dt = ${rel.upCycle.toFixed(1)} h</code>. Falla antes: <code>F = ${(rel.pFail * 100).toFixed(1)}%</code>`
+          : rel.policy === 'predictivo'
+            ? `Captura: <code>mín(1, ${PF_H}/${rel.inspH}) = ${Math.round(rel.pfCapture * 100)}%</code>. Se supone que el cambio programado aprovecha casi toda la vida de la pieza.`
+            : `La pieza trabaja hasta fallar: <code>${rel.mtbfBase} h</code> en promedio.`;
         return `
           <div class="formula-box">
-            <div class="formula-big">Modelo P–F, MTBF, MTTR y Disponibilidad</div>
-            <div>Operación continua: <code>720 h/mes</code> · Ventana física <code>P–F = ${PF_H} h</code> · Política: <strong>${POLICIES[rel.policy].label}</strong>.</div>
+            <div class="formula-big">R(t) = e^(−(t/η)^β)</div>
+            <div>β = ${rel.beta}: ${rel.beta === 1 ? 'falla al azar, sin desgaste' : 'la pieza se desgasta'}. η = MTBF / Γ(1 + 1/β) = ${eta.toFixed(1)} h.</div>
           </div>
           <div class="formula-vars">
+            <div class="formula-var"><strong>1. Vida de cada pieza:</strong><br>${lifeTxt}</div>
             <div class="formula-var">
-              <strong>1. Captura en Curva P–F (Regla RCM ≤ PF/2):</strong><br>
-              <code>pfCapture = ${rel.inspH <= 60 ? '1.00 (insp ≤ 60 h)' : `max(0.2, 1 − (${rel.inspH}−60)/100) = ${rel.pfCapture.toFixed(2)}`}</code> → <strong>${capPct}%</strong>
+              <strong>2. Entre fallas imprevistas:</strong><br>
+              <code>MTBF = horas por pieza / F</code> = <strong>${fmtMtbf(rel.mtbfEff)}</strong>
             </div>
             <div class="formula-var">
-              <strong>2. Parámetros Efectivos (multiplicadores y costo CBM):</strong><br>
-              Supuesto exponencial efectivo (<code>PM: 1.65×</code> · <code>CBM: 1 + 1.6·captura</code>)<br>
-              <code>MTBF_eff</code> = <strong>${rel.mtbfEff.toFixed(1)} h</strong> · <code>MTTR_eff</code> = <strong>${rel.mttrEff.toFixed(1)} h</strong>${rel.policy === 'predictivo' ? ` · Rondas: <code>(720/${rel.inspH})×$45 = $${fmtInt(rel.inspCostMonth)}/mes</code>` : ''}
+              <strong>3. Disponibilidad:</strong><br>
+              Parada promedio: <code>F·${rel.mttrBase} + (1−F)·${rel.mttrPlan.toFixed(1)} = ${rel.mttrEff.toFixed(1)} h</code><br>
+              <code>A = ${rel.upCycle.toFixed(1)} / (${rel.upCycle.toFixed(1)} + ${rel.mttrEff.toFixed(1)})</code> = <strong>${rel.availPct.toFixed(1)}%</strong>
             </div>
             <div class="formula-var">
-              <strong>3. Disponibilidad Operacional (A):</strong><br>
-              <code>A = MTBF_eff / (MTBF_eff + MTTR_eff) = ${rel.mtbfEff.toFixed(1)} / (${rel.mtbfEff.toFixed(1)} + ${rel.mttrEff.toFixed(1)})</code> = <strong>${rel.availPct.toFixed(2)}%</strong>
-            </div>
-            <div class="formula-var">
-              <strong>4. Confiabilidad Exponencial R(t):</strong><br>
-              <code>λ = 1 / MTBF_eff = ${(rel.lam * 1000).toFixed(3)}×10⁻³ fallos/h</code><br>
-              <code>R(${rel.tMision} h) = e^(−λ·${rel.tMision})</code> = <strong>${rel.relPct.toFixed(1)}%</strong>
+              <strong>4. Costo al mes:</strong><br>
+              Falla: $4,200. Cambio programado: $1,400. Hora detenida: $450.${rel.policy === 'predictivo' ? ` Rondas y sensores: $${fmtInt(rel.inspCostMonth)}.` : ''}<br>
+              Total: <strong>$${fmtInt(rel.costMonth)}</strong>
             </div>
           </div>
           <div class="kpi-strip">
-            <div class="kpi-mini">
-              <div class="k">Fallos / Mes</div>
-              <div class="v">${rel.failMonth.toFixed(2)}</div>
-            </div>
-            <div class="kpi-mini">
-              <div class="k">Horas Paro / Mes</div>
-              <div class="v">${rel.downH.toFixed(1)} h</div>
-            </div>
-            <div class="kpi-mini">
-              <div class="k">Captura <span class="sym">P–F</span></div>
-              <div class="v">${capPct}%</div>
-            </div>
-            <div class="kpi-mini">
-              <div class="k">Costo Total / Mes</div>
-              <div class="v">$${fmtInt(rel.costMonth)}</div>
-            </div>
+            <div class="kpi-mini"><div class="k">Fallas al mes</div><div class="v">${rel.failMonth.toFixed(2)}</div></div>
+            <div class="kpi-mini"><div class="k">Cambios programados</div><div class="v">${rel.planMonth.toFixed(2)}</div></div>
+            <div class="kpi-mini"><div class="k">Horas detenida al mes</div><div class="v">${rel.downH.toFixed(1)} h</div></div>
+            <div class="kpi-mini"><div class="k">Llega a ${rel.tMision} h sin falla</div><div class="v">${rel.relPct.toFixed(1)}%</div></div>
           </div>
         `;
       },
 
       insightHTML: st => {
+        if (isGuided(st)) return '';
         const rel = computeRel(st);
         const sim = getSimMetrics(st, rel);
         if (sim.active) {
           const stateTxt = sim.atF
-            ? 'alcanzó el <strong>fallo funcional F</strong> con alarma roja y parada de emergencia.'
+            ? 'la pieza <strong>falló (F)</strong> y la máquina se detuvo de repente.'
             : sim.captured
-              ? 'fue interceptada a tiempo por el <strong>puente CBM</strong> tras el punto P antes de llegar a F.'
+              ? 'la pieza <strong>se cambió a tiempo</strong>, antes de fallar.'
               : sim.atP
-                ? 'cruzó el <strong>punto P (80 h)</strong>: la microfisura en el rodamiento ya es detectable por vibración e IR.'
-                : 'opera en la meseta sana previa al fallo potencial P.';
-          return `<strong>Degradación P→F (${Math.round(sim.tHours)} h / 240 h · Condición ${Math.round(sim.condPct)}%):</strong> la máquina ${stateTxt}`;
+                ? 'ya aparece el <strong>síntoma (P)</strong>: la vibración se puede medir.'
+                : 'la pieza trabaja sin síntomas.';
+          return `<strong>Hora ${Math.round(sim.tHours)} de 240:</strong> ${stateTxt}`;
         }
+        const diff = rel.costBase - rel.costMonth;
+        const vs = diff >= 0 ? `ahorra <strong>$${fmtInt(diff)}</strong> al mes frente a esperar la falla` : `cuesta <strong>$${fmtInt(-diff)}</strong> más al mes que esperar la falla`;
         if (rel.policy === 'correctivo') {
-          return `<strong>Operación reactiva (RTF):</strong> sin sensores preventivos el activo falla ~<strong>${rel.failMonth.toFixed(1)} veces/mes</strong> (${rel.downH.toFixed(1)} h de paro), dejando <code>A = ${rel.availPct.toFixed(1)}%</code> y un costo de <code>$${fmtInt(rel.costMonth)}/mes</code>.`;
+          return `<strong>Correctivo:</strong> la pieza se cambia cuando falla. Son <strong>${rel.failMonth.toFixed(1)} fallas</strong> al mes, ${rel.downH.toFixed(1)} h detenida y <code>$${fmtInt(rel.costMonth)}</code>.`;
         }
         if (rel.policy === 'preventivo') {
-          return `<strong>Mantenimiento Preventivo (PM):</strong> reduce las paradas a <strong>${rel.downH.toFixed(1)} h/mes</strong> (<code>A = ${rel.availPct.toFixed(1)}%</code>), pero reemplaza componentes por calendario con un costo de <code>$${fmtInt(rel.costMonth)}/mes</code>.`;
+          return `<strong>Preventivo:</strong> cambiar a las ${rel.edadH} h ${vs}. ${rel.beta === 1 ? 'Con β = 1 la pieza no se desgasta: el tiempo entre fallas sigue en el mismo valor.' : `El tiempo entre fallas pasa de ${rel.mtbfBase} h a <strong>${fmtMtbf(rel.mtbfEff)}</strong>.`}`;
         }
-        return `<strong>Predictivo CBM (${rel.ruleOk ? 'intervalo óptimo ≤ 60 h' : 'intervalo lento > 60 h'}):</strong> captura <strong>${Math.round(rel.pfCapture * 100)}%</strong> de la ventana P–F, eleva <code>MTBF_eff = ${rel.mtbfEff.toFixed(0)} h</code>, acorta <code>MTTR_eff = ${rel.mttrEff.toFixed(1)} h</code> y ahorra <strong>$${fmtInt(Math.max(0, rel.costBase - rel.costMonth))}/mes</strong> frente al correctivo.`;
+        return `<strong>Predictivo:</strong> una ronda cada ${rel.inspH} h atrapa <strong>${Math.round(rel.pfCapture * 100)}%</strong> de las fallas y ${vs}. ${rel.ruleOk ? 'El intervalo cabe en la ventana P–F.' : `La ventana P–F dura ${PF_H} h, menos que el intervalo.`}`;
       },
 
-      extraHTML: st => buildLiveDiagrams(st),
+      extraHTML: st => (!isGuided(st) ? buildLiveDiagrams(st) : [horasChart, edadChart, rondaChart, planChart][st.cy.step](st)),
 
       quiz: [
         {
-          id: 'q1_pf_half',
-          q: 'Si la ventana física P–F de un rodamiento crítico es 120 horas, ¿por qué la regla RCM recomienda un intervalo de inspección CBM ≤ 60 horas (PF/2)?',
-          options: [
-            'Para duplicar la velocidad de giro del motor eléctrico durante la inspección.',
-            'Para garantizar que al menos dos lecturas caigan dentro de la ventana P–F y capturar la falla antes del punto F.',
-            'Porque los sensores de vibración se descalibran automáticamente después de 60 horas.'
-          ],
-          answer: 1,
-          explain: 'Un intervalo ≤ PF/2 asegura que, sin importar en qué instante posterior a la última inspección comience la microfisura P, habrá al menos una o dos mediciones útiles antes de alcanzar el fallo funcional F.',
-        },
-        {
-          id: 'q2_avail_vs_rel',
-          q: 'Una planta logra reducir a la mitad el tiempo de reparación (MTTR: 18 h → 9 h) manteniendo constante el MTBF. ¿Qué ocurre con la Disponibilidad (A) y con la Confiabilidad R(t)?',
-          options: [
-            'Aumentan tanto la Disponibilidad A como la Confiabilidad R(t) exactamente en el mismo porcentaje.',
-            'No cambia ninguna de las dos porque dependen únicamente de la ventana P–F.',
-            'Sube la Disponibilidad A = MTBF/(MTBF+MTTR), pero R(t) = e^(−t/MTBF) permanece idéntica.'
-          ],
-          answer: 2,
-          explain: 'Reparar más rápido (bajar MTTR) recupera el equipo antes y eleva A, pero no reduce la tasa de fallos λ = 1/MTBF, por lo que R(t) = e^(−t/MTBF) no varía.',
-        },
-        {
-          id: 'q3_exp_mtbf',
-          q: 'En la distribución exponencial R(t) = e^(−t/MTBF), ¿cuál es exactamente la probabilidad de que un activo sobreviva sin fallar hasta un tiempo de misión t igual a su MTBF (t = MTBF)?',
-          options: [
-            'e^(−1) ≈ 36.8%, debido a la asimetría hacia la derecha de la distribución exponencial.',
-            'Exactamente 50.0%, porque el MTBF es la mediana de las fallas.',
-            'Exactamente 63.2%, porque e^(−1) representa la confiabilidad acumulada.'
-          ],
+          id: 'c20_q1_bombillos',
+          q: 'Un proveedor dice que sus bombillos fallan al azar cada 1,000 h en promedio. Compras 200. ¿Cuántos esperas que sigan encendidos a las 1,000 h?',
+          options: ['Unos 74', 'Unos 100', 'Casi los 200'],
           answer: 0,
-          explain: 'Al evaluar t = MTBF en R(t) = e^(−t/MTBF) resulta e^(−1) ≈ 0.3679 (36.8%). El 63.2% restante (1 − e^−1) ya habrá fallado antes de alcanzar el MTBF.',
+          explain: 'La confiabilidad es e⁻¹ = 0.37, y 0.37 · 200 = 74. El promedio no es la hora a la que falla la mitad.',
+        },
+        {
+          id: 'c20_q2_tarjeta',
+          q: 'Una tarjeta electrónica falla solo por picos de voltaje, a cualquier edad. El jefe propone cambiarla cada 6 meses. ¿Qué pasará con las fallas?',
+          options: ['Bajarán a la mitad', 'Casi desaparecerán', 'Seguirán igual'],
+          answer: 2,
+          explain: 'Sin desgaste, la tarjeta nueva falla con la misma facilidad que la usada. Se gastan más tarjetas y no se evita ninguna falla.',
+        },
+        {
+          id: 'c20_q3_dos_maquinas',
+          q: 'La máquina A falla cada 100 h y tarda 10 h en repararse. La B falla cada 10 h y tarda 1 h. ¿En qué se diferencian?',
+          options: ['A se detiene menos y está más disponible', 'B falla más, con la misma disponibilidad', 'B se detiene más y está menos disponible'],
+          answer: 1,
+          explain: '100 / 110 y 10 / 11 dan 91% en las dos. Pero B se detiene unas diez veces más: la disponibilidad no dice cuántas fallas hay.',
         },
       ],
 
       parts: [
         {
           badge: '01',
-          name: 'Motor eléctrico & rotor (75 kW)',
-          role: 'Carcasa aleteada con caja de conexiones; en Rayos X revela bobinado de cobre, rotor y ventilador.',
-          focus: (st, uiRef) => {
-            const rel = computeRel(st);
-            uiRef.camTo(58, 34);
-            uiRef.flash(`Motor 75 kW: MTBF efectivo ${rel.mtbfEff.toFixed(0)} h · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%`);
-          },
+          name: 'Motor eléctrico',
+          role: 'Mueve el compresor. Por dentro tiene un rotor y bobinas de cobre.',
+          focus: (_st, uiRef) => { uiRef.camTo(58, 34); uiRef.flash('Motor eléctrico de 75 kW'); },
         },
         {
           badge: '02',
-          name: 'Acoplamiento y guarda transparente',
-          role: 'Transmite par al rodamiento mediante bridas y elastómero protegido por guarda acrílica.',
-          focus: (_st, uiRef) => {
-            uiRef.camTo(45, 32);
-            uiRef.flash('Acoplamiento elástico con guarda: punto de inspección de alineación y vibración 2×');
-          },
+          name: 'Acoplamiento',
+          role: 'Une el eje del motor con el del compresor. La guarda transparente protege a las personas.',
+          focus: (_st, uiRef) => { uiRef.camTo(45, 32); uiRef.flash('Acoplamiento con guarda transparente'); },
         },
         {
           badge: '03',
-          name: 'Caja de rodamiento y pista P–F',
-          role: 'Chumacera crítica; en Rayos X muestra bolas, pista interior y origen de la microfisura P→F.',
-          focus: (st, uiRef) => {
-            const rel = computeRel(st);
-            uiRef.camTo(38, 35);
-            uiRef.setXR(true);
-            uiRef.flash(`Rodamiento central: ventana P–F = ${PF_H} h (captura ${Math.round(rel.pfCapture * 100)}%)`);
-          },
+          name: 'Rodamiento',
+          role: 'La pieza que falla. Sus bolas y pistas se desgastan con las horas de trabajo.',
+          focus: (_st, uiRef) => { uiRef.camTo(38, 35); uiRef.setXR(true); uiRef.flash('Rodamiento: bolas y pista interior'); },
         },
         {
           badge: '04',
-          name: 'Puente de sensores CBM (Vib + IR)',
-          role: 'Acelerómetro, pirómetro infrarrojo y antena de telemetría; haz verde en predictivo CBM.',
-          focus: (st, uiRef) => {
-            const rel = computeRel(st);
-            uiRef.camTo(28, 36);
-            uiRef.flash(`Puente CBM: intervalo=${rel.inspH} h (${rel.ruleOk ? '≤ PF/2 óptimo' : '> PF/2 riesgo'})`);
-          },
+          name: 'Sensores de vibración y temperatura',
+          role: 'Miden los síntomas que aparecen antes de una falla.',
+          focus: (_st, uiRef) => { uiRef.camTo(28, 36); uiRef.flash('Sensores de vibración y temperatura'); },
         },
         {
           badge: '05',
-          name: 'Compresor, torre 3D y Rayos X',
-          role: 'Cabezal compresor con pistón en XR y torre medidora de disponibilidad A% y condición P–F.',
-          focus: (st, uiRef) => {
-            const rel = computeRel(st);
-            uiRef.camTo(22, 34);
-            uiRef.setXR(true);
-            uiRef.flash(`Disponibilidad A = ${rel.availPct.toFixed(1)}% · MTTR eff = ${rel.mttrEff.toFixed(1)} h · $${fmtInt(rel.costMonth)}/mes`);
-          },
+          name: 'Compresor',
+          role: 'Comprime el aire con un pistón que sube y baja.',
+          focus: (_st, uiRef) => { uiRef.camTo(22, 34); uiRef.setXR(true); uiRef.flash('Compresor: pistón, biela y cigüeñal'); },
+        },
+        {
+          badge: '06',
+          name: 'Torre medidora',
+          role: 'La barra sube con el porcentaje de tiempo que la máquina puede trabajar.',
+          focus: (_st, uiRef) => { uiRef.camTo(20, 34); uiRef.flash('Torre medidora'); },
         },
       ],
     });
 
     /* ---------- 2) Rayos X + Etiquetas + mountFigure ---------- */
-    function relCallouts(items, boxB) {
+    /* Etiquetas laterales que esquivan el HUD y los botones de vista */
+    function labCallouts(items, boxB) {
       const pts = [];
       for (const bx of [boxB[0], boxB[1]]) for (const by of [boxB[2], boxB[3]]) for (const bz of [boxB[4], boxB[5]]) pts.push(P(bx, by, bz));
       const xmin = Math.min(...pts.map(pt => pt[0])), xmax = Math.max(...pts.map(pt => pt[0])), cx = (xmin + xmax) / 2;
-      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : 8.2 * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
+      const k = INK_K, u = window.LBL_U ? LBL_U() : 0, fs = u ? 10 * u : (LabCycle.narrow() ? 11 : 8.2) * k, hgt = u ? 17 * u : fs * 1.8, gap = hgt + (u ? 3 * u : 3 * k);
       const colL = [], colR = [];
       const svgEl = document.getElementById('fig'), vb = svgEl.viewBox.baseVal;
       const btn = document.getElementById('btns');
@@ -1673,30 +1817,30 @@
 
     function sceneWithXR(st, palMat) {
       const k = ease(st.xr || 0);
-      let s = makeRelScene(st, palMat);
-      const rel = computeRel(st);
+      const rel = viewRel(st);
       const sim = getSimMetrics(st, rel);
+      const free = !rel.g;
       const items = k > 0.6 ? [
-        { at: [25, 31, 22], text: 'ROTOR Y BOBINADO', on: st.policy !== 'correctivo' },
-        { at: [57.5, 31, 25], text: 'PISTA Y FISURA P-F', on: st.policy === 'correctivo' || sim.atP || sim.atF },
-        { at: [57.5, 31, 40], text: 'SENSORES VIB + IR', on: st.policy === 'predictivo' },
-        { at: [80, 31, 33], text: 'PISTÓN COMPRESOR', on: sim.active },
-        { at: [110.5, 27, 25], text: 'MEDIDOR CONDICIÓN', on: rel.availPct >= 97 },
+        { at: [25, 31, 22], text: 'ROTOR Y BOBINAS', on: false },
+        { at: [57.5, 31, 25], text: 'BOLAS Y PISTA', on: isBad(rel, sim) || isDoubt(rel, sim) },
+        { at: [57.5, 31, 40], text: 'SENSORES', on: free && st.policy === 'predictivo' },
+        { at: [80, 31, 33], text: 'PISTÓN', on: sim.active },
+        { at: [110.5, 27, 25], text: 'MEDIDOR', on: false },
       ] : [
-        { at: [25, 31, 29], text: 'MOTOR ELÉCTRICO', on: false },
-        { at: [43.5, 31, 26], text: 'ACOPLAMIENTO', on: false },
-        { at: [57.5, 31, 28], text: 'CAJA RODAMIENTO', on: st.policy === 'correctivo' || sim.atF },
-        { at: [57.5, 31, 46], text: 'PUENTE CBM', on: st.policy === 'predictivo' },
-        { at: [110.5, 27, 56], text: 'TORRE DISP. A%', on: rel.availPct >= 95 },
+        { at: [25, 31, 29], text: 'MOTOR', on: false },
+        { at: [57.5, 31, 28], text: 'RODAMIENTO', on: free ? st.policy === 'correctivo' || sim.atF : rel.step === 1 },
+        { at: [57.5, 31, 46], text: 'SENSORES', on: free ? st.policy === 'predictivo' : rel.step === 2 },
+        { at: [80, 31, 37], text: 'COMPRESOR', on: false },
+        { at: [110.5, 27, 56], text: sim.active ? 'ESTADO' : rel.g && rel.step === 0 ? 'SIGUEN FUNCIONANDO' : 'DISPONIBILIDAD', on: free && rel.availPct >= 95 },
       ];
-      return s + (items.length ? relCallouts(items, SC_BOUNDS) : '');
+      return makeRelScene(st, palMat) + labCallouts(items, SC_BOUNDS);
     }
 
     ui = mountFigure({
       mountEl: '#cf-mount',
       fig: '20',
       turn: 'full',
-      title: 'Activo Motor–Compresor, Puente CBM P-F y Torre de Disponibilidad',
+      title: 'Compresor con sensores y torre medidora',
       credit: false,
       palette: 'tomato',
       size: [SC_W, SC_D, SC_H],
@@ -1705,86 +1849,71 @@
       scene: sceneWithXR,
 
       readout: st => {
+        if (isGuided(st)) return '';
         const rel = computeRel(st);
-        return `${POLICIES[rel.policy].short} · A=${rel.availPct.toFixed(1)}% · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}% · MTBF=${rel.mtbfEff.toFixed(0)}h · $${fmtInt(rel.costMonth)}/mes`;
+        return `${POLICIES[rel.policy].short} · disponible ${rel.availPct.toFixed(1)}% · $${fmtInt(rel.costMonth)}/mes`;
       },
 
       stats: st => {
+        if (isGuided(st)) {
+          const rel = viewRel(st), small = true;
+          const show = v => (rel.blank ? '—' : v);
+          return [
+            [
+              { label: 'Siguen funcionando', value: show(`${Math.round(rel.relPct)} de 100`) },
+              { label: 'Horas de trabajo', value: show(`${rel.tMision} h`), small },
+            ],
+            [
+              { label: 'Costo al mes', value: show(kMil(rel.costMonth)) },
+              { label: 'Fallan antes del cambio', value: show(`${Math.round(rel.pFail * 100)}%`), small },
+            ],
+            [
+              { label: 'Costo al mes', value: show(kMil(rel.costMonth)) },
+              { label: 'Fallas atrapadas', value: show(`${Math.round(rel.pfCapture * 100)}%`), small },
+            ],
+            [
+              { label: 'Disponible', value: show(`${rel.availPct.toFixed(1)}%`) },
+              { label: 'Fallas al mes', value: show(rel.failMonth.toFixed(1)), small },
+            ],
+          ][rel.step];
+        }
         const rel = computeRel(st);
         return [
-          { label: "DISPONIBILIDAD (A)", value: `${rel.availPct.toFixed(1)}%` },
-          { label: "CONFIABILIDAD <span style='text-transform:none'>R(t)</span>", value: `${rel.relPct.toFixed(1)}%`, small: true },
-          { label: "MTBF EFECTIVO <span style='text-transform:none'>(h)</span>", value: `${Math.round(rel.mtbfEff)} h`, small: true },
-          { label: "COSTO <span style='text-transform:none'>/mes</span>", value: `$${fmtInt(rel.costMonth)}`, small: true },
+          { label: 'Disponibilidad (A)', value: `${rel.availPct.toFixed(1)}%` },
+          { label: `Llega a ${rel.tMision} h sin falla`, value: `${rel.relPct.toFixed(1)}%`, small: true },
+          { label: 'Entre fallas', value: fmtMtbf(rel.mtbfEff), small: true },
+          { label: 'Costo al mes', value: `$${fmtInt(rel.costMonth)}`, small: true },
         ];
       },
 
       buttons: [
-        {
-          label: 'Mantenimiento Correctivo (RTF)',
-          onClick: (st, uiRef) => {
-            st.policy = 'correctivo';
-            st.simPhase = null;
-            const rel = computeRel(st);
-            uiRef.flash(`Correctivo RTF: A=${rel.availPct.toFixed(1)}% · ${rel.downH.toFixed(1)}h paro · $${fmtInt(rel.costMonth)}/mes`);
-          },
+        ['correctivo', 'Correctivo: cambiar al fallar'],
+        ['preventivo', 'Preventivo: cambiar por edad'],
+        ['predictivo', 'Predictivo: revisar y decidir'],
+      ].map(([policy, label]) => ({
+        label,
+        onClick: (st, uiRef) => {
+          st.policy = policy;
+          st.simPhase = null;
+          const rel = computeRel(st);
+          uiRef.flash(`${POLICIES[policy].short}: ${rel.failMonth.toFixed(1)} fallas al mes y $${fmtInt(rel.costMonth)}`);
         },
-        {
-          label: 'Mantenimiento Preventivo (PM)',
-          onClick: (st, uiRef) => {
-            st.policy = 'preventivo';
-            st.simPhase = null;
-            const rel = computeRel(st);
-            uiRef.flash(`Preventivo PM: MTBF=${rel.mtbfEff.toFixed(0)}h · A=${rel.availPct.toFixed(1)}% · $${fmtInt(rel.costMonth)}/mes`);
-          },
+      })).concat({
+        label: 'Ver una pieza en 240 h',
+        onClick: (st, uiRef) => {
+          startPFSim(st, uiRef);
+          uiRef.flash(`El síntoma aparece a las ${P_H} h y la falla a las ${F_H} h`);
         },
-        {
-          label: 'Predictivo CBM (Curva P-F)',
-          onClick: (st, uiRef) => {
-            st.policy = 'predictivo';
-            st.simPhase = null;
-            const rel = computeRel(st);
-            uiRef.flash(`Predictivo CBM: captura ${Math.round(rel.pfCapture * 100)}% (${rel.ruleOk ? '≤60h ✓' : 'baja insp ≤60h'}) · A=${rel.availPct.toFixed(1)}%`);
-          },
-        },
-        {
-          label: 'Simular degradación P→F',
-          onClick: (st, uiRef) => {
-            const rel = computeRel(st);
-            startPFSim(st, uiRef);
-            uiRef.flash(`Simulación P→F (${POLICIES[rel.policy].short}): ventana ${PF_H}h desde P (80h) hasta F (200h)`);
-          },
-        },
-      ],
+      }),
 
       acts: {
-        motor: (st, _el, uiRef) => {
-          const rel = computeRel(st);
-          uiRef.flash(`Motor 75 kW: MTBF efectivo ${rel.mtbfEff.toFixed(0)} h · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%`);
-        },
-        acoplamiento: (_st, _el, uiRef) => {
-          uiRef.flash('Acoplamiento con guarda transparente: inspeccionable en marcha sin paro');
-        },
-        rodamiento: (st, _el, uiRef) => {
-          const rel = computeRel(st);
-          uiRef.flash(`Rodamiento central: ventana P–F=${PF_H} h · Captura=${Math.round(rel.pfCapture * 100)}%`);
-        },
-        cbm: (st, _el, uiRef) => {
-          const rel = computeRel(st);
-          uiRef.flash(`Puente CBM (Vib + IR): intervalo=${rel.inspH} h (${rel.ruleOk ? 'regla ≤ PF/2 ✓' : 'riesgo > PF/2'})`);
-        },
-        compresor: (st, _el, uiRef) => {
-          const rel = computeRel(st);
-          uiRef.flash(`Compresor crítico: ${rel.failMonth.toFixed(2)} fallos/mes · ${rel.downH.toFixed(1)} h paro/mes`);
-        },
-        torre: (st, _el, uiRef) => {
-          const rel = computeRel(st);
-          uiRef.flash(`Torre Disponibilidad: A=${rel.availPct.toFixed(1)}% · R(${rel.tMision}h)=${rel.relPct.toFixed(1)}%`);
-        },
-        carro: (st, _el, uiRef) => {
-          const rel = computeRel(st);
-          uiRef.flash(`Estación CBM: MTTR efectivo=${rel.mttrEff.toFixed(1)} h · Costo=$${fmtInt(rel.costMonth)}/mes`);
-        },
+        motor: (_st, _el, uiRef) => uiRef.flash('Motor eléctrico de 75 kW'),
+        acoplamiento: (_st, _el, uiRef) => uiRef.flash('Acoplamiento: une el motor con el compresor'),
+        rodamiento: (_st, _el, uiRef) => uiRef.flash(`Rodamiento: vibra ${PF_H} h antes de fallar`),
+        cbm: (st, _el, uiRef) => uiRef.flash(`Sensores: una ronda cada ${computeRel(st).inspH} h`),
+        compresor: (st, _el, uiRef) => uiRef.flash(`Compresor: ${computeRel(st).failMonth.toFixed(1)} fallas al mes`),
+        torre: (st, _el, uiRef) => uiRef.flash(`Disponible ${computeRel(st).availPct.toFixed(1)}% del tiempo`),
+        carro: (st, _el, uiRef) => uiRef.flash(`Costo de mantenimiento: $${fmtInt(computeRel(st).costMonth)} al mes`),
       },
 
       params: (st, q) => {
@@ -1794,6 +1923,8 @@
         if (q.has('mttr') && isFinite(+q.get('mttr'))) st.mttr_h = snapVal(+q.get('mttr'), 2, 4, 36);
         if (q.has('t') && isFinite(+q.get('t'))) st.t_mision = snapVal(+q.get('t'), 24, 24, 240);
         if (q.has('insp') && isFinite(+q.get('insp'))) st.insp_h = snapVal(+q.get('insp'), 12, 12, 144);
+        if (q.has('edad') && isFinite(+q.get('edad'))) st.edad_h = snapVal(+q.get('edad'), 10, 20, 240);
+        if (q.has('beta') && isFinite(+q.get('beta'))) st.beta = snapVal(+q.get('beta'), 0.5, 1, 4);
         if (q.has('sim') && isFinite(+q.get('sim'))) st.simPhase = clampVal(+q.get('sim'), 0, 1);
       },
 
@@ -1801,10 +1932,10 @@
     });
 
     xrMount(() => ui, st => {
-      if (st.xr <= 0.5) return '';
-      const rel = computeRel(st);
-      return `Rayos X activo: rotor y bobinado del motor, pista interior y bolas del rodamiento (ventana P–F=${PF_H}h), pistón del compresor y espectro de vibración (${POLICIES[rel.policy].short}, A=${rel.availPct.toFixed(1)}%).`;
+      return st.xr <= 0.5 ? '' : 'Rayos X: rotor, rodamiento y pistón.';
     }, { xrLabel: 'Rayos X', labelsLabel: 'Etiquetas' });
+
+    LabCycle.fitScene(ui, { top: 0.1, height: 0.78 });
 
     if (window.__lab) window.__lab.sync();
   })();
